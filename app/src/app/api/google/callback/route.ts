@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { requireWorkspace } from '@/lib/workspace'
 import { OAUTH_COOKIE, idTokenClaims, missingCalendarScopes } from '@/lib/google/scopes'
 import { calendarAllowed, exchangeCode, isGoogleCalendarConfigured, revokeToken, saveConnection } from '@/lib/google/server'
+import { switchReadyMadeToMeet } from '@/lib/booking/server'
 import { INTEGRATIONS_PATH } from '@/lib/settings-paths'
 
 function sameString(a: string, b: string) {
@@ -56,6 +57,8 @@ export async function GET(request: Request) {
         busyCalendarIds: ['primary'],
         destinationCalendarId: 'primary',
       })
+      // The calendar is connected whatever happens here.
+      if (await switchReadyMadeToMeet(user.id).catch((error) => { console.error('Switching to Google Meet failed', error); return false })) outcome = 'connected_meet'
     }
   } catch (error) {
     console.error('Google Calendar connection failed', error)

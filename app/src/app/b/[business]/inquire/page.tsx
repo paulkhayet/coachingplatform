@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { BusinessMark } from '@/components/business-mark'
 import { Card, CardContent } from '@/components/ui/card'
 import { workspacePlan } from '@/lib/billing/server'
+import { bookingPath } from '@/lib/booking/links'
 import { parseQuestions } from '@/lib/booking/questions'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { publicIntake } from '@/lib/intake/server'
@@ -48,7 +49,7 @@ export default async function InquirePage({ params }: { params: Promise<{ busine
             {business.contactEmail
               ? <p className="text-muted-foreground">You can email them at <a href={`mailto:${business.contactEmail}`} className="text-primary hover:underline">{business.contactEmail}</a>.</p>
               : <p className="text-muted-foreground">Get in touch with them directly.</p>}
-            <Link href={`/b/${business.slug}`} className="text-primary justify-self-start hover:underline">See what you can book with {business.name}</Link>
+            <Link href={bookingPath(business.slug)} className="text-primary justify-self-start hover:underline">See what you can book with {business.name}</Link>
           </CardContent>
         </Card>
       )}

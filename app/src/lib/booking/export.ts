@@ -1,0 +1,39 @@
+import type { BookingAnswer } from '@/db/schema'
+import { formatAnswer } from './questions'
+
+/** What the bookings download reads for each booking. */
+export interface ExportRow {
+  title: string
+  starts_at: string
+  ends_at: string
+  created_at: string
+  status: string
+  cancelled_by: 'guest' | 'business' | null
+  cancellation_note: string | null
+  guest_name: string
+  guest_email: string | null
+  guest_notes: string | null
+  guest_timezone: string | null
+  answers: BookingAnswer[]
+  location_detail: string | null
+  price_cents: number | null
+  payment_status: string
+}
+
+/** Bookings as spreadsheet rows, headings first (D-084). Days and times sort correctly as plain text. */
+export function bookingRows(bookings: ExportRow[], timeZone: string): (string | null)[][] {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  return [
+    ['Date', 'Start', 'End', 'Time zone', 'Event type', 'Guest', 'Guest email', 'Guest time zone', 'Status', 'Cancellation message', 'Where', 'Answers', 'Note from guest', 'Price (USD)', 'Payment', 'Booked on'],
+    ...bookings.map((b) => {
+      const start = new Date(b.starts_at)
+      return [
+        day.format(start), time.format(start), time.format(new Date(b.ends_at)), timeZone, b.title, b.guest_name, b.guest_email, b.guest_timezone,
+        b.status !== 'cancelled' ? 'Confirmed' : b.cancelled_by === 'guest' ? 'Cancelled by the guest' : 'Cancelled by the host', b.cancellation_note,
+        b.location_detail, (b.answers ?? []).map((a) => `${a.label}: ${formatAnswer(a.value)}`).join('\n'), b.guest_notes,
+        b.price_cents === null ? null : (b.price_cents / 100).toFixed(2), b.payment_status === 'not_required' ? null : b.payment_status.replace('_', ' '), day.format(new Date(b.created_at)),
+      ]
+    }),
+  ]
+}

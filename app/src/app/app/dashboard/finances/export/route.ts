@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { PAY_METHOD_LABELS, csv, dollars, localDay, summarize } from '@/lib/insights/finance'
+import { csv } from '@/lib/csv'
+import { PAY_METHOD_LABELS, dollars, localDay, summarize } from '@/lib/insights/finance'
 import { dashboardAccess, loadFinanceFacts } from '@/lib/insights/server'
 import { readFinanceParams } from '../params'
 

@@ -2,9 +2,11 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CircleCheck } from 'lucide-react'
+import { MeetingDetail } from '@/components/booking/meeting-detail'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { availableStarts, bookingIdFromToken, bookingView, bookingWindow } from '@/lib/booking/server'
+import { bookingPath } from '@/lib/booking/links'
 import { formatCents, guestCanChange, refundOnCancel } from '@/lib/booking/policy'
 import { LocalTime } from '@/app/b/[business]/[page]/booked/[id]/local-time'
 import { cancelAsGuest, rescheduleAsGuest } from './actions'
@@ -26,7 +28,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   let starts: string[] = []
   if (changeable && page) {
     const { from, to } = bookingWindow(page, now)
-    const result = await availableStarts(page, from, to, now, { ignoreBookingId: booking.id, hostMembershipId: booking.hostMembershipId })
+    const result = await availableStarts(page, from, to, now, { ignoreBookingId: booking.id, hostMembershipId: booking.hostMembershipId, recent: true })
     starts = result.calendarUnavailable ? [] : result.starts.filter((s) => s.getTime() !== booking.startsAt.getTime()).map((s) => s.toISOString())
   }
 
@@ -42,20 +44,21 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   return (
     <div className="mx-auto grid w-full max-w-lg gap-4">
       {done === 'cancelled' && (
-        <Alert variant="success"><AlertDescription>Your call is cancelled.{booking.paymentStatus === 'refunded' ? ' A full refund is on its way to your card.' : ''}{refund === 'failed' ? ' We couldn’t refund your payment automatically; the business has been told and will sort it out.' : ''}</AlertDescription></Alert>
+        <Alert variant="success"><AlertDescription>Your booking is cancelled.{booking.paymentStatus === 'refunded' ? ' A full refund is on its way to your card.' : ''}{refund === 'failed' ? ' We couldn’t refund your payment automatically; the business has been told and will sort it out.' : ''}</AlertDescription></Alert>
       )}
-      {done === 'moved' && <Alert variant="success"><AlertDescription>Your call has a new time. We’ve emailed you the details.</AlertDescription></Alert>}
+      {done === 'moved' && <Alert variant="success"><AlertDescription>Your booking has a new time. We’ve emailed you the details.</AlertDescription></Alert>}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            {booking.status === 'cancelled' ? 'Cancelled call' : <><CircleCheck className="text-success size-5" /> {booking.title}</>}
+            {booking.status === 'cancelled' ? 'Cancelled' : <><CircleCheck className="text-success size-5" /> {booking.title}</>}
           </CardTitle>
-          <CardDescription>With {view.hostName} · {view.business.name}</CardDescription>
+          <CardDescription>With {view.hostName}{view.hostName === view.business.name ? '' : ` · ${view.business.name}`}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 text-sm">
           <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
-          {booking.status === 'confirmed' && booking.locationDetail && <p className="text-muted-foreground break-all">{booking.locationDetail}</p>}
-          {!changeable && booking.status === 'confirmed' && <p className="text-muted-foreground">This call has started or finished, so it can’t be changed here.</p>}
+          {booking.cancellationNote && <p className="break-words whitespace-pre-line">{view.hostName}: “{booking.cancellationNote}”</p>}
+          {booking.status === 'confirmed' && <MeetingDetail booking={booking} hostName={view.hostName} />}
+          {!changeable && booking.status === 'confirmed' && <p className="text-muted-foreground">This has started or finished, so it can’t be changed here.</p>}
         </CardContent>
       </Card>
 
@@ -80,7 +83,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
           </Card>
         </>
       )}
-      <Link href={`/b/${view.business.slug}`} className="text-primary justify-self-center text-xs hover:underline">{view.business.name}</Link>
+      <Link href={bookingPath(view.business.slug)} className="text-primary justify-self-center text-xs hover:underline">{view.business.name}</Link>
     </div>
   )
 }

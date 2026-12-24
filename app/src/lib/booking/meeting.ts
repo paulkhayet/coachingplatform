@@ -1,0 +1,27 @@
+import type { BookingPageInput } from './schemas'
+
+// How a booking's meeting details read to people (D-078). Zoom and Google Meet bookings get their own link;
+// when one couldn't be made, guests and hosts are told what happens instead of seeing nothing.
+
+/**
+ * What the ready-made 30-minute meeting says until its owner connects Google Calendar. The database writes
+ * it too (create_personal_account), and a test keeps the two the same.
+ */
+export const READY_MADE_NOTE = 'I’ll email you the meeting link before we meet.'
+
+export const NO_MEET_LINK = {
+  notConnected: 'No Google Meet link, because Google Calendar isn’t connected. Send the guest a link yourself.',
+  failed: 'Google couldn’t create a Meet link. Send the guest a link yourself.',
+}
+
+type LocationType = BookingPageInput['locationType']
+
+/** These get a new link for every booking, so the event type itself has no details to fill in. */
+export const makesOwnLink = (type: string) => type === 'zoom' || type === 'google_meet'
+
+export const isLink = (text: string | null | undefined): text is string => Boolean(text && /^https?:\/\/\S+$/i.test(text))
+
+/** What a guest sees about where to meet, or null when the host left it blank. */
+export function guestMeetingDetail(b: { locationType: LocationType; locationDetail: string | null }, hostName: string): string | null {
+  return b.locationDetail ?? (makesOwnLink(b.locationType) ? `${hostName} will send you the meeting link.` : null)
+}

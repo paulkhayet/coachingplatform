@@ -6,11 +6,12 @@ import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageTeam } from '@/lib/roles'
 import { describeHours, parseWeeklyHours } from '@/lib/slots'
-import { US_TIME_ZONES } from '@/lib/validation'
+import { timeZoneLabel } from '@/lib/time-zones'
+import { bookingPath } from '@/lib/booking/links'
 import { BusinessMark } from '@/components/business-mark'
 import { businessLogoUrl } from '@/lib/business-logo'
-import { saveBusinessLogo, saveBusinessName, saveBusinessProfile, saveReservationSettings } from './actions'
-import { BusinessLogoForm, BusinessNameForm, BusinessProfileForm, OpeningHoursForm, ReservationSettingsForm } from './form'
+import { saveBookingLink, saveBusinessLogo, saveBusinessName, saveBusinessProfile, saveReservationSettings } from './actions'
+import { BookingLinkForm, BusinessLogoForm, BusinessNameForm, BusinessProfileForm, OpeningHoursForm, ReservationSettingsForm } from './form'
 
 export const metadata: Metadata = { title: 'Business settings' }
 
@@ -23,31 +24,57 @@ export default async function BusinessSettingsPage() {
       logo_path: string | null; about: string | null; website_url: string | null; contact_email: string | null }>()
   const logoUrl = businessLogoUrl(data?.logo_path)
   const hours = data?.opening_hours ? parseWeeklyHours(data.opening_hours) : null
-  const zone = US_TIME_ZONES.find((t) => t.value === business.timezone)?.label ?? business.timezone
+  const zone = timeZoneLabel(business.timezone)
   const owner = canManageTeam(membership.role)
+  const link = <BookingLinkForm key={business.id} slug={business.slug} save={saveBookingLink.bind(null, business.id)} />
+  const profileForm = (
+    <BusinessProfileForm save={saveBusinessProfile.bind(null, business.id)} aboutHint={business.kind === 'personal' ? 'A line or two about you, or what people can book.' : undefined}
+      initial={{ about: data?.about ?? null, websiteUrl: data?.website_url ?? null, contactEmail: data?.contact_email ?? null }} />
+  )
+  if (business.kind === 'personal') {
+    // D-077: a personal account has no business settings, just the page guests see.
+    return (
+      <div className="grid max-w-3xl gap-5">
+        <Card>
+          <CardHeader>
+            <CardTitle>Your link</CardTitle>
+            <CardDescription>Where people go to book time with you.</CardDescription>
+          </CardHeader>
+          <CardContent>{link}</CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>About you</CardTitle>
+            <CardDescription>All optional, and shown at the top of your booking page. Your name and photo come from <Link href="/app/settings" className="text-primary hover:underline">Profile</Link>.</CardDescription>
+          </CardHeader>
+          <CardContent>{error ? <p className="text-sm">Couldn’t load these details. Refresh the page to try again.</p> : profileForm}</CardContent>
+        </Card>
+      </div>
+    )
+  }
   return (
     <div className="grid max-w-3xl gap-5">
       <Card>
         <CardHeader>
           <CardTitle>Workspace</CardTitle>
-          <CardDescription>{zone} time zone</CardDescription>
+          <CardDescription>{zone}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           {owner ? <BusinessNameForm name={business.name} save={saveBusinessName.bind(null, business.id)} /> : <p className="text-sm">{business.name}</p>}
+          {owner && <div className="border-t pt-4">{link}</div>}
           <Button asChild variant="outline" className="justify-self-start"><Link href="/app/team">{owner ? 'Manage team' : 'View team'}</Link></Button>
         </CardContent>
       </Card>
       <Card>
         <CardHeader>
           <CardTitle>Business profile</CardTitle>
-          <CardDescription>What clients see on your booking pages at schedulefa.st/b/{business.slug}.</CardDescription>
+          <CardDescription>What guests see on your booking pages at schedulefa.st{bookingPath(business.slug)}.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6">
           {error ? <p className="text-sm">Couldn’t load the business profile. Refresh the page to try again.</p> : owner ? <>
             <BusinessLogoForm name={business.name} logoUrl={logoUrl} save={saveBusinessLogo.bind(null, business.id, data?.logo_path ?? null)} />
             <div className="border-t pt-5">
-              <BusinessProfileForm save={saveBusinessProfile.bind(null, business.id)}
-                initial={{ about: data?.about ?? null, websiteUrl: data?.website_url ?? null, contactEmail: data?.contact_email ?? null }} />
+              {profileForm}
             </div>
           </> : (
             <div className="flex items-start gap-4">
@@ -65,7 +92,7 @@ export default async function BusinessSettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Opening hours</CardTitle>
-          <CardDescription>In {business.name}’s time zone ({zone}). A time is bookable when both the business and the coach are open.</CardDescription>
+          <CardDescription>In {business.name}’s time zone ({zone}). A time is bookable when both the business and the host are open.</CardDescription>
         </CardHeader>
         <CardContent>
           {owner ? (
@@ -75,7 +102,7 @@ export default async function BusinessSettingsPage() {
           )}
         </CardContent>
       </Card>
-      <Card>
+      {business.coaching_enabled && <Card>
         <CardHeader>
           <CardTitle>Coaching reservations</CardTitle>
           <CardDescription>Hold times against a client’s package allowance. Meeting details go out once the session is covered by payment.</CardDescription>
@@ -86,7 +113,7 @@ export default async function BusinessSettingsPage() {
               initial={{ enabled: business.allow_advance_reservations, reminder: data?.payment_reminder_hours ?? null, cutoff: data?.unpaid_cancellation_hours ?? null }} />
               : <p className="text-sm">Advance reservations are {business.allow_advance_reservations ? 'enabled' : 'disabled'}. Only the owner can change this.</p>}
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   )
 }

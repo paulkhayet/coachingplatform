@@ -41,7 +41,7 @@ export async function StripeCard({ returned, error }: { returned?: string; error
       <Card id="stripe-connect">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><CreditCard className="size-5" /> Stripe</CardTitle>
-          <CardDescription>Owners and administrators manage client payments for {business.name}.</CardDescription>
+          <CardDescription>Owners and administrators manage payments for {business.name}.</CardDescription>
         </CardHeader>
       </Card>
     )
@@ -79,12 +79,12 @@ export async function StripeCard({ returned, error }: { returned?: string; error
             <CardDescription>
               {status === 'disconnected'
                 ? `${business.name} disconnected its Stripe account, so paid bookings are off. Connect again to turn them back on.`
-                : `Connect a Stripe account so families can pay ${business.name} for paid bookings.`}
+                : `Connect a Stripe account so guests can pay ${business.name} for paid bookings.`}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
             <ul className="text-muted-foreground grid gap-1.5 text-sm">
-              <li>• Families pay {business.name} directly. The money goes to your Stripe account, never through schedulefa.st.</li>
+              <li>• Guests pay {business.name} directly. The money goes to your Stripe account, never through schedulefa.st.</li>
               <li>• schedulefa.st takes no cut. You pay Stripe’s standard processing fees.</li>
               <li>• You handle payouts, refunds and disputes in your own Stripe Dashboard.</li>
               <li>• Already use Stripe? Sign in with it during setup to reuse your details.</li>
@@ -121,7 +121,7 @@ export async function StripeCard({ returned, error }: { returned?: string; error
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><CircleCheck className="text-success size-5" /> Ready to take payments</CardTitle>
-            <CardDescription>Families can pay {business.name} through Stripe. Manage payouts, refunds and disputes in your Stripe Dashboard.</CardDescription>
+            <CardDescription>Guests can pay {business.name} through Stripe. Manage payouts, refunds and disputes in your Stripe Dashboard.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
             {!row.payouts_enabled && (

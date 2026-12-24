@@ -1,7 +1,8 @@
-// schedulefa.st plans (D-044, D-067–D-069, D-072). Shared by the pricing page, Settings and the server.
+// schedulefa.st plans (D-044, D-067–D-069, D-072, D-083). Shared by the pricing page, Settings and the server.
+// Personal accounts are Free or Pro (paid once); businesses are Free, Solo or Team (subscriptions).
 
 export type PaidPlan = 'solo' | 'team'
-export type PlanId = 'free' | PaidPlan
+export type PlanId = 'free' | 'pro' | PaidPlan
 export type BillingInterval = 'year' | 'month'
 
 export const PAID_PLANS: Record<PaidPlan, { name: string; perPerson: boolean; cents: Record<BillingInterval, number> }> = {
@@ -11,6 +12,17 @@ export const PAID_PLANS: Record<PaidPlan, { name: string; perPerson: boolean; ce
   solo: { name: 'Solo', perPerson: false, cents: { year: 12000, month: 1200 } },
   team: { name: 'Team', perPerson: true, cents: { year: 18000, month: 1700 } },
 }
+
+/** Pro for personal accounts (D-083): one payment, no renewal. Change the price here and nowhere else. */
+export const PRO = { name: 'Pro', cents: 4900, lookupKey: 'schedulefast_pro_lifetime' }
+
+/** What Pro adds to a personal account, in the order it's shown. Has to match `planLimits`. */
+export const FREE_VS_PRO: { feature: string; free: string; pro: string }[] = [
+  { feature: 'Event types', free: '1 active', pro: 'Unlimited' },
+  { feature: 'Emails to guests', free: 'Confirmations', pro: 'Confirmations and day-before reminders' },
+  { feature: 'Your own questions for guests', free: 'No', pro: 'Yes' },
+  { feature: '“Powered by schedulefa.st”', free: 'Shown', pro: 'Removed' },
+]
 
 /** Stripe lookup key for a plan's price, so the same prices are found in test and live mode. */
 export const priceLookupKey = (plan: PaidPlan, interval: BillingInterval) => `schedulefast_${plan}_${interval}`
@@ -54,26 +66,53 @@ export interface PlanLimits {
   reminders: boolean
   /** The team dashboard (D-074): intake, assignments, the attention queue and finances. */
   teamDashboard: boolean
+  /** The host's own questions on the booking form (D-083). The optional note is on every plan. */
+  customQuestions: boolean
+  /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
+  hideBranding: boolean
 }
 
-/** What a workspace can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
-export function planLimits(plan: PlanId, seats = 1): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false }
-  if (plan === 'solo') return { people: 1, bookingPages: null, paidCalls: true, zoom: true, clients: true, reminders: true, teamDashboard: false }
-  return { people: Math.max(1, seats), bookingPages: null, paidCalls: true, zoom: true, clients: true, reminders: true, teamDashboard: true }
+/**
+ * What a workspace can do on each plan (D-072). Limits stop creating more; nothing existing breaks. The
+ * coaching parts also need the workspace's coaching switch (D-077).
+ */
+export function planLimits(plan: PlanId, seats = 1, coaching = true): PlanLimits {
+  const limits = limitsFor(plan, seats)
+  return coaching ? limits : { ...limits, clients: false, teamDashboard: false }
 }
 
-export const FREE_PLAN_SUMMARY = 'One person, one active booking page, free calls. Guests get confirmation emails; reminder emails are on Solo and Team.'
+function limitsFor(plan: PlanId, seats: number): PlanLimits {
+  if (plan === 'free') return { people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, hideBranding: false }
+  const paid = { bookingPages: null, reminders: true, customQuestions: true, hideBranding: true }
+  if (plan === 'pro') return { ...paid, people: 1, paidCalls: false, zoom: false, clients: false, teamDashboard: false }
+  if (plan === 'solo') return { ...paid, people: 1, paidCalls: true, zoom: true, clients: true, teamDashboard: false }
+  return { ...paid, people: Math.max(1, seats), paidCalls: true, zoom: true, clients: true, teamDashboard: true }
+}
+
+export const FREE_PLAN_SUMMARY = 'One person, one active event type, free calls. Guests get confirmation emails; reminder emails and your own questions are on Solo and Team.'
 
 /** Shown wherever a paid feature is blocked on the free plan. */
 export const UPGRADE_MESSAGES = {
-  bookingPages: 'The free plan includes one active booking page. Upgrade to Solo or Team for more.',
+  bookingPages: 'The free plan includes one active event type. Upgrade to Solo or Team for more.',
   paidCalls: 'Paid calls need the Solo or Team plan. Upgrade in Settings → Subscription.',
   zoom: 'Zoom meetings need the Solo or Team plan. Upgrade in Settings → Subscription.',
   clients: 'Clients, packages and files need the Solo or Team plan. Upgrade in Settings → Subscription.',
   people: 'Adding people needs the Team plan. Upgrade in Settings → Subscription.',
   teamDashboard: 'The team dashboard needs the Team plan. Upgrade in Settings → Subscription.',
+  customQuestions: 'Your own questions need the Solo or Team plan. Remove them to save, or upgrade in Settings → Subscription.',
 } as const
+
+/** The same for personal accounts, which have Pro instead (D-083). */
+const PERSONAL_MESSAGES: Partial<Record<keyof typeof UPGRADE_MESSAGES, string>> = {
+  bookingPages: 'The free plan includes one active event type. Turn the other one off, save this one turned off, or get Pro in Settings → Plan.',
+  customQuestions: 'Your own questions are part of Pro. Remove them to save, or get Pro in Settings → Plan.',
+  paidCalls: 'Personal accounts can’t take payments for bookings yet.',
+  zoom: 'Personal accounts can’t use Zoom yet. Choose another place to meet.',
+  people: 'A personal account is just for you, so it can’t have a team.',
+}
+
+export const upgradeMessage = (feature: keyof typeof UPGRADE_MESSAGES, personal: boolean): string =>
+  (personal && PERSONAL_MESSAGES[feature]) || UPGRADE_MESSAGES[feature]
 
 /** Dollars, without cents when whole: 10 → "10", 12.5 → "12.50". */
 export function formatDollars(dollars: number) {

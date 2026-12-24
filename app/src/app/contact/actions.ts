@@ -1,13 +1,15 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { and, eq, gt, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { adminDb } from '@/db/server'
 import { contactRequests } from '@/db/schema'
 import { sendEmail } from '@/lib/email/server'
+import { allow, visitorAddress } from '@/lib/rate-limit'
 import { contactRequestEmail } from '@/lib/booking/emails'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
-import { TEAM_SIZES } from './sizes'
+import { TEAM_SIZES, isTeamPlan } from './sizes'
 
 // D-067: the public contact form (e.g. Corporate plan enquiries). Every request is stored, then emailed to
 // CONTACT_TO_EMAIL (a server setting, so the address never appears on the site).
@@ -19,13 +21,18 @@ export interface ContactState {
   values?: Record<string, string>
 }
 
-const schema = z.object({
+const message = z.string().trim().max(4000, 'Keep your message under 4,000 characters')
+const general = z.object({
   name: z.string().trim().min(1, 'Enter your name').max(120, 'Keep your name under 120 characters'),
   email: z.email('Enter a valid email address').max(254),
+  message: message.min(1, 'Write your message'),
+  plan: z.enum(['corporate', 'team', 'solo', 'other']).catch('other'),
+})
+/** Someone asking about a plan for their team says who they are, and doesn't have to write anything. */
+const forTeam = general.extend({
+  message,
   organization: z.string().trim().min(1, 'Enter your organization').max(160, 'Keep this under 160 characters'),
   teamSize: z.enum(TEAM_SIZES, 'Choose your team size'),
-  message: z.string().trim().max(4000, 'Keep your message under 4,000 characters'),
-  plan: z.enum(['corporate', 'team', 'solo', 'other']).catch('other'),
 })
 
 const MAX_PER_HOUR = 3
@@ -34,15 +41,17 @@ export async function sendContactRequest(_prev: ContactState, formData: FormData
   const values = Object.fromEntries(['name', 'email', 'organization', 'teamSize', 'message', 'plan'].map((k) => [k, String(formData.get(k) ?? '')]))
   // Hidden from people; bots that fill every field get a quiet "thanks".
   if (String(formData.get('website') ?? '')) return { ok: true }
-  const parsed = schema.safeParse({ ...values, email: values.email.trim().toLowerCase() })
+  const parsed = (isTeamPlan(values.plan) ? forTeam : general).safeParse({ ...values, email: values.email.trim().toLowerCase() })
   if (!parsed.success) return { errors: fieldErrors(parsed.error), values }
-  const d = parsed.data
+  const d = { organization: '', teamSize: '', ...parsed.data }
 
   const db = adminDb()
   const [{ recent }] = await db
     .select({ recent: sql<number>`count(*)::int` })
     .from(contactRequests)
     .where(and(eq(contactRequests.email, d.email), gt(contactRequests.createdAt, sql`now() - interval '1 hour'`)))
+  const address = visitorAddress(await headers())
+  if (address && !(await allow('contactPerAddress', address))) return { message: 'There have been a lot of messages from your network in the last hour. Please try again later.', values }
   if (recent >= MAX_PER_HOUR) return { message: 'We already have your message. We’ll be in touch soon.', values }
 
   const [row] = await db

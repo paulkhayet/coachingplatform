@@ -1,9 +1,13 @@
 import { timingSafeEqual } from 'node:crypto'
-import { processUnpaidReservations, sendDueReminders } from '@/lib/booking/server'
+import { expireOldHolds, processUnpaidReservations, sendDueReminders } from '@/lib/booking/server'
+import { clearOldLimits } from '@/lib/rate-limit'
 
-// Sends booking reminders (D-056). Call it every 15 minutes with "Authorization: Bearer <CRON_SECRET>"
+// Sends booking reminders and tidies up (D-056, D-079). Call it every 15 minutes with "Authorization: Bearer <CRON_SECRET>"
 // (Supabase pg_cron + pg_net, or Vercel Cron, which sends that header itself). Safe to call often:
 // each booking is claimed before its reminder is sent.
+
+/** Longer than reminders are allowed to run (REMINDER_RUN_MS), so a run isn't cut off between a claim and its email. */
+export const maxDuration = 120
 
 function authorized(request: Request) {
   const secret = process.env.CRON_SECRET
@@ -17,9 +21,22 @@ function authorized(request: Request) {
 async function run(request: Request) {
   if (!authorized(request)) return new Response('Unauthorized', { status: 401 })
   const now = new Date()
-  const reservations = await processUnpaidReservations(now)
-  const result = await sendDueReminders(now)
-  return Response.json({ ...result, reservations })
+  // One job going wrong doesn't stop the others. A 500 makes it show up in the logs.
+  let ok = true
+  const attempt = async <T,>(job: string, work: () => Promise<T>) => {
+    try {
+      return await work()
+    } catch (error) {
+      console.error(`Scheduled job failed: ${job}`, error)
+      ok = false
+      return null
+    }
+  }
+  const reminders = await attempt('reminders', () => sendDueReminders(now))
+  const reservations = await attempt('unpaid reservations', () => processUnpaidReservations(now))
+  const expiredHolds = await attempt('expired holds', () => expireOldHolds(now))
+  await attempt('old limits', () => clearOldLimits())
+  return Response.json({ ok, reminders, reservations, expiredHolds }, { status: ok ? 200 : 500 })
 }
 
 export const GET = run

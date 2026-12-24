@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BookingQuestion } from '@/db/schema'
-import { parseQuestions, questionsSchema, readAnswers } from './questions'
+import { addsQuestions, parseQuestions, questionsSchema, readAnswers } from './questions'
 import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, parseDollars, refundOnCancel, verifyManageToken } from './policy'
 import { familySessionEmail, guestCancelled, guestConfirmation, whenText } from './emails'
 
@@ -16,6 +16,15 @@ describe('booking questions', () => {
   it('drops malformed stored questions instead of failing', () => {
     expect(parseQuestions([{ nope: true }])).toEqual([])
     expect(parseQuestions([q({ type: 'short', options: ['stray'] })])[0].options).toEqual([])
+  })
+  it('tells new and changed questions from kept, reordered and removed ones (D-083)', () => {
+    const [a, b] = [q({ id: 'first00' }), q({ id: 'second0' })]
+    expect(addsQuestions([a, b], [b, a])).toBe(false)
+    expect(addsQuestions([a, b], [b])).toBe(false)
+    expect(addsQuestions([], [])).toBe(false)
+    expect(addsQuestions([a], [a, b])).toBe(true)
+    expect(addsQuestions([a], [{ ...a, label: 'Something else?' }])).toBe(true)
+    expect(addsQuestions([a], [{ ...a, required: !a.required }])).toBe(true)
   })
 
   it('checks guest answers against the questions', () => {
@@ -93,11 +102,21 @@ describe('emails', () => {
     expect(guestCancelled(d, 'guest', 'none').text).toContain('after the refund cutoff')
     expect(guestCancelled(d, 'business', 'full').text).toContain('full refund')
   })
+  it('passes on the host’s message, safely (D-082)', () => {
+    expect(guestCancelled(d, 'business', 'not_paid').text).not.toContain('Message from')
+    const email = guestCancelled(d, 'business', 'not_paid', 'I’m ill, sorry. <b>Next week?</b>')
+    expect(email.text).toContain(`Message from ${d.hostName}: “I’m ill, sorry. <b>Next week?</b>”`)
+    expect(email.html).toContain('&lt;b&gt;Next week?&lt;/b&gt;')
+  })
   it('heads the email with the business logo, or its name without one', () => {
     const withLogo = guestConfirmation({ ...d, logoUrl: 'https://x.supabase.co/storage/v1/object/public/business-logos/b/logo.webp' })
     expect(withLogo.html).toContain('<img src="https://x.supabase.co/storage/v1/object/public/business-logos/b/logo.webp" alt="Willow &lt;Coaching&gt;"')
     expect(guestConfirmation(d).html).not.toContain('<img')
     expect(guestConfirmation(d).html).toContain('font-weight:600;margin:0 0 24px;color:#17181c">Willow &lt;Coaching&gt;</p>')
+  })
+  it('leaves our name off when the plan includes that (D-083)', () => {
+    expect(guestConfirmation(d).html).toContain('Sent by schedulefa.st')
+    expect(guestConfirmation({ ...d, hideBranding: true }).html).not.toContain('Sent by schedulefa.st')
   })
   it('writes family copies about the student, with the portal link and no manage link (D-073)', () => {
     const m = familySessionEmail({ ...d, guestName: 'Maya', portalUrl: 'https://www.schedulefa.st/family' }, 'reminder')

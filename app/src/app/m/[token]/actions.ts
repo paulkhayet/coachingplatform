@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { bookingIdFromToken, cancelBooking, rescheduleBooking } from '@/lib/booking/server'
+import { allow } from '@/lib/rate-limit'
 
 // Guest changes through their emailed link (D-056). The signed token is the only credential.
 
@@ -24,6 +25,7 @@ export async function rescheduleAsGuest(token: string, _prev: ManageState, formD
   if (!id) return { message: 'This link isn’t valid.' }
   const start = z.iso.datetime({ offset: true }).safeParse(formData.get('start'))
   if (!start.success) return { message: 'Choose a new time.' }
+  if (!(await allow('movesPerBooking', id))) return { message: 'This booking has been moved a lot today. Please try again tomorrow, or reply to your confirmation email.' }
   const result = await rescheduleBooking(id, new Date(start.data))
   if (!result.ok) {
     return {

@@ -5,8 +5,6 @@ import { Button } from '@/components/ui/button'
 import { groupByDay } from '@/lib/booking/schemas'
 import { cn } from '@/lib/utils'
 
-const DAYS_SHOWN = 14
-
 /** The viewer's own time zone, known only in the browser (null until mounted). */
 export function useGuestTimezone() {
   const [tz, setTz] = useState<string | null>(null)
@@ -29,7 +27,7 @@ export function TimeGrid({ starts, tz, onPick }: { starts: string[]; tz: string;
     <div className="grid gap-4">
       <p className="text-muted-foreground text-xs">Times are in {zoneName(tz)}.</p>
       <div className="flex gap-2 overflow-x-auto pb-1">
-        {days.slice(0, DAYS_SHOWN).map(([key, list], i) => (
+        {days.map(([key, list], i) => (
           <button
             key={key}
             type="button"

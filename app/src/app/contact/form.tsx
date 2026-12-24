@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { sendContactRequest, type ContactState } from './actions'
-import { TEAM_SIZES } from './sizes'
+import { TEAM_SIZES, isTeamPlan } from './sizes'
 
 const fieldClass = 'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
 
@@ -22,6 +22,7 @@ export function ContactForm({ plan }: { plan: string }) {
       </div>
     )
   }
+  const team = isTeamPlan(plan)
   const e = state.errors ?? {}
   const v = state.values ?? {}
   const err = (k: string) => e[k] && <p className="text-destructive text-xs">{e[k]}</p>
@@ -37,28 +38,30 @@ export function ContactForm({ plan }: { plan: string }) {
         {err('name')}
       </div>
       <div className="grid gap-1.5">
-        <Label htmlFor="email">Work email</Label>
+        <Label htmlFor="email">{team ? 'Work email' : 'Email'}</Label>
         <Input id="email" name="email" type="email" autoComplete="email" defaultValue={v.email} aria-invalid={!!e.email} />
         {err('email')}
       </div>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
-        <div className="grid gap-1.5">
-          <Label htmlFor="organization">Organization</Label>
-          <Input id="organization" name="organization" autoComplete="organization" defaultValue={v.organization} aria-invalid={!!e.organization} />
-          {err('organization')}
+      {team && (
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+          <div className="grid gap-1.5">
+            <Label htmlFor="organization">Organization</Label>
+            <Input id="organization" name="organization" autoComplete="organization" defaultValue={v.organization} aria-invalid={!!e.organization} />
+            {err('organization')}
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="teamSize">Team size</Label>
+            <select id="teamSize" name="teamSize" defaultValue={v.teamSize ?? ''} className={`${fieldClass} h-9 w-full min-w-0`} aria-invalid={!!e.teamSize}>
+              <option value="" disabled>Choose…</option>
+              {TEAM_SIZES.map((s) => <option key={s} value={s}>{s} people</option>)}
+            </select>
+            {err('teamSize')}
+          </div>
         </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="teamSize">Team size</Label>
-          <select id="teamSize" name="teamSize" defaultValue={v.teamSize ?? ''} className={`${fieldClass} h-9 w-full min-w-0`} aria-invalid={!!e.teamSize}>
-            <option value="" disabled>Choose…</option>
-            {TEAM_SIZES.map((s) => <option key={s} value={s}>{s} people</option>)}
-          </select>
-          {err('teamSize')}
-        </div>
-      </div>
+      )}
       <div className="grid gap-1.5">
-        <Label htmlFor="message">What would you like to know? <span className="text-muted-foreground font-normal">(optional)</span></Label>
-        <textarea id="message" name="message" rows={4} maxLength={4000} defaultValue={v.message} className={`${fieldClass} py-2`} />
+        <Label htmlFor="message">{team ? <>What would you like to know? <span className="text-muted-foreground font-normal">(optional)</span></> : 'Your message'}</Label>
+        <textarea id="message" name="message" rows={4} maxLength={4000} defaultValue={v.message} className={`${fieldClass} py-2`} aria-invalid={!!e.message} />
         {err('message')}
       </div>
       <Button type="submit" disabled={pending}>{pending ? 'Sending…' : 'Send'}</Button>

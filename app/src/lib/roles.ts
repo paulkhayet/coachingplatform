@@ -7,6 +7,9 @@ export const canManageTeam = (role: MemberRole) => role === 'owner'
 export const canSeePricing = (role: MemberRole) => role === 'owner' || role === 'admin'
 /** Who can change a booking: its host, or an owner/administrator of the business. */
 export const canManageBookings = (m: { id: string; role: MemberRole }, hostMembershipId: string) => m.role === 'owner' || m.role === 'admin' || m.id === hostMembershipId
+/** The same, across every business someone works in: its host, or an owner/administrator of its business. */
+export const canChangeBooking = (user: { id: string }, workspaces: { businessId: string; role: MemberRole }[], b: { businessId: string; hostUserId: string }) =>
+  workspaces.some((w) => w.businessId === b.businessId && (w.role === 'owner' || w.role === 'admin' || b.hostUserId === user.id))
 /** Owners and administrators can see the business's payment setup (stripe_accounts RLS). */
 export const canSeePayments = (role: MemberRole) => role === 'owner' || role === 'admin'
 /** Connecting or changing the Stripe account is a financial action: owners, or administrators with financial delegation (P-02). */

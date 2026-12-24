@@ -1,4 +1,5 @@
 import 'server-only'
+import { cache } from 'react'
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import {
@@ -9,6 +10,7 @@ import {
   bookings,
   businesses,
   familyAccess,
+  licenses,
   membershipAvailability,
   memberships,
   profiles,
@@ -19,15 +21,20 @@ import {
   type BookingPage,
 } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
+import { workspacePlan } from '@/lib/billing/server'
 import { businessLogoUrl } from '@/lib/business-logo'
+import { isTimeZone } from '@/lib/time-zones'
+import { SLUG_PATTERN } from '@/lib/validation'
 import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, parseWeeklyHours, subtract, zonedTime, type Interval } from '@/lib/slots'
 import { unpaidDeadline } from '@/lib/clients/credits'
 import { cancelCoachingForDepartedHost, cancelUnpaidReservation } from '@/lib/clients/sessions'
-import { busyTimes, createBookingEvent, deleteBookingEvent, updateBookingEvent } from '@/lib/google/calendar'
+import { busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
 import { getConnection } from '@/lib/google/server'
 import { stripe, stripeLivemode } from '@/lib/stripe/server'
-import { isEmailConfigured, sendEmail } from '@/lib/email/server'
+import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
 import { createZoomMeeting, deleteZoomMeeting, updateZoomMeeting } from '@/lib/zoom/server'
+import { bookingPath } from './links'
+import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail } from './meeting'
 import { formatAnswer } from './questions'
 import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, refundOnCancel, verifyManageToken } from './policy'
 import { familySessionEmail, guestCancelled, guestConfirmation, guestReminder, guestRescheduled, hostGuestChange, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails } from './emails'
@@ -50,10 +57,19 @@ function linkKey() {
   return master ? deriveKey(master, 'booking manage links') : null
 }
 
+/** Proves someone is a booking's guest: it's in their emailed link, and in a cookie in the browser that booked. */
+export function guestToken(bookingId: string) {
+  const key = linkKey()
+  return key ? manageToken(bookingId, key) : undefined
+}
+
+/** Holds a guestToken for the confirmation page (D-079). */
+export const BOOKED_COOKIE = 'booked'
+
 /** The guest's private link to reschedule or cancel, or undefined if links aren't set up on this server. */
 export function manageUrl(bookingId: string) {
-  const key = linkKey()
-  return key ? `${siteUrl}/m/${manageToken(bookingId, key)}` : undefined
+  const token = guestToken(bookingId)
+  return token ? `${siteUrl}/m/${token}` : undefined
 }
 
 export function bookingIdFromToken(token: string) {
@@ -65,7 +81,9 @@ export function bookingIdFromToken(token: string) {
 
 export interface PublicPage {
   page: BookingPage
-  business: { id: string; name: string; slug: string; timezone: string; logoPath: string | null; websiteUrl: string | null }
+  business: { id: string; name: string; slug: string; timezone: string; logoPath: string | null; websiteUrl: string | null; kind: 'personal' | 'business' }
+  /** The person's photo, on a personal account (D-077). */
+  photoPath: string | null
   /** The host's name, or for a shared page (D-061) a description of who takes the call. */
   hostName: string
   hostEmail: string | null
@@ -73,9 +91,10 @@ export interface PublicPage {
   shared: boolean
 }
 
-export async function findPublicPage(businessSlug: string, pageSlug: string): Promise<PublicPage | null> {
+export const findPublicPage = cache(async (businessSlug: string, pageSlug: string): Promise<PublicPage | null> => {
+  if (!SLUG_PATTERN.test(businessSlug)) return null
   const rows = await adminDb()
-    .select({ page: bookingPages, business: { id: businesses.id, name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath, websiteUrl: businesses.websiteUrl }, hostName: profiles.fullName, hostEmail: profiles.email, hostActive: memberships.id })
+    .select({ page: bookingPages, business: { id: businesses.id, name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath, websiteUrl: businesses.websiteUrl, kind: businesses.kind }, coaching: businesses.coachingEnabled, hostName: profiles.fullName, hostEmail: profiles.email, hostPhoto: profiles.avatarPath, hostActive: memberships.id })
     .from(bookingPages)
     .innerJoin(businesses, eq(businesses.id, bookingPages.businessId))
     .leftJoin(memberships, and(eq(memberships.id, bookingPages.hostMembershipId), eq(memberships.status, 'active')))
@@ -84,21 +103,36 @@ export async function findPublicPage(businessSlug: string, pageSlug: string): Pr
     .limit(1)
   const r = rows[0]
   if (!r) return null
-  if (!r.page.hostMembershipId) return { page: r.page, business: r.business, hostName: `a ${r.business.name} coach`, hostEmail: null, shared: true }
+  if (!r.page.hostMembershipId) return { page: r.page, business: r.business, photoPath: null, hostName: r.coaching ? `a ${r.business.name} coach` : `someone from ${r.business.name}`, hostEmail: null, shared: true }
   // A single-host page whose host has left isn't bookable.
   if (!r.hostActive) return null
-  return { page: r.page, business: r.business, hostName: r.hostName ?? r.business.name, hostEmail: r.hostEmail, shared: false }
+  return { page: r.page, business: r.business, photoPath: r.business.kind === 'personal' ? r.hostPhoto : null, hostName: r.hostName ?? r.business.name, hostEmail: r.hostEmail, shared: false }
+})
+
+/** Whose public pages these are, for the frame around them. */
+export async function businessIdForSlug(slug: string) {
+  if (!SLUG_PATTERN.test(slug)) return null
+  const [row] = await adminDb().select({ id: businesses.id }).from(businesses).where(eq(businesses.slug, slug))
+  return row?.id ?? null
+}
+
+export async function businessIdForBooking(bookingId: string) {
+  const [row] = await adminDb().select({ id: bookings.businessId }).from(bookings).where(eq(bookings.id, bookingId))
+  return row?.id ?? null
 }
 
 export async function listPublicPages(businessSlug: string) {
+  // Any one-word address on the site lands here (D-077), so don't ask the database about impossible ones.
+  if (!SLUG_PATTERN.test(businessSlug)) return null
   const rows = await adminDb()
-    .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail }, page: { slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents } })
+    .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents } })
     .from(businesses)
     .leftJoin(bookingPages, and(eq(bookingPages.businessId, businesses.id), eq(bookingPages.active, true)))
+    .leftJoin(profiles, and(eq(businesses.kind, 'personal'), eq(profiles.id, businesses.createdBy)))
     .where(eq(businesses.slug, businessSlug))
     .orderBy(bookingPages.title)
   if (rows.length === 0) return null
-  return { business: rows[0].business, pages: rows.flatMap((r) => (r.page?.slug ? [r.page] : [])) }
+  return { business: rows[0].business, photoPath: rows[0].photoPath, pages: rows.flatMap((r) => (r.page?.slug ? [r.page] : [])) }
 }
 
 /** The business's connected Stripe account, if it can take card payments right now. */
@@ -143,31 +177,33 @@ export type SlotsResult = { starts: Date[]; calendarUnavailable: boolean }
  * A member's time for one business between the given bounds: their open hours (see hoursForBusiness:
  * their hours for that business inside its opening hours, minus time off) and everything that makes them busy (bookings and
  * payment holds in every business they work with, plus Google Calendar busy times). `unknown` when their
- * calendar can't be read: an unknown time is never treated as free.
+ * calendar can't be read: an unknown time is never treated as free. `recent` accepts what Google said up to
+ * a minute ago, for showing times to guests (D-079).
  */
-async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, ignoreBookingId?: string): Promise<{ open: Interval[]; busy: Interval[] } | 'unknown' | null> {
+async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false }: { ignoreBookingId?: string; recent?: boolean } = {}): Promise<{ open: Interval[]; busy: Interval[] } | 'unknown' | null> {
   const db = adminDb()
   const host = await hostContext(membershipId)
   if (!host) return null
-  // Nobody needs to save hours before they can be booked: until they do, weekdays 9 to 5 in this business's time zone.
-  const [saved] = await db.select().from(availabilitySchedules).where(eq(availabilitySchedules.userId, host.userId)).limit(1)
-  const schedule = saved ?? { timezone: host.businessTimezone, weeklyHours: DEFAULT_WEEKLY_HOURS }
-
   const holding = or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now)))
-  const [timeOff, booked] = await Promise.all([
+  const [[saved], timeOff, booked, connection] = await Promise.all([
+    db.select().from(availabilitySchedules).where(eq(availabilitySchedules.userId, host.userId)).limit(1),
     db.select({ start: availabilityTimeOff.startsAt, end: availabilityTimeOff.endsAt }).from(availabilityTimeOff).where(and(eq(availabilityTimeOff.userId, host.userId), lt(availabilityTimeOff.startsAt, open.to), gt(availabilityTimeOff.endsAt, open.from))),
     db
       .select({ start: bookings.startsAt, end: bookings.endsAt })
       .from(bookings)
       .where(and(eq(bookings.hostUserId, host.userId), holding, lt(bookings.startsAt, busyRange.to), gt(bookings.endsAt, busyRange.from), ignoreBookingId ? ne(bookings.id, ignoreBookingId) : undefined)),
+    getConnection(host.userId),
   ])
+  // Nobody needs to save hours before they can be booked: until they do, weekdays 9 to 5 in this business's time zone.
+  const schedule = saved ?? { timezone: host.businessTimezone, weeklyHours: DEFAULT_WEEKLY_HOURS }
 
   const busy: Interval[] = [...booked]
-  const connection = await getConnection(host.userId)
   if (connection) {
     if (connection.status !== 'active') return 'unknown'
     try {
-      let googleBusy = await busyTimes(host.userId, connection.busyCalendarIds, busyRange.from, busyRange.to)
+      // Reading afresh also drops what was remembered, so a time that just turned out to be taken disappears.
+      if (!recent) forgetBusyTimes(host.userId)
+      let googleBusy = await (recent ? recentBusyTimes : busyTimes)(host.userId, connection.busyCalendarIds, busyRange.from, busyRange.to)
       // When rescheduling, the booking's own Google event shows as busy; don't let it block itself.
       if (ignoreBookingId) {
         const [own] = await db.select({ start: bookings.startsAt, end: bookings.endsAt }).from(bookings).where(eq(bookings.id, ignoreBookingId)).limit(1)
@@ -211,11 +247,12 @@ export type HostSlots = SlotsResult & { byHost: Map<string, Date[]> }
  * memberTime) with the page's length, buffers and notice. A shared page (D-061): every time at least one
  * of its coaches is free. A coach whose calendar can't be read offers nothing (an unknown time isn't a
  * free one); `calendarUnavailable` says so when that leaves no times at all. `hostMembershipId` limits
- * it to one coach, e.g. when a guest moves a call that's already theirs.
+ * it to one coach, e.g. when a guest moves a call that's already theirs. `recent` is for showing times,
+ * never for accepting one (see memberTime).
  */
-export async function availableStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: { ignoreBookingId?: string; hostMembershipId?: string } = {}): Promise<HostSlots> {
+export async function availableStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: { ignoreBookingId?: string; hostMembershipId?: string; recent?: boolean } = {}): Promise<HostSlots> {
   const hosts = opts.hostMembershipId ? [opts.hostMembershipId] : await pageHosts(page)
-  const results = await Promise.all(hosts.map(async (h) => [h, await hostStarts(page, h, from, to, now, opts.ignoreBookingId)] as const))
+  const results = await Promise.all(hosts.map(async (h) => [h, await hostStarts(page, h, from, to, now, opts)] as const))
   const byHost = new Map(results.map(([h, r]) => [h, r.starts]))
   const seen = new Map<number, Date>()
   for (const [, r] of results) for (const d of r.starts) seen.set(d.getTime(), d)
@@ -223,7 +260,7 @@ export async function availableStarts(page: BookingPage, from: Date, to: Date, n
   return { starts, calendarUnavailable: starts.length === 0 && results.some(([, r]) => r.calendarUnavailable), byHost }
 }
 
-async function hostStarts(page: Pick<BookingPage, 'durationMinutes' | 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>, hostMembershipId: string, from: Date, to: Date, now: Date, ignoreBookingId?: string): Promise<SlotsResult> {
+async function hostStarts(page: Pick<BookingPage, 'durationMinutes' | 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>, hostMembershipId: string, from: Date, to: Date, now: Date, opts: { ignoreBookingId?: string; recent?: boolean } = {}): Promise<SlotsResult> {
   // A day either side: open hours start from the coach's day (so starts line up 9:00, 9:30 … not
   // 11:02, 11:32 …), and slots near the edges still get their full length, buffers and time off checked.
   const pad = (page.bufferBeforeMinutes + page.bufferAfterMinutes + page.durationMinutes) * 60_000
@@ -232,7 +269,7 @@ async function hostStarts(page: Pick<BookingPage, 'durationMinutes' | 'bufferBef
     { from: new Date(from.getTime() - DAY_MS), to: new Date(to.getTime() + DAY_MS) },
     { from: new Date(from.getTime() - pad), to: new Date(to.getTime() + pad) },
     now,
-    ignoreBookingId,
+    opts,
   )
   if (time === 'unknown') return { starts: [], calendarUnavailable: true }
   if (!time) return { starts: [], calendarUnavailable: false }
@@ -252,7 +289,7 @@ type CoachingSlotInput = { clientId: string; coachId: string; durationMinutes: n
 async function coachingStartsInRange(input: CoachingSlotInput, from: Date, to: Date, now: Date) {
   if (to < from) return { starts: [], calendarUnavailable: false }
   const [host, clientBusy] = await Promise.all([
-    hostStarts({ durationMinutes: input.durationMinutes, bufferBeforeMinutes: 0, bufferAfterMinutes: 0, minNoticeMinutes: 0 }, input.coachId, from, to, now, input.ignoreBookingId),
+    hostStarts({ durationMinutes: input.durationMinutes, bufferBeforeMinutes: 0, bufferAfterMinutes: 0, minNoticeMinutes: 0 }, input.coachId, from, to, now, { ignoreBookingId: input.ignoreBookingId }),
     adminDb().select({ start: bookings.startsAt, end: bookings.endsAt }).from(bookings)
       .where(and(eq(bookings.coachingClientId, input.clientId), eq(bookings.status, 'confirmed'), gt(bookings.endsAt, from),
         lt(bookings.startsAt, new Date(to.getTime() + input.durationMinutes * 60_000)), input.ignoreBookingId ? ne(bookings.id, input.ignoreBookingId) : undefined)),
@@ -410,7 +447,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   }
 
   try {
-    const pagePath = `/b/${pub.business.slug}/${page.slug}`
+    const pagePath = bookingPath(pub.business.slug, page.slug)
     const session = await stripe().checkout.sessions.create(
       {
         mode: 'payment',
@@ -526,10 +563,13 @@ async function context(bookingId: string) {
     .leftJoin(profiles, eq(profiles.id, memberships.userId))
     .where(eq(bookings.id, bookingId))
     .limit(1)
-  return row
+  return row && { ...row, hideBranding: (await workspacePlan(row.booking.businessId)).limits.hideBranding }
 }
 
 type Ctx = NonNullable<Awaited<ReturnType<typeof context>>>
+
+/** The guest's time zone, unless it's one we can't use: bookings from before D-077 weren't checked. */
+const guestZone = (b: Booking) => (b.guestTimezone && isTimeZone(b.guestTimezone) ? b.guestTimezone : null)
 
 function details(c: Ctx, forGuest: boolean): CallDetails {
   const b = c.booking
@@ -540,11 +580,12 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     guestName: b.guestName,
     start: b.startsAt,
     end: b.endsAt,
-    timeZone: (forGuest ? b.guestTimezone : null) ?? c.business.timezone,
-    location: b.locationDetail,
+    timeZone: (forGuest ? guestZone(b) : null) ?? c.business.timezone,
+    location: forGuest ? guestMeetingDetail(b, c.hostName ?? c.business.name) : (b.locationDetail ?? b.meetingError),
     manageUrl: forGuest && !b.coachingClientId ? manageUrl(b.id) : undefined,
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
     logoUrl: businessLogoUrl(c.business.logoPath),
+    hideBranding: c.hideBranding,
   }
 }
 
@@ -564,26 +605,30 @@ async function familyRecipients(b: Booking) {
   return rows.flatMap((r) => (r.email && r.email.trim().toLowerCase() !== contact ? [{ id: r.id, email: r.email }] : []))
 }
 
-/** Emails each guardian with portal access about a session. Returns how many were sent. Never throws. */
+/** Emails each guardian with portal access about a session. Counts what was sent and what could still be, later. Never throws. */
 async function emailFamily(c: Ctx, kind: Parameters<typeof familySessionEmail>[1], key: string) {
-  let sent = 0
+  const count = { sent: 0, failed: 0 }
   try {
     const recipients = await familyRecipients(c.booking)
-    if (recipients.length === 0) return 0
+    if (recipients.length === 0) return count
     const message = familySessionEmail({ ...details(c, true), portalUrl: `${siteUrl}/family` }, kind)
     for (const r of recipients) {
-      if (await sendEmail(r.email, message, { replyTo: c.hostEmail, idempotencyKey: `family-${key}:${r.id}` })) sent++
+      const delivery = await deliverEmail(r.email, message, { replyTo: c.hostEmail, idempotencyKey: `family-${key}:${r.id}` })
+      if (delivery === 'sent') count.sent++
+      if (delivery === 'failed') count.failed++
     }
   } catch (error) {
     console.error('Emailing the family failed', error)
+    count.failed++
   }
-  return sent
+  return count
 }
 
 function eventDescription(c: Ctx) {
   const b = c.booking
   const lines = [`Booked through schedulefa.st (${c.business.name}).`, `Guest: ${b.guestName}${b.guestEmail ? ` <${b.guestEmail}>` : ''}`]
-  if (b.locationDetail) lines.push(`Where: ${b.locationDetail}`)
+  // Google shows an event's own Meet link by itself.
+  if (b.locationDetail && b.locationType !== 'google_meet') lines.push(`Where: ${b.locationDetail}`)
   for (const a of b.answers) lines.push(`${a.label}: ${formatAnswer(a.value)}`)
   if (b.guestNotes) lines.push('', `Note from ${b.guestName}:`, b.guestNotes)
   if (b.paymentStatus === 'paid' && b.priceCents) lines.push('', `Paid ${formatCents(b.priceCents)} by card.`)
@@ -608,36 +653,60 @@ async function addZoomMeeting(c: Ctx) {
   }
 }
 
-/** Puts a newly confirmed booking on the host's calendar and emails the guest and host. Never throws. */
+/** The booking as an event on the host's Google Calendar. */
+const eventFor = (c: Ctx) => ({
+  summary: `${c.booking.title} with ${c.booking.guestName}`,
+  description: eventDescription(c),
+  location: c.booking.locationType === 'google_meet' ? undefined : (c.booking.locationDetail ?? undefined),
+  start: c.booking.startsAt,
+  end: c.booking.endsAt,
+  timeZone: guestZone(c.booking) ?? c.business.timezone,
+  attendees: c.booking.guestEmail ? [{ email: c.booking.guestEmail, displayName: c.booking.guestName }] : [],
+  bookingId: c.booking.id,
+  notify: true,
+})
+
+/**
+ * Puts a booking on the host's Google Calendar, if they've connected one. A Google Meet booking (D-078)
+ * gets its link from that event, and the link becomes the booking's location. If it can't be made the
+ * booking still stands, and the host is told to send a link themselves.
+ */
+async function addToGoogleCalendar(c: Ctx) {
+  const b = c.booking
+  const meet = b.locationType === 'google_meet'
+  const save = (values: Partial<typeof bookings.$inferInsert>) => adminDb().update(bookings).set(values).where(eq(bookings.id, b.id))
+  try {
+    const connection = await getConnection(b.hostUserId)
+    const destination = (await hostContext(b.hostMembershipId))?.destinationCalendarId ?? connection?.destinationCalendarId
+    if (connection?.status !== 'active' || !destination) {
+      if (meet) await save({ meetingError: NO_MEET_LINK.notConnected })
+      return
+    }
+    const event = await createBookingEvent(b.hostUserId, destination, { ...eventFor(c), meet })
+    await save({
+      googleCalendarId: destination,
+      googleEventId: event.id,
+      calendarSyncError: null,
+      ...(meet ? (event.meetUrl ? { locationDetail: event.meetUrl, meetingError: null } : { meetingError: NO_MEET_LINK.failed }) : {}),
+    })
+  } catch (error) {
+    console.error('Adding the booking to Google Calendar failed', error)
+    await save({ calendarSyncError: 'Couldn’t add this booking to Google Calendar.', ...(meet ? { meetingError: NO_MEET_LINK.failed } : {}) })
+  }
+}
+
+/** Creates the booking's meeting link, puts it on the host's calendar and emails the guest and host. */
 export async function afterConfirmed(bookingId: string) {
   const first = await context(bookingId)
   if (!first || first.booking.status !== 'confirmed') return
   if (first.booking.coachingClientId && !first.booking.creditCoveredAt) return
   // The Zoom link comes first, so the calendar invitation and emails include it.
   await addZoomMeeting(first)
-  const c = first.booking.locationType === 'zoom' ? ((await context(bookingId)) ?? first) : first
+  const linked = first.booking.locationType === 'zoom' ? ((await context(bookingId)) ?? first) : first
+  await addToGoogleCalendar(linked)
+  // A Google Meet link comes from the calendar event, so the emails need the booking as it is now.
+  const c = linked.booking.locationType === 'google_meet' ? ((await context(bookingId)) ?? linked) : linked
   const b = c.booking
-  try {
-    const connection = await getConnection(b.hostUserId)
-    const destination = (await hostContext(b.hostMembershipId))?.destinationCalendarId ?? connection?.destinationCalendarId
-    if (connection?.status === 'active' && destination) {
-      const eventId = await createBookingEvent(b.hostUserId, destination, {
-        summary: `${b.title} with ${b.guestName}`,
-        description: eventDescription(c),
-        location: b.locationDetail ?? undefined,
-        start: b.startsAt,
-        end: b.endsAt,
-        timeZone: b.guestTimezone || c.business.timezone,
-        attendees: b.guestEmail ? [{ email: b.guestEmail, displayName: b.guestName }] : [],
-        bookingId: b.id,
-        notify: true,
-      })
-      await adminDb().update(bookings).set({ googleCalendarId: destination, googleEventId: eventId }).where(eq(bookings.id, b.id))
-    }
-  } catch (error) {
-    console.error('Adding the booking to Google Calendar failed', error)
-    await adminDb().update(bookings).set({ calendarSyncError: 'Couldn’t add this booking to Google Calendar.' }).where(eq(bookings.id, b.id))
-  }
   if (b.guestEmail) await sendEmail(b.guestEmail, guestConfirmation(details(c, true)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
   await emailFamily(c, 'booked', `confirm:${b.id}`)
   if (c.hostEmail) {
@@ -671,11 +740,14 @@ async function refund(bookingId: string, paymentIntentId: string, account: strin
 
 export type CancelResult = { ok: true; refund: 'full' | 'none' | 'not_paid'; refundFailed: boolean } | { ok: false }
 
-/** Cancels a confirmed call, refunds per the policy (D-056), removes the calendar event and emails people. */
-export async function cancelBooking(bookingId: string, by: 'guest' | 'business', now = new Date()): Promise<CancelResult> {
+/**
+ * Cancels a confirmed call, refunds per the policy (D-056), removes the calendar event and emails people.
+ * `note` is the host's message to the guest (D-082).
+ */
+export async function cancelBooking(bookingId: string, by: 'guest' | 'business', now = new Date(), note?: string): Promise<CancelResult> {
   const [b] = await adminDb()
     .update(bookings)
-    .set({ status: 'cancelled', cancelledAt: sql`now()`, cancelledBy: by })
+    .set({ status: 'cancelled', cancelledAt: sql`now()`, cancelledBy: by, cancellationNote: note || null })
     .where(and(eq(bookings.id, bookingId), eq(bookings.status, 'confirmed'), isNull(bookings.coachingClientId)))
     .returning()
   if (!b) return { ok: false }
@@ -707,7 +779,7 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
   if (c) {
     if (b.guestEmail) {
       const call = details(c, true)
-      const message = b.unpaidCancelled ? reservationPaymentCancelled(call) : guestCancelled(call, by, decision)
+      const message = b.unpaidCancelled ? reservationPaymentCancelled(call) : guestCancelled(call, by, decision, b.cancellationNote)
       await sendEmail(b.guestEmail, message, { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}` })
     }
     // Guardians only heard about sessions that were covered and confirmed, so only those get a cancellation.
@@ -753,8 +825,14 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
 /** Apply the committed time to the existing provider records and notify the original invitees. */
 export async function afterBookingMoved(moved: Booking) {
   if (moved.coachingClientId && !moved.creditCoveredAt) return
-  const c = await context(moved.id)
+  let c = await context(moved.id)
   if (!c || c.booking.status !== 'confirmed' || c.booking.startsAt.getTime() !== moved.startsAt.getTime()) return
+  // Booked before the host connected Google Calendar: this is a chance to get its Meet link.
+  const addNow = c.booking.locationType === 'google_meet' && !c.booking.googleEventId
+  if (addNow) {
+    await addToGoogleCalendar(c)
+    c = (await context(moved.id)) ?? c
+  }
   const b = c.booking
   const db = adminDb()
   if (b.zoomMeetingId) {
@@ -766,19 +844,9 @@ export async function afterBookingMoved(moved: Booking) {
       await db.update(bookings).set({ meetingError: 'Couldn’t update the time in Zoom.' }).where(eq(bookings.id, b.id))
     }
   }
-  if (b.googleEventId && b.googleCalendarId) {
+  if (!addNow && b.googleEventId && b.googleCalendarId) {
     try {
-      await updateBookingEvent(b.hostUserId, b.googleCalendarId, b.googleEventId, {
-        summary: `${b.title} with ${b.guestName}`,
-        description: eventDescription(c),
-        location: b.locationDetail ?? undefined,
-        start: b.startsAt,
-        end: b.endsAt,
-        timeZone: b.guestTimezone || c.business.timezone,
-        attendees: b.guestEmail ? [{ email: b.guestEmail, displayName: b.guestName }] : [],
-        bookingId: b.id,
-        notify: true,
-      })
+      await updateBookingEvent(b.hostUserId, b.googleCalendarId, b.googleEventId, eventFor(c))
       if (b.calendarSyncError) await db.update(bookings).set({ calendarSyncError: null }).where(eq(bookings.id, b.id))
     } catch (error) {
       console.error('Moving the Google Calendar event failed', error)
@@ -822,7 +890,7 @@ export async function releaseMember(membershipId: string, now = new Date()) {
 
 // ── Guest views ──────────────────────────────────────────────────────────────────────────────────────
 
-/** What the confirmation and manage pages show. Anyone with the booking ID or link can see it. */
+/** What the confirmation and manage pages show. Check for a guestToken first: a booking ID proves nothing. */
 export async function bookingView(bookingId: string) {
   const c = await context(bookingId)
   if (!c || c.booking.coachingClientId) return null
@@ -830,44 +898,89 @@ export async function bookingView(bookingId: string) {
   return { booking: c.booking as Booking, business: c.business, hostName: c.hostName ?? c.business.name, page }
 }
 
+/**
+ * Someone connected Google Calendar (D-078): the ready-made meeting on their personal account now gets a
+ * Google Meet link for each booking. Only while it still has the note it came with; anything they wrote or
+ * chose themselves is left alone. Returns whether it changed.
+ */
+export async function switchReadyMadeToMeet(userId: string, db: Exec = adminDb()) {
+  const own = db.select({ id: memberships.id }).from(memberships).innerJoin(businesses, eq(businesses.id, memberships.businessId))
+    .where(and(eq(memberships.userId, userId), eq(businesses.kind, 'personal')))
+  const changed = await db.update(bookingPages).set({ locationType: 'google_meet', locationDetail: null, updatedAt: sql`now()` })
+    .where(and(inArray(bookingPages.hostMembershipId, own), eq(bookingPages.locationType, 'video_link'), eq(bookingPages.locationDetail, READY_MADE_NOTE)))
+    .returning({ id: bookingPages.id })
+  return changed.length > 0
+}
+
 // ── Reminders ────────────────────────────────────────────────────────────────────────────────────────
+
+const REMINDERS_PER_RUN = 200
+/** Stop starting new reminders after this long; the next run picks up the rest. */
+const REMINDER_RUN_MS = 45_000
 
 /**
  * Emails a reminder about a day before each call. Run every 15 minutes or so. Each booking is claimed
- * (reminder_sent_at set) before sending, so overlapping runs never send twice. Calls booked less than a
- * day ahead get no reminder: the confirmation was just sent.
+ * (reminder_sent_at set) just before its own email, so overlapping runs never send twice, and one that
+ * can't be sent is let go for the next run instead of being lost (D-079). Calls booked less than a day
+ * ahead get no reminder: the confirmation was just sent.
  */
 export async function sendDueReminders(now = new Date()) {
+  const result = { sent: 0, failed: 0 }
+  if (!isEmailConfigured) return result
   const db = adminDb()
-  const claimed = await db
-    .update(bookings)
-    .set({ reminderSentAt: now })
-    .where(
-      and(
-        eq(bookings.status, 'confirmed'),
-        // A coaching session may have no contact but still have guardians following it in the portal.
-        or(isNotNull(bookings.guestEmail), isNotNull(bookings.coachingClientId)),
-        isNull(bookings.reminderSentAt),
-        or(isNull(bookings.coachingClientId), isNotNull(bookings.creditCoveredAt)),
-        gt(bookings.startsAt, now),
-        lte(bookings.startsAt, new Date(now.getTime() + DAY_MS)),
-        sql`coalesce(${bookings.creditCoveredAt}, ${bookings.createdAt}) <= ${bookings.startsAt} - interval '24 hours'`,
-        // Reminder emails are a paid-plan feature (D-072). Free bookings stay unclaimed, so a business
-        // that upgrades before the call still gets its reminder sent.
-        sql`exists (select 1 from ${workspaceSubscriptions} ws where ws.business_id = ${bookings.businessId}
-          and (ws.source = 'complimentary' or (ws.livemode = ${stripeLivemode} and ws.status in ('active', 'trialing', 'past_due'))))`,
-      ),
-    )
-    .returning({ id: bookings.id })
-  let sent = 0
-  for (const { id } of claimed) {
-    const c = await context(id)
-    if (!c || c.booking.status !== 'confirmed') continue
-    const key = `remind:${id}:${c.booking.startsAt.getTime()}`
-    if (c.booking.guestEmail && (await sendEmail(c.booking.guestEmail, guestReminder(details(c, true)), { replyTo: c.hostEmail, idempotencyKey: key }))) sent++
-    sent += await emailFamily(c, 'reminder', key)
+  const due = and(
+    eq(bookings.status, 'confirmed'),
+    // A coaching session may have no contact but still have guardians following it in the portal.
+    or(isNotNull(bookings.guestEmail), isNotNull(bookings.coachingClientId)),
+    isNull(bookings.reminderSentAt),
+    or(isNull(bookings.coachingClientId), isNotNull(bookings.creditCoveredAt)),
+    gt(bookings.startsAt, now),
+    lte(bookings.startsAt, new Date(now.getTime() + DAY_MS)),
+    sql`coalesce(${bookings.creditCoveredAt}, ${bookings.createdAt}) <= ${bookings.startsAt} - interval '24 hours'`,
+    // Reminder emails are a paid-plan feature (D-072). Free bookings stay unclaimed, so a business
+    // that upgrades before the call still gets its reminder sent.
+    sql`(exists (select 1 from ${workspaceSubscriptions} ws where ws.business_id = ${bookings.businessId}
+      and (ws.source = 'complimentary' or (ws.livemode = ${stripeLivemode} and ws.status in ('active', 'trialing', 'past_due'))))
+      or exists (select 1 from ${licenses} l where l.business_id = ${bookings.businessId}
+      and l.status = 'active' and (l.source = 'complimentary' or l.livemode = ${stripeLivemode})))`,
+  )
+  const waiting = await db.select({ id: bookings.id }).from(bookings).where(due).orderBy(bookings.startsAt, bookings.id).limit(REMINDERS_PER_RUN)
+  const stopAt = Date.now() + REMINDER_RUN_MS
+  for (const { id } of waiting) {
+    if (Date.now() > stopAt) break
+    const [claimed] = await db.update(bookings).set({ reminderSentAt: now }).where(and(eq(bookings.id, id), due)).returning({ startsAt: bookings.startsAt })
+    if (!claimed) continue
+    let failed = 0
+    try {
+      const c = await context(id)
+      // Cancelled or moved in the last moment. Moving it makes it due again when the time comes.
+      if (!c || c.booking.status !== 'confirmed' || c.booking.startsAt.getTime() !== claimed.startsAt.getTime()) continue
+      const key = `remind:${id}:${claimed.startsAt.getTime()}`
+      if (c.booking.guestEmail) {
+        const delivery = await deliverEmail(c.booking.guestEmail, guestReminder(details(c, true)), { replyTo: c.hostEmail, idempotencyKey: key })
+        if (delivery === 'sent') result.sent++
+        if (delivery === 'failed') failed++
+      }
+      const family = await emailFamily(c, 'reminder', key)
+      result.sent += family.sent
+      failed += family.failed
+    } catch (error) {
+      console.error('Sending a reminder failed', error)
+      failed++
+    }
+    if (!failed) continue
+    result.failed++
+    // Anyone who did get theirs won't get it again: each email has its own key.
+    await db.update(bookings).set({ reminderSentAt: null }).where(and(eq(bookings.id, id), eq(bookings.reminderSentAt, now)))
   }
-  return { claimed: claimed.length, sent }
+  return result
+}
+
+/** Times held for guests who left without paying stop blocking other people (D-079). */
+export async function expireOldHolds(now = new Date()) {
+  const expired = await adminDb().update(bookings).set({ status: 'expired' })
+    .where(and(eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now))).returning({ id: bookings.id })
+  return expired.length
 }
 
 /** Release holds that missed the payment cutoff, then remind contacts about upcoming unpaid reservations. */

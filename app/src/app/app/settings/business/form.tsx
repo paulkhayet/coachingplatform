@@ -96,7 +96,32 @@ export function BusinessLogoForm({ name, logoUrl, save }: {
   )
 }
 
-export function BusinessProfileForm({ initial, save }: {
+/** The booking link itself: schedulefa.st/<slug> (D-077). */
+export function BookingLinkForm({ slug, save }: {
+  slug: string
+  save: (state: OpeningHoursState, form: FormData) => Promise<OpeningHoursState>
+}) {
+  const [state, action, pending] = useActionState(save, {})
+  const [value, setValue] = useState(slug)
+  return (
+    <form action={action} className="grid gap-3">
+      <div className="grid gap-1.5">
+        <Label htmlFor="booking-link">Booking link</Label>
+        <div className="flex max-w-md items-center gap-1.5">
+          <span className="text-muted-foreground shrink-0 text-sm">schedulefa.st/</span>
+          <Input id="booking-link" name="slug" value={value} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={50} required
+            onChange={(event) => setValue(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
+        </div>
+        {value !== slug && <p className="text-warning text-xs">If you change this, links you’ve already shared stop working.</p>}
+      </div>
+      <Feedback state={state} />
+      <Button type="submit" variant="outline" className="justify-self-start" disabled={pending || value === slug}>{pending ? 'Saving…' : 'Save link'}</Button>
+    </form>
+  )
+}
+
+export function BusinessProfileForm({ initial, save, aboutHint = 'What you do, who you work with, and what to expect.' }: {
+  aboutHint?: string
   initial: { about: string | null; websiteUrl: string | null; contactEmail: string | null }
   save: (state: OpeningHoursState, form: FormData) => Promise<OpeningHoursState>
 }) {
@@ -112,7 +137,7 @@ export function BusinessProfileForm({ initial, save }: {
       <div className="grid gap-1.5">
         <Label htmlFor="business-about">About</Label>
         <textarea id="business-about" name="about" defaultValue={initial.about ?? ''} maxLength={600} rows={4}
-          placeholder="What you coach, who you work with, and what to expect."
+          placeholder={aboutHint}
           className="border-input bg-background focus-visible:ring-ring/50 focus-visible:border-ring rounded-md border px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]" />
         <p className="text-muted-foreground text-xs">Shown on your booking pages. Up to 600 characters.</p>
       </div>

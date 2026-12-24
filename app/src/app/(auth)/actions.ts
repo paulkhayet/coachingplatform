@@ -3,9 +3,11 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { siteUrl } from '@/lib/env'
-import { authCallbackUrl, emailLinkSchema, fieldErrors, safeNext, signInSchema, signUpSchema, type FieldErrors } from '@/lib/validation'
+import { RESET_PASSWORD_PATH, signedInRecently } from '@/lib/recent-sign-in'
+import { authCallbackUrl, emailLinkSchema, fieldErrors, newPasswordSchema, safeNext, signInSchema, signUpSchema, type FieldErrors } from '@/lib/validation'
 
 export interface FormState {
+  ok?: boolean
   errors?: FieldErrors
   message?: string
   values?: Record<string, string>
@@ -72,6 +74,32 @@ export async function sendSignInLink(_prev: FormState, formData: FormData): Prom
   if (error?.status === 429) return { message: 'Too many sign-in emails. Wait a minute, then try again.', values: raw }
   // Any other error (including "no account with that email") still shows the same confirmation.
   redirect(`/check-email?kind=sign-in&email=${encodeURIComponent(parsed.data.email)}`)
+}
+
+/** Emails a link for choosing a new password (D-084). Like the sign-in link, never says whether the account exists. */
+export async function requestPasswordReset(_prev: FormState, formData: FormData): Promise<FormState> {
+  const raw = { email: String(formData.get('email') ?? '') }
+  const parsed = emailLinkSchema.safeParse(raw)
+  if (!parsed.success) return { errors: fieldErrors(parsed.error), values: raw }
+  const supabase = await createClient()
+  const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, { redirectTo: authCallbackUrl(siteUrl, RESET_PASSWORD_PATH) })
+  if (error?.name === 'AuthRetryableFetchError') return { message: 'We couldn’t reach the sign-in service. Try again in a moment.', values: raw }
+  if (error?.status === 429) return { message: 'Too many emails. Wait a minute, then try again.', values: raw }
+  redirect(`/check-email?kind=reset&email=${encodeURIComponent(parsed.data.email)}`)
+}
+
+/** Saves a new password. Supabase then signs the account out everywhere else. */
+export async function saveNewPassword(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = newPasswordSchema.safeParse({ password: String(formData.get('password') ?? '') })
+  if (!parsed.success) return { errors: fieldErrors(parsed.error) }
+  const supabase = await createClient()
+  const { data } = await supabase.auth.getClaims()
+  if (!signedInRecently(data?.claims.amr)) redirect('/forgot-password?error=link')
+  const { error } = await supabase.auth.updateUser({ password: parsed.data.password })
+  if (!error) return { ok: true }
+  if (error.code === 'same_password') return { errors: { password: 'That’s already your password. Choose a different one.' } }
+  if (error.code === 'weak_password') return { errors: { password: 'Choose a stronger password.' } }
+  return { message: 'We couldn’t save your password. Try again in a moment.' }
 }
 
 export async function signOut(formData?: FormData) {

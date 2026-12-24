@@ -442,18 +442,6 @@ export function change(current: number, previous: number) {
   return previous === 0 ? null : (current - previous) / Math.abs(previous)
 }
 
-// ── CSV ──────────────────────────────────────────────────────────────────────────────────────────────
-
-/** A CSV cell: quoted when needed, and never starting with a character a spreadsheet would run as a formula. */
-export function csvCell(value: string | number | null | undefined) {
-  if (value === null || value === undefined) return ''
-  let text = String(value)
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-export const csv = (rows: (string | number | null | undefined)[][]) => rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n'
-
 export const dollars = (cents: number) => (cents / 100).toFixed(2)
 
 // ── Describing rates ─────────────────────────────────────────────────────────────────────────────────

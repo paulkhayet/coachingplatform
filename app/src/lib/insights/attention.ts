@@ -95,7 +95,7 @@ export interface AttentionFacts {
 
 const clientHref = (id: string) => `/app/clients/${id}`
 const inquiryHref = (id: string) => `/app/dashboard/intake/${id}`
-const sessionHref = (s: AttentionSession) => (s.clientId ? `/app/bookings/coaching/${s.id}` : '/app/bookings')
+const sessionHref = (s: AttentionSession) => (s.clientId ? `/app/bookings/coaching/${s.id}` : `/app/bookings/${s.id}`)
 const formatMoney = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 === 0 ? 0 : 2 }).format(cents / 100)
 const credits = (units: number) => {
   const n = units / 100
@@ -189,7 +189,7 @@ export function problemItems({ sessions, now }: AttentionFacts): AttentionItem[]
   for (const s of sessions) {
     if (s.status === 'confirmed' && s.endsAt > now) {
       if (s.calendarSyncError) items.push({ key: `calendar:${s.id}`, group: 'problem', title: 'Not on Google Calendar', subject: s.who, at: s.startsAt, href: sessionHref(s), action: 'Open booking' })
-      if (s.meetingError) items.push({ key: `meeting:${s.id}`, group: 'problem', title: 'Zoom link missing', subject: s.who, at: s.startsAt, href: sessionHref(s), action: 'Open booking' })
+      if (s.meetingError) items.push({ key: `meeting:${s.id}`, group: 'problem', title: 'Meeting link missing', subject: s.who, at: s.startsAt, href: sessionHref(s), action: 'Open booking' })
     }
     if (s.paymentStatus === 'refund_failed') items.push({ key: `refund:${s.id}`, group: 'problem', title: 'Refund didn’t go through', subject: s.who, at: s.cancelledAt, href: sessionHref(s), action: 'Refund in Stripe' })
   }

@@ -20,7 +20,8 @@ const choice = z.object({ plan: z.enum(['solo', 'team']), interval: z.enum(['yea
 
 async function ownerWorkspace(businessId: string) {
   const ws = await requireWorkspace()
-  if (!canManageTeam(ws.membership.role)) notFound()
+  // Solo and Team are business plans; personal accounts can't buy them (D-077).
+  if (!canManageTeam(ws.membership.role) || ws.business.kind === 'personal') notFound()
   if (ws.business.id !== businessId) redirect(`${SUBSCRIPTION_PATH}?error=workspace`)
   if (!isStripeConfigured) redirect(`${SUBSCRIPTION_PATH}?error=unavailable`)
   return ws

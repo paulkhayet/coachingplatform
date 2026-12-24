@@ -9,29 +9,51 @@ const FROM = 'schedulefa.st <no-reply@schedulefa.st>'
 
 export const isEmailConfigured = Boolean(apiKey)
 
-export async function sendEmail(to: string, message: EmailMessage, opts: { replyTo?: string | null; idempotencyKey?: string } = {}): Promise<boolean> {
+/** refused: this email will never be accepted (e.g. a bad address). failed: it might be, later. */
+export type Delivery = 'sent' | 'refused' | 'failed'
+
+const TRIES = 3
+
+/** Sends one email, trying again if Resend is busy or briefly down (D-079). Never throws. */
+export async function deliverEmail(to: string, message: EmailMessage, opts: { replyTo?: string | null; idempotencyKey?: string } = {}): Promise<Delivery> {
   if (!apiKey) {
     console.info(`[email skipped: RESEND_API_KEY not set] to=${to} subject="${message.subject}"`)
-    return false
+    return 'failed'
   }
-  try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${apiKey}`,
-        'content-type': 'application/json',
-        // Resend drops a repeat with the same key, so a retried job can't email twice.
-        ...(opts.idempotencyKey ? { 'idempotency-key': opts.idempotencyKey } : {}),
-      },
-      body: JSON.stringify({ from: FROM, to: [to], subject: message.subject, html: message.html, text: message.text, ...(opts.replyTo ? { reply_to: opts.replyTo } : {}) }),
-    })
-    if (!res.ok) {
+  for (let attempt = 1; ; attempt++) {
+    let wait = 500 * 2 ** (attempt - 1)
+    // Without a key a repeat could arrive twice, so only repeat when we know nothing was sent.
+    let repeatable = Boolean(opts.idempotencyKey)
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${apiKey}`,
+          'content-type': 'application/json',
+          // Resend drops a repeat with the same key, so a retried job can't email twice.
+          ...(opts.idempotencyKey ? { 'idempotency-key': opts.idempotencyKey } : {}),
+        },
+        body: JSON.stringify({ from: FROM, to: [to], subject: message.subject, html: message.html, text: message.text, ...(opts.replyTo ? { reply_to: opts.replyTo } : {}) }),
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (res.ok) return 'sent'
       console.error(`Resend rejected an email (${res.status}): ${await res.text().catch(() => '')}`)
-      return false
+      if (res.status === 429) {
+        repeatable = true
+        const after = Number(res.headers.get('retry-after'))
+        if (after > 0) wait = Math.min(after * 1000, 3000)
+      } else if (res.status < 500) {
+        // 401 and 403 are our own setup (key, domain), which can be put right.
+        return res.status === 401 || res.status === 403 ? 'failed' : 'refused'
+      }
+    } catch (error) {
+      console.error('Sending email failed', error)
     }
-    return true
-  } catch (error) {
-    console.error('Sending email failed', error)
-    return false
+    if (!repeatable || attempt === TRIES) return 'failed'
+    await new Promise((resolve) => setTimeout(resolve, wait))
   }
+}
+
+export async function sendEmail(...args: Parameters<typeof deliverEmail>): Promise<boolean> {
+  return (await deliverEmail(...args)) === 'sent'
 }

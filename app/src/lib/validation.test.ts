@@ -20,7 +20,7 @@ describe('businessSchema', () => {
   })
   it('rejects bad links and unknown time zones', () => {
     expect(businessSchema.safeParse({ name: 'Willow', slug: '-bad-', timezone: 'America/Chicago' }).success).toBe(false)
-    expect(businessSchema.safeParse({ name: 'Willow', slug: 'ok-link', timezone: 'Europe/Paris' }).success).toBe(false)
+    expect(businessSchema.safeParse({ name: 'Willow', slug: 'ok-link', timezone: 'Mars/Olympus' }).success).toBe(false)
   })
 })
 

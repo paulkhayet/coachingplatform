@@ -1,9 +1,12 @@
 import 'server-only'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
-import { googleCalendarConnections, googleCalendarTokens } from '@/db/schema'
+import { googleCalendarConnections, googleCalendarTokens, memberships, profiles } from '@/db/schema'
 import { decryptSecret, encryptSecret } from '@/lib/crypto'
+import { reconnectCalendarEmail } from '@/lib/booking/emails'
+import { sendEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
+import { INTEGRATIONS_PATH } from '@/lib/settings-paths'
 import { calendarAllowedFor } from './scopes'
 
 // Server-side Google Calendar access. A connection belongs to a person and serves every business they
@@ -23,6 +26,13 @@ export function calendarAllowed(email: string) {
 
 /** Google said the refresh token is no good (revoked, expired, password changed). */
 export class GoogleReconnectNeeded extends Error {}
+
+/** Google Calendar answered, but not with a yes. */
+export class GoogleCalendarError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
 
 interface TokenResponse {
   access_token: string
@@ -98,6 +108,24 @@ export async function getConnection(userId: string) {
   return row
 }
 
+/** Whether someone can offer Google Meet, and whether their bookings would get a link right now (D-078). */
+export async function meetForHost(user: { id: string; email: string }) {
+  const available = isGoogleCalendarConfigured && calendarAllowed(user.email)
+  return { available, connected: available && (await lookupConnection(user.id)).connection?.status === 'active' }
+}
+
+/** Which of these memberships' people can't get Google Meet links right now (not connected, or needs reconnecting). */
+export async function withoutGoogleCalendar(membershipIds: string[]): Promise<string[]> {
+  if (membershipIds.length === 0) return []
+  const rows = await adminDb()
+    .select({ name: profiles.fullName, email: profiles.email, status: googleCalendarConnections.status })
+    .from(memberships)
+    .leftJoin(profiles, eq(profiles.id, memberships.userId))
+    .leftJoin(googleCalendarConnections, eq(googleCalendarConnections.userId, memberships.userId))
+    .where(inArray(memberships.id, membershipIds))
+  return rows.filter((r) => r.status !== 'active').map((r) => r.name ?? r.email ?? 'Someone')
+}
+
 /** Like getConnection, but a database failure is reported instead of breaking the page. */
 export async function lookupConnection(userId: string): Promise<{ connection?: Awaited<ReturnType<typeof getConnection>>; failed: boolean }> {
   try {
@@ -126,8 +154,16 @@ export async function disconnect(userId: string) {
   accessTokens.delete(userId)
 }
 
+/**
+ * Google won't let us in any more. No times are offered until it's fixed (an unknown time isn't a free one),
+ * so tell the person by email too, once (D-079).
+ */
 async function markNeedsReconnect(userId: string, reason: string) {
-  await adminDb().update(googleCalendarConnections).set({ status: 'needs_reconnect', lastError: reason.slice(0, 300), updatedAt: sql`now()` }).where(eq(googleCalendarConnections.userId, userId))
+  const [broken] = await adminDb().update(googleCalendarConnections).set({ status: 'needs_reconnect', lastError: reason.slice(0, 300), updatedAt: sql`now()` })
+    .where(and(eq(googleCalendarConnections.userId, userId), eq(googleCalendarConnections.status, 'active'))).returning({ userId: googleCalendarConnections.userId })
+  if (!broken) return
+  const [person] = await adminDb().select({ name: profiles.fullName, email: profiles.email }).from(profiles).where(eq(profiles.id, userId)).limit(1)
+  if (person?.email) await sendEmail(person.email, reconnectCalendarEmail({ name: person.name, url: `${siteUrl}${INTEGRATIONS_PATH}` }))
 }
 
 // Access tokens last an hour; keep them in memory for the life of this server instance.
@@ -150,17 +186,22 @@ async function accessTokenFor(userId: string): Promise<string> {
 
 /** Calls a Google Calendar API endpoint as the coach. */
 export async function calendarApi<T>(userId: string, path: string, init: RequestInit = {}): Promise<T> {
-  const token = await accessTokenFor(userId)
-  const res = await fetch(`https://www.googleapis.com/calendar/v3${path}`, {
+  const call = async () => fetch(`https://www.googleapis.com/calendar/v3${path}`, {
     ...init,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...init.headers },
+    headers: { authorization: `Bearer ${await accessTokenFor(userId)}`, 'content-type': 'application/json', ...init.headers },
     cache: 'no-store',
   })
+  let res = await call()
+  if (res.status === 401) {
+    // The access token may just have gone stale. A 401 means nothing was done, so it's safe to ask again.
+    accessTokens.delete(userId)
+    res = await call()
+  }
   if (res.status === 401) {
     accessTokens.delete(userId)
     await markNeedsReconnect(userId, 'Google rejected our access. Reconnect to keep syncing.')
     throw new GoogleReconnectNeeded('401 from Google Calendar')
   }
-  if (!res.ok) throw new Error(`Google Calendar ${init.method ?? 'GET'} ${path.split('?')[0]} failed: ${res.status}`)
+  if (!res.ok) throw new GoogleCalendarError(`Google Calendar ${init.method ?? 'GET'} ${path.split('?')[0]} failed: ${res.status}`, res.status)
   return (res.status === 204 ? undefined : await res.json()) as T
 }

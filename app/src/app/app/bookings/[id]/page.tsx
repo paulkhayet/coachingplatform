@@ -1,0 +1,181 @@
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { notFound, redirect } from 'next/navigation'
+import { TriangleAlert, Video } from 'lucide-react'
+import { z } from 'zod'
+import { coachOptions } from '@/app/app/booking-pages/hosts'
+import { CopyButton } from '@/components/copy-button'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { StatusBadge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import type { BookingAnswer } from '@/db/schema'
+import { isLink } from '@/lib/booking/meeting'
+import { formatCents, guestCanChange } from '@/lib/booking/policy'
+import { formatAnswer } from '@/lib/booking/questions'
+import { LOCATION_TYPES } from '@/lib/booking/schemas'
+import { manageUrl } from '@/lib/booking/server'
+import { canChangeBooking } from '@/lib/roles'
+import { createClient } from '@/lib/supabase/server'
+import { isTimeZone } from '@/lib/time-zones'
+import { requireWorkspace } from '@/lib/workspace'
+import { cancelAsHost } from '../actions'
+import { CancelForm } from './cancel-form'
+
+export const metadata: Metadata = { title: 'Booking' }
+
+type Row = {
+  id: string
+  business_id: string
+  booking_page_id: string | null
+  host_membership_id: string
+  host_user_id: string
+  title: string
+  starts_at: string
+  ends_at: string
+  status: 'confirmed' | 'cancelled'
+  payment_status: string
+  price_cents: number | null
+  guest_name: string
+  guest_email: string | null
+  guest_notes: string | null
+  guest_timezone: string | null
+  answers: BookingAnswer[] | null
+  location_type: string
+  location_detail: string | null
+  google_event_id: string | null
+  calendar_sync_error: string | null
+  meeting_error: string | null
+  cancelled_by: 'guest' | 'business' | null
+  cancelled_at: string | null
+  cancellation_note: string | null
+  created_at: string
+  coaching_client_id: string | null
+  business: { name: string; timezone: string; kind: 'personal' | 'business' } | null
+}
+
+const COLUMNS = 'id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, business:businesses(name, timezone, kind)'
+
+function Detail({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
+  return (
+    <div className={wide ? 'sm:col-span-2' : undefined}>
+      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dd className="mt-0.5 text-sm break-words whitespace-pre-line">{children}</dd>
+    </div>
+  )
+}
+
+/** One booking made through a booking page (D-082). Coaching sessions have their own page. */
+export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string }> }) {
+  const { user, business, workspaces } = await requireWorkspace()
+  const [{ id }, { done }] = await Promise.all([params, searchParams])
+  if (!z.uuid().safeParse(id).success) notFound()
+  const supabase = await createClient()
+  // Row-level security decides who can see it: people in its business.
+  const { data: b, error } = await supabase.from('bookings').select(COLUMNS).eq('id', id).in('status', ['confirmed', 'cancelled']).maybeSingle<Row>()
+  if (error) return <Alert variant="destructive"><AlertDescription>Couldn’t load this booking. Refresh the page to try again.</AlertDescription></Alert>
+  if (!b?.business) notFound()
+  if (b.coaching_client_id) redirect(`/app/bookings/coaching/${b.id}`)
+
+  const now = new Date()
+  const start = new Date(b.starts_at)
+  const end = new Date(b.ends_at)
+  const cancelled = b.status === 'cancelled'
+  const past = !cancelled && end <= now
+  const upcoming = !cancelled && !past
+  const canChange = canChangeBooking(user, workspaces, { businessId: b.business_id, hostUserId: b.host_user_id })
+  const elsewhere = b.business_id !== business.id
+  const personal = b.business.kind === 'personal'
+  const hosts = personal ? [] : await coachOptions(b.business_id)
+  const host = b.host_user_id === user.id ? 'You' : hosts.find((h) => h.id === b.host_membership_id)?.name ?? 'Former member'
+
+  const when = (timeZone: string) => {
+    const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(start)
+    const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })
+    const zone = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' }).formatToParts(start).find((p) => p.type === 'timeZoneName')?.value ?? timeZone
+    return `${day}\n${time.format(start)} – ${time.format(end)} ${zone}`
+  }
+  const moment = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: b.business!.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
+  const hostTime = when(b.business.timezone)
+  const guestTime = isTimeZone(b.guest_timezone) ? when(b.guest_timezone) : null
+  const price = b.price_cents ? formatCents(b.price_cents) : null
+  const payment = !price ? null
+    : b.payment_status === 'refunded' ? `${price}, refunded`
+    : b.payment_status === 'refund_failed' ? `${price}. The refund didn’t go through, so refund it in Stripe.`
+    : b.payment_status === 'paid' ? (cancelled ? `${price} paid, not refunded` : `${price} paid`) : null
+  const joinUrl = isLink(b.location_detail) ? b.location_detail : null
+  const locationLabel = LOCATION_TYPES.find((l) => l.value === b.location_type)?.label ?? 'Meeting'
+  const guestLink = upcoming && canChange && b.booking_page_id && guestCanChange(start, now) ? manageUrl(b.id) : undefined
+  const back = `/app/bookings${cancelled ? '?tab=cancelled' : past ? '?tab=past' : ''}`
+  const firstName = b.guest_name.split(' ')[0]
+
+  return (
+    <div className="grid max-w-2xl gap-5">
+      <div>
+        <Link href={elsewhere ? `${back}${back.includes('?') ? '&' : '?'}view=mine` : back} className="text-muted-foreground text-sm hover:underline">← Bookings</Link>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">{b.title} with {b.guest_name}</h1>
+          <StatusBadge tone={upcoming ? 'success' : 'neutral'}>{cancelled ? 'Cancelled' : past ? 'Past' : start <= now ? 'Happening now' : 'Upcoming'}</StatusBadge>
+        </div>
+        {elsewhere && <p className="text-muted-foreground mt-1 text-sm">{b.business.name}</p>}
+      </div>
+
+      {done === 'cancelled' && cancelled && (
+        <Alert variant={b.payment_status === 'refund_failed' ? 'warning' : 'success'}><AlertDescription>
+          This booking is cancelled{b.guest_email ? `, and we’ve emailed ${b.guest_name}` : ''}.{b.payment_status === 'refunded' ? ' Their refund is on its way.' : b.payment_status === 'refund_failed' ? ' We couldn’t refund the payment, so refund it in Stripe.' : ''}
+        </AlertDescription></Alert>
+      )}
+      {upcoming && b.meeting_error && <Alert variant="warning"><AlertDescription>{b.meeting_error}</AlertDescription></Alert>}
+      {upcoming && b.calendar_sync_error && <Alert variant="warning"><AlertDescription>{b.calendar_sync_error}</AlertDescription></Alert>}
+
+      <Card>
+        <CardContent className="grid gap-5">
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <Detail label="When">{hostTime}</Detail>
+            {guestTime && guestTime !== hostTime && <Detail label={`${firstName}’s time`}>{guestTime}</Detail>}
+            <Detail label="Guest">
+              {b.guest_name}
+              {b.guest_email && <><br /><a href={`mailto:${b.guest_email}`} className="text-primary break-all hover:underline">{b.guest_email}</a></>}
+            </Detail>
+            {!personal && <Detail label="Host">{host}</Detail>}
+            {/* A cancelled booking's meeting is gone, so its link leads nowhere. */}
+            {cancelled && joinUrl ? <Detail label="Where">{locationLabel}</Detail> : (
+              <Detail label={locationLabel}>
+                {joinUrl ? <a href={joinUrl} target="_blank" rel="noreferrer" className="text-primary break-all hover:underline">{joinUrl}</a> : b.location_detail || 'No details added'}
+              </Detail>
+            )}
+            {payment && <Detail label="Payment">{b.payment_status === 'refund_failed' && <TriangleAlert className="text-warning mr-1 inline size-4 align-text-bottom" aria-hidden="true" />}{payment}</Detail>}
+            {(b.answers ?? []).map((a) => <Detail key={a.questionId} label={a.label} wide>{formatAnswer(a.value)}</Detail>)}
+            {b.guest_notes && <Detail label={`Note from ${firstName}`} wide>{b.guest_notes}</Detail>}
+            <Detail label="Booked">{moment(b.created_at)}</Detail>
+            {upcoming && b.google_event_id && <Detail label="Google Calendar">Added</Detail>}
+            {cancelled && b.cancelled_at && <Detail label="Cancelled">{moment(b.cancelled_at)}{b.cancelled_by === 'guest' ? ` by ${b.guest_name}` : personal && b.cancelled_by ? ' by you' : b.cancelled_by ? ' by the host or an administrator' : ''}</Detail>}
+            {b.cancellation_note && <Detail label={`Message sent to ${firstName}`} wide>{b.cancellation_note}</Detail>}
+          </dl>
+          {upcoming && joinUrl && <Button asChild className="justify-self-start"><a href={joinUrl} target="_blank" rel="noreferrer"><Video aria-hidden="true" /> Join</a></Button>}
+        </CardContent>
+      </Card>
+
+      {guestLink && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Need a different time?</CardTitle>
+            <CardDescription>Send {firstName} their private link. They can pick any time you’re free, or cancel.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center gap-3">
+            <span className="text-muted-foreground min-w-0 flex-1 basis-40 truncate font-mono text-xs">{guestLink.replace(/^https?:\/\/(www\.)?/, '')}</span>
+            <CopyButton text={guestLink} />
+          </CardContent>
+        </Card>
+      )}
+      {upcoming && canChange && (
+        <Card>
+          <CardHeader><CardTitle className="text-base">Cancel</CardTitle></CardHeader>
+          <CardContent className="grid">
+            <CancelForm action={cancelAsHost.bind(null, b.id)} guestName={b.guest_name} refund={b.payment_status === 'paid' ? price : null} />
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  )
+}

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { and, count, eq } from 'drizzle-orm'
 import { ExternalLink } from 'lucide-react'
 import { SubmitButton } from '@/components/submit-button'
@@ -11,6 +11,7 @@ import { adminDb } from '@/db/server'
 import { FREE_PLAN_SUMMARY, PAID_PLANS, formatPlanPrice } from '@/lib/billing/plans'
 import { activeMemberCount, refreshWorkspaceSubscription, workspacePlan } from '@/lib/billing/server'
 import { canManageTeam } from '@/lib/roles'
+import { PLAN_PATH } from '@/lib/settings-paths'
 import { billingCustomer } from '@/lib/stripe/billing'
 import { isStripeConfigured, stripeLivemode } from '@/lib/stripe/server'
 import { requireWorkspace } from '@/lib/workspace'
@@ -37,6 +38,7 @@ const errors: Record<string, string> = {
 
 export default async function SubscriptionPage({ searchParams }: { searchParams: Promise<{ error?: string; checkout?: string; changed?: string; portal?: string; seats?: string }> }) {
   const [{ business, membership }, params] = await Promise.all([requireWorkspace(), searchParams])
+  if (business.kind === 'personal') redirect(PLAN_PATH)
   if (!canManageTeam(membership.role)) notFound()
   // Coming back from Stripe: read the subscription now rather than waiting for the webhook.
   if (params.checkout === 'success' || params.portal) {
@@ -49,14 +51,16 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
     adminDb().select({ n: count() }).from(bookingPages).where(and(eq(bookingPages.businessId, business.id), eq(bookingPages.active, true))),
   ])
   const activePages = pages[0]?.n ?? 0
+  // Pro is for personal accounts, so a business is on Free or one of its own plans.
+  const paidPlan = plan.plan === 'free' || plan.plan === 'pro' ? null : plan.plan
   const date = new Intl.DateTimeFormat('en-US', { timeZone: business.timezone, month: 'long', day: 'numeric', year: 'numeric' })
   const lapsed = plan.plan === 'free' && plan.subscribedPlan && plan.status && !['canceled', 'incomplete_expired'].includes(plan.status)
 
   return (
     <div className="grid max-w-3xl gap-5">
       {params.error && errors[params.error] && <Alert variant="warning"><AlertDescription>{errors[params.error]}</AlertDescription></Alert>}
-      {params.checkout === 'success' && (plan.plan !== 'free'
-        ? <Alert variant="success"><AlertDescription>Thanks! {business.name} is now on {PAID_PLANS[plan.plan].name}.</AlertDescription></Alert>
+      {params.checkout === 'success' && (paidPlan
+        ? <Alert variant="success"><AlertDescription>Thanks! {business.name} is now on {PAID_PLANS[paidPlan].name}.</AlertDescription></Alert>
         : <Alert variant="info"><AlertDescription>Payment received. Your plan will update in a moment; refresh this page if it hasn’t.</AlertDescription></Alert>)}
       {params.changed && <Alert variant="success"><AlertDescription>Plan updated.</AlertDescription></Alert>}
       {params.seats && /^\d+$/.test(params.seats) && <Alert variant="success"><AlertDescription>Team size updated to {params.seats} {params.seats === '1' ? 'person' : 'people'}.</AlertDescription></Alert>}
@@ -71,11 +75,11 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xl font-semibold">{plan.plan === 'free' ? 'Free' : PAID_PLANS[plan.plan].name}</p>
+            <p className="text-xl font-semibold">{paidPlan ? PAID_PLANS[paidPlan].name : 'Free'}</p>
             {plan.source === 'complimentary' && <StatusBadge tone="success">Complimentary</StatusBadge>}
             {plan.source === 'stripe' && plan.status && <StatusBadge tone={plan.plan !== 'free' && plan.status !== 'past_due' ? 'success' : 'warning'}>{statusLabels[plan.status] ?? plan.status}</StatusBadge>}
           </div>
-          {plan.plan === 'free' ? (
+          {!paidPlan ? (
             <div className="grid gap-1 text-sm">
               <p>{FREE_PLAN_SUMMARY}</p>
               <p className="text-muted-foreground">Using {people} of 1 person · {activePages} of 1 active booking page</p>
@@ -83,7 +87,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
             </div>
           ) : (
             <div className="grid gap-1 text-sm">
-              {plan.interval && plan.source === 'stripe' && <p>{formatPlanPrice(plan.plan, plan.interval)}{plan.plan === 'team' && ` · paying for ${plan.seats} ${plan.seats === 1 ? 'person' : 'people'}, ${people} on your team`}</p>}
+              {plan.interval && plan.source === 'stripe' && <p>{formatPlanPrice(paidPlan, plan.interval)}{plan.plan === 'team' && ` · paying for ${plan.seats} ${plan.seats === 1 ? 'person' : 'people'}, ${people} on your team`}</p>}
               {plan.plan === 'team' && plan.source === 'stripe' && <p className="text-muted-foreground">Invite up to {plan.seats} {plan.seats === 1 ? 'person' : 'people'} at no extra cost. If your team grows past that, a seat is added automatically and charged, prorated.</p>}
               {plan.currentPeriodEnd && <p className="text-muted-foreground">{plan.cancelAtPeriodEnd ? `Cancelled: stays active until ${date.format(plan.currentPeriodEnd)}, then returns to Free.` : `Renews ${date.format(plan.currentPeriodEnd)}.`}</p>}
             </div>
@@ -113,7 +117,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
         <Card>
           <CardHeader>
             <CardTitle>{plan.plan === 'free' ? 'Upgrade' : 'Change plan'}</CardTitle>
-            <CardDescription>No fee on what families pay you. Cancel any time; you keep the plan until the end of the period you paid for.</CardDescription>
+            <CardDescription>No fee on what guests pay you. Cancel any time; you keep the plan until the end of the period you paid for.</CardDescription>
           </CardHeader>
           <CardContent>
             <PlanPicker current={plan.plan} currentInterval={plan.interval} people={people} teamSeatsNow={plan.plan === 'team' ? plan.seats : undefined}

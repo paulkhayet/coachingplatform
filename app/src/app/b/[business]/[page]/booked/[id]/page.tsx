@@ -1,10 +1,13 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
-import { CircleCheck, Loader } from 'lucide-react'
+import { CircleCheck, Loader, Mail } from 'lucide-react'
+import { MeetingDetail } from '@/components/booking/meeting-detail'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { bookingView, manageUrl, syncCheckout } from '@/lib/booking/server'
+import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, syncCheckout } from '@/lib/booking/server'
+import { bookingPath } from '@/lib/booking/links'
 import { formatCents } from '@/lib/booking/policy'
 import { LocalTime } from './local-time'
 
@@ -45,7 +48,22 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
           <CardTitle>This time wasn’t booked</CardTitle>
           <CardDescription>Payment wasn’t completed in time, so the time was released.</CardDescription>
         </CardHeader>
-        <CardContent><Link href={`/b/${business}`} className="text-primary text-sm hover:underline">Choose another time</Link></CardContent>
+        <CardContent><Link href={bookingPath(business)} className="text-primary text-sm hover:underline">Choose another time</Link></CardContent>
+      </Card>
+    )
+  }
+
+  // The address alone can end up in a shared link or browser history, so it doesn't show who booked or let
+  // anyone change it (D-079). The browser that booked can see it all; the email works anywhere.
+  const token = (await cookies()).get(BOOKED_COOKIE)?.value
+  if (!token || bookingIdFromToken(token) !== booking.id) {
+    return (
+      <Card className="mx-auto w-full max-w-lg">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Mail className="size-5" /> Check your email</CardTitle>
+          <CardDescription>To keep bookings private, the details are only in the confirmation email. The link in it lets you reschedule or cancel.</CardDescription>
+        </CardHeader>
+        <CardContent><Link href={bookingPath(business)} className="text-primary text-sm hover:underline">Back to {view.business.name}</Link></CardContent>
       </Card>
     )
   }
@@ -56,30 +74,21 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
     <Card className="mx-auto w-full max-w-lg">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          {cancelled ? 'This call was cancelled' : <><CircleCheck className="text-success size-5" /> You’re booked</>}
+          {cancelled ? 'This booking was cancelled' : <><CircleCheck className="text-success size-5" /> You’re booked</>}
         </CardTitle>
         <CardDescription>
           {cancelled
             ? `${booking.title} with ${view.business.name} was cancelled.`
-            : `${booking.title} with ${view.hostName} (${view.business.name}). A confirmation is on its way to ${booking.guestEmail}.`}
+            : `${booking.title} with ${view.hostName}${view.hostName === view.business.name ? '' : ` (${view.business.name})`}. A confirmation is on its way to ${booking.guestEmail}.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 text-sm">
         <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
         {booking.paymentStatus === 'paid' && booking.priceCents && <p className="text-muted-foreground">{formatCents(booking.priceCents)} paid by card.</p>}
         {booking.paymentStatus === 'refunded' && <p className="text-muted-foreground">Refunded in full.</p>}
-        {!cancelled && booking.locationDetail && (
-          <div>
-            <p className="text-muted-foreground text-xs">{booking.locationType === 'in_person' ? 'Where' : booking.locationType === 'phone' ? 'How' : 'Join with'}</p>
-            {/^https?:\/\//.test(booking.locationDetail) ? (
-              <a href={booking.locationDetail} target="_blank" rel="noreferrer" className="text-primary break-all hover:underline">{booking.locationDetail}</a>
-            ) : (
-              <p className="whitespace-pre-line">{booking.locationDetail}</p>
-            )}
-          </div>
-        )}
+        {!cancelled && <MeetingDetail booking={booking} hostName={view.hostName} />}
         {manage && <Button asChild variant="outline" className="justify-self-start"><a href={manage}>Reschedule or cancel</a></Button>}
-        <Link href={`/b/${business}`} className="text-primary text-xs hover:underline">Back to {view.business.name}</Link>
+        <Link href={bookingPath(business)} className="text-primary text-xs hover:underline">Back to {view.business.name}</Link>
       </CardContent>
     </Card>
   )

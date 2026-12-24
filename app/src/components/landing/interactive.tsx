@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
-import { PAID_PLANS, bestYearlySaving, formatDollars, monthlyDollars, yearlyDollars, type PlanId } from '@/lib/billing/plans'
 
 /** Header navigation with the mobile menu toggle. */
 export function SiteNav() {
@@ -30,12 +29,12 @@ export function SiteNav() {
         <span></span>
       </button>
       <nav className={`main-nav${open ? ' open' : ''}`} id="main-nav" aria-label="Main navigation">
-        <a href="#platform" onClick={close}>Features</a>
+        <a href="#features" onClick={close}>Features</a>
         <a href="#how-it-works" onClick={close}>How it works</a>
         <a href="#pricing" onClick={close}>Pricing</a>
         <Link href="/sign-in" onClick={close}>Sign in</Link>
         <Link className="button button-small nav-cta" href="/sign-up" onClick={close}>
-          Create your business <svg className="icon"><use href="#arrow-up-right" /></svg>
+          Get your link <svg className="icon"><use href="#arrow-up-right" /></svg>
         </Link>
       </nav>
     </>
@@ -104,65 +103,5 @@ export function WorkflowTabs({ tabs }: { tabs: FlowTab[] }) {
         ))}
       </div>
     </div>
-  )
-}
-
-export interface Plan {
-  /** 'free', or the paid plan whose prices come from PAID_PLANS (lib/billing/plans.ts). */
-  id: PlanId
-  icon: string
-  description: string
-  featured?: string
-  seats: string
-  includes: string[]
-}
-
-/**
- * The plans with a yearly/monthly switch; yearly is selected first (D-069). Prices are read from
- * PAID_PLANS, the same numbers Stripe charges (D-072), so changing a price there updates this page.
- * Every button starts a free business; owners upgrade in Settings → Subscription.
- */
-export function PricingPlans({ plans }: { plans: Plan[] }) {
-  const [billing, setBilling] = useState<'yearly' | 'monthly'>('yearly')
-  const yearly = billing === 'yearly'
-  const saving = bestYearlySaving()
-  return (
-    <>
-      <div className="billing-control" role="group" aria-label="Billing frequency">
-        <button type="button" className={yearly ? 'selected' : undefined} aria-pressed={yearly} onClick={() => setBilling('yearly')}>
-          Yearly <span>{saving > 0 ? `Save up to ${saving}%` : 'Billed once a year'}</span>
-        </button>
-        <button type="button" className={yearly ? undefined : 'selected'} aria-pressed={!yearly} onClick={() => setBilling('monthly')}>Monthly</button>
-      </div>
-      <div className="pricing-grid">
-        {plans.map((p) => {
-          const paid = p.id === 'free' ? null : PAID_PLANS[p.id]
-          const name = paid?.name ?? 'Free'
-          const price = p.id === 'free' ? '0' : formatDollars(monthlyDollars(p.id, yearly ? 'year' : 'month'))
-          const per = paid?.perPerson ? ' per person' : ''
-          const note = p.id === 'free' ? 'Free for as long as you like · no card needed'
-            : `${yearly ? `$${yearlyDollars(p.id).toLocaleString('en-US')}${per} billed yearly` : 'Billed monthly'} · start free, upgrade any time`
-          return (
-            <article key={p.id} className={`price-card${p.featured ? ' featured' : ''}`}>
-              {p.featured && <div className="plan-ribbon">{p.featured}</div>}
-              <div className="plan-heading">
-                <svg className="icon plan-icon" aria-hidden="true"><use href={`#${p.icon}`} /></svg>
-                <h3>{name}</h3>
-              </div>
-              <p className="plan-description">{p.description}</p>
-              <div className="price"><span>$</span><strong>{price}</strong><span>{p.id === 'free' ? 'forever' : paid?.perPerson ? '/ person / month' : '/ month'}</span></div>
-              <p className="billing-note">{note}</p>
-              <Link className={`button price-button${p.featured ? '' : ' button-outline'}`} href="/sign-up">
-                Start free <svg className="icon"><use href="#arrow-up-right" /></svg>
-              </Link>
-              <div className="plan-includes">
-                <b>{p.seats}</b>
-                <ul>{p.includes.map((item) => <li key={item}>{item}</li>)}</ul>
-              </div>
-            </article>
-          )
-        })}
-      </div>
-    </>
   )
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  change, csv, delivery, describeRate, localDay, monthPeriods, owedCents, periodOf, prepaidCents, presetPeriod, previousPeriod, rateOn, salaryCents,
+  change, delivery, describeRate, localDay, monthPeriods, owedCents, periodOf, prepaidCents, presetPeriod, previousPeriod, rateOn, salaryCents,
   sessionPayCents, sessionValueCents, summarize,
   type FinanceFacts, type PayRate, type PeriodFact, type SessionFact,
 } from './finance'
@@ -227,13 +227,6 @@ describe('balances', () => {
     expect(change(150, 100)).toBeCloseTo(0.5)
     expect(change(50, -100)).toBeCloseTo(1.5)
     expect(change(100, 0)).toBeNull()
-  })
-})
-
-describe('csv', () => {
-  it('quotes cells and defuses spreadsheet formulas', () => {
-    expect(csv([['Name', 'Amount'], ['Hale, Marcus', '-45.00'], ['=HYPERLINK("x")', 12], ['Line\nbreak "q"', null]]))
-      .toBe('Name,Amount\r\n"Hale, Marcus",-45.00\r\n"\'=HYPERLINK(""x"")",12\r\n"Line\nbreak ""q""",\r\n')
   })
 })
 

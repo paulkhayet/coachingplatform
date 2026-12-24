@@ -1,10 +1,13 @@
 'use server'
 
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { guestBookingSchema } from '@/lib/booking/schemas'
 import { parseQuestions, readAnswers } from '@/lib/booking/questions'
-import { bookCall, findPublicPage } from '@/lib/booking/server'
+import { BOOKED_COOKIE, bookCall, findPublicPage, guestToken } from '@/lib/booking/server'
+import { bookingPath } from '@/lib/booking/links'
+import { allow, visitorAddress } from '@/lib/rate-limit'
 
 export interface GuestBookingState {
   errors?: FieldErrors
@@ -17,9 +20,24 @@ export interface GuestBookingState {
 
 const reasons = {
   taken: 'Sorry, that time was just taken or is no longer available. Please choose another.',
-  limit: 'You already have the maximum number of upcoming calls on this page.',
+  limit: 'You already have the most upcoming bookings one person can have here.',
   calendar: 'We can’t confirm times right now. Please try again in a few minutes.',
-  payments: 'This call can’t be booked online right now. Please contact the business.',
+  payments: 'This can’t be booked online right now. Please contact the host.',
+}
+
+const tooMany = {
+  address: 'There have been a lot of bookings from your network in the last hour. Please try again later.',
+  email: 'That email address has made a lot of bookings today. Please try again tomorrow.',
+  page: 'This page is getting a lot of bookings right now. Please try again in an hour.',
+}
+
+/** Which limit this attempt goes over, if any (D-079). Someone over their own limit doesn't use up the page's. */
+async function overLimit(email: string, pageId: string): Promise<keyof typeof tooMany | null> {
+  const address = visitorAddress(await headers())
+  if (address && !(await allow('bookingsPerAddress', address))) return 'address'
+  if (!(await allow('bookingsPerEmail', email))) return 'email'
+  if (!(await allow('bookingsPerPage', pageId))) return 'page'
+  return null
 }
 
 export async function bookAction(businessSlug: string, pageSlug: string, _prev: GuestBookingState, formData: FormData): Promise<GuestBookingState> {
@@ -47,12 +65,18 @@ export async function bookAction(businessSlug: string, pageSlug: string, _prev: 
 
   let result: Awaited<ReturnType<typeof bookCall>>
   try {
+    const over = await overLimit(parsed.data.email, pub.page.id)
+    if (over) return { message: tooMany[over], values }
     result = await bookCall(pub, parsed.data, { answers })
   } catch (error) {
     console.error('Booking failed', error)
-    return { message: 'Something went wrong booking your call. Please try again.', values }
+    return { message: 'Something went wrong with your booking. Please try again.', values }
   }
   if (!result.ok) return { message: reasons[result.reason], taken: result.reason === 'taken', values }
+  const confirmation = `${bookingPath(businessSlug, pageSlug)}/booked/${result.bookingId}`
+  // Only this browser gets to see the details there (D-079). Everyone else has to have the email.
+  const token = guestToken(result.bookingId)
+  if (token) (await cookies()).set(BOOKED_COOKIE, token, { path: confirmation, httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 24 * 3600 })
   // Paid calls go to Stripe Checkout; free calls straight to the confirmation.
-  redirect(result.checkoutUrl ?? `/b/${businessSlug}/${pageSlug}/booked/${result.bookingId}`)
+  redirect(result.checkoutUrl ?? confirmation)
 }

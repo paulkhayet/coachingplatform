@@ -44,11 +44,11 @@ export function CancelForm({ action, refundNote }: { action: (prev: ManageState)
       {refundNote && <p className="text-muted-foreground text-sm">{refundNote}</p>}
       {confirming ? (
         <form action={formAction} className="flex flex-wrap gap-2">
-          <Button type="submit" variant="destructive" disabled={pending}>{pending ? 'Cancelling…' : 'Yes, cancel my call'}</Button>
+          <Button type="submit" variant="destructive" disabled={pending}>{pending ? 'Cancelling…' : 'Yes, cancel it'}</Button>
           <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>Keep it</Button>
         </form>
       ) : (
-        <Button type="button" variant="outline" className="justify-self-start" onClick={() => setConfirming(true)}>Cancel this call</Button>
+        <Button type="button" variant="outline" className="justify-self-start" onClick={() => setConfirming(true)}>Cancel this booking</Button>
       )}
     </div>
   )

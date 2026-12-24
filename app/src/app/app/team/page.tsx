@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import { UpgradeNotice } from '@/components/upgrade-notice'
 import { workspacePlan } from '@/lib/billing/server'
 import { formatPlanPrice } from '@/lib/billing/plans'
@@ -23,6 +24,7 @@ type Row = { id: string; user_id: string; role: MemberRole; status: string; titl
 
 export default async function TeamPage() {
   const { business, user, membership } = await requireWorkspace()
+  if (business.kind === 'personal') notFound()
   const plan = await workspacePlan(business.id)
   const isOwner = canManageTeam(membership.role)
   const supabase = await createClient()

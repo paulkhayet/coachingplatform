@@ -78,7 +78,7 @@ export async function publicIntake(businessSlug: string, db: AdminDb = adminDb()
   const [row] = await db.select({
     business: { id: businesses.id, name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath, contactEmail: businesses.contactEmail },
     settings: intakeSettings,
-  }).from(businesses).leftJoin(intakeSettings, eq(intakeSettings.businessId, businesses.id)).where(eq(businesses.slug, businessSlug)).limit(1)
+  }).from(businesses).leftJoin(intakeSettings, eq(intakeSettings.businessId, businesses.id)).where(and(eq(businesses.slug, businessSlug), eq(businesses.coachingEnabled, true))).limit(1)
   return row ?? null
 }
 

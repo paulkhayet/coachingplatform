@@ -233,7 +233,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
                         ? <a href={firstCall.location_detail} target="_blank" rel="noreferrer" className="text-primary break-all hover:underline">{firstCall.location_detail}</a>
                         : <p className="break-words">{firstCall.location_detail}</p>
                     )}
-                    {callUpcoming && <p className="text-muted-foreground text-xs">To cancel or see it on the calendar, open <Link href="/app/bookings" className="text-primary hover:underline">Bookings</Link>.</p>}
+                    {callUpcoming && <p className="text-muted-foreground text-xs">To cancel it, <Link href={`/app/bookings/${firstCall.id}`} className="text-primary hover:underline">open the booking</Link>.</p>}
                   </div>
                 )}
                 {lastOutcome && (

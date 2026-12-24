@@ -14,11 +14,11 @@ const dashboardItems = {
 const items = [
   { href: '/app', label: 'Today', icon: Home },
   { href: '/app/bookings', label: 'Bookings', icon: CalendarCheck },
-  { href: '/app/booking-pages', label: 'Booking pages', icon: Link2 },
-  { href: '/app/clients', label: 'Clients', icon: ContactRound },
-  { href: '/app/coaching-packages', label: 'Coaching packages', icon: Package, pricing: true },
+  { href: '/app/booking-pages', label: 'Event types', icon: Link2 },
+  { href: '/app/clients', label: 'Clients', icon: ContactRound, coaching: true },
+  { href: '/app/coaching-packages', label: 'Coaching packages', icon: Package, coaching: true, pricing: true },
   { href: '/app/availability', label: 'Availability', icon: CalendarClock },
-  { href: '/app/team', label: 'Team', icon: UsersRound },
+  { href: '/app/team', label: 'Team', icon: UsersRound, team: true },
 ]
 const settings = { href: '/app/settings', label: 'Settings', icon: Settings }
 
@@ -32,9 +32,12 @@ function NavLink({ item }: { item: { href: string; label: string; icon: typeof H
   )
 }
 
-/** The main sections. On desktop Settings sits apart at the bottom of the sidebar; the mobile menu lists it last. */
-export function Nav({ showPricing = false, withSettings = false, dashboard = null }: { showPricing?: boolean; withSettings?: boolean; dashboard?: 'full' | 'intake' | null }) {
-  const visible = items.filter((it) => showPricing || !it.pricing)
+/**
+ * The main sections. On desktop Settings sits apart at the bottom of the sidebar; the mobile menu lists it
+ * last. Coaching and Team appear only for workspaces that have them (D-077).
+ */
+export function Nav({ coaching, team, showPricing = false, withSettings = false, dashboard = null }: { coaching: boolean; team: boolean; showPricing?: boolean; withSettings?: boolean; dashboard?: 'full' | 'intake' | null }) {
+  const visible = items.filter((it) => (coaching || !it.coaching) && (team || !it.team) && (showPricing || !it.pricing))
   return (
     <nav className="grid gap-0.5">
       <NavLink item={visible[0]} />

@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
+import { linkProblem } from '@/lib/booking/link-check'
 import { BUSINESS_LOGOS, MAX_LOGO_BYTES } from '@/lib/business-logo'
 import { profilePhotoType } from '@/lib/profile-photo'
 import { createClient } from '@/lib/supabase/server'
@@ -26,6 +27,23 @@ export async function saveBusinessName(businessId: string, _state: OpeningHoursS
   if (error || !data?.length) return { message: 'We couldn’t save the business name. Try again.' }
   revalidatePath('/app', 'layout')
   return { ok: true, message: 'Business name saved.' }
+}
+
+/** Changes the booking link (D-077). The old one stops working, which the form says before saving. */
+export async function saveBookingLink(businessId: string, _state: OpeningHoursState, form: FormData): Promise<OpeningHoursState> {
+  const { membership, business } = await requireWorkspace()
+  if (business.id !== businessId) return { message: 'You switched accounts. Reopen these settings.' }
+  if (!canManageTeam(membership.role)) return { message: 'Only the owner can change the booking link.' }
+  const slug = String(form.get('slug') ?? '').trim().toLowerCase()
+  if (slug === business.slug) return { ok: true, message: 'That’s already your link.' }
+  const problem = await linkProblem(slug, businessId)
+  if (problem) return { message: problem }
+  const supabase = await createClient()
+  const { data, error } = await supabase.from('businesses').update({ slug }).eq('id', businessId).select('id')
+  if (error?.code === '23505') return { message: 'That link was just taken. Try another.' }
+  if (error || !data?.length) return { message: 'We couldn’t save your link. Try again.' }
+  revalidatePath('/', 'layout')
+  return { ok: true, message: 'Your new link works now.' }
 }
 
 /** The owner sets when the business takes bookings, for everyone (D-059). Blank = no limit. */
@@ -76,7 +94,8 @@ export async function saveBusinessProfile(businessId: string, _state: OpeningHou
   if (error || !data?.length) return { message: 'We couldn’t save the business profile. Try again.' }
   revalidatePath('/app/settings/business')
   revalidatePath('/b', 'layout')
-  return { ok: true, message: 'Business profile saved.' }
+  revalidatePath('/[business]', 'layout')
+  return { ok: true, message: 'Profile saved.' }
 }
 
 /** Upload or remove the logo. Mirrors saveProfilePhoto: new file first, then the row, then the old file. */
@@ -108,6 +127,7 @@ export async function saveBusinessLogo(businessId: string, previousPath: string 
   if (previousPath) await logos.remove([previousPath])
   revalidatePath('/app', 'layout')
   revalidatePath('/b', 'layout')
+  revalidatePath('/[business]', 'layout')
   return { ok: true, message: remove ? 'Logo removed.' : 'Logo saved.' }
 }
 

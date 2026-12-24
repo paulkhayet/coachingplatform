@@ -1,7 +1,7 @@
 import 'server-only'
 import { cache } from 'react'
 import { cookies } from 'next/headers'
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { familyLinks } from '@/lib/family/access'
 import type { MemberRole } from '@/db/schema'
@@ -13,9 +13,20 @@ export const BUSINESS_COOKIE = 'sf_business'
 export interface Workspace {
   user: { id: string; email: string; fullName: string; avatarPath: string | null }
   membership: { id: string; role: MemberRole; coaches: boolean; financial: boolean; title: string | null }
-  business: { id: string; name: string; slug: string; timezone: string; allow_advance_reservations: boolean; logo_path: string | null }
+  business: {
+    id: string
+    name: string
+    slug: string
+    timezone: string
+    allow_advance_reservations: boolean
+    logo_path: string | null
+    /** D-077: one person's own page, or a named business that can have a team. */
+    kind: 'personal' | 'business'
+    /** The coaching suite: clients, packages, family portal, intake, coach pay. */
+    coaching_enabled: boolean
+  }
   /** Every business this person is an active member of, for the switcher. */
-  workspaces: { businessId: string; name: string; role: MemberRole }[]
+  workspaces: { businessId: string; name: string; role: MemberRole; kind: 'personal' | 'business' }[]
 }
 
 type MembershipRow = {
@@ -42,7 +53,7 @@ export const requireWorkspace = cache(async (): Promise<Workspace> => {
   const supabase = await createClient()
   const [{ data, error }, { data: profile }] = await Promise.all([
     supabase.from('memberships')
-      .select('id, role, coaches, financial, title, business:businesses(id, name, slug, timezone, allow_advance_reservations, logo_path)')
+      .select('id, role, coaches, financial, title, business:businesses(id, name, slug, timezone, allow_advance_reservations, logo_path, kind, coaching_enabled)')
       .eq('user_id', user.id)
       .eq('status', 'active')
       .order('created_at', { ascending: true })
@@ -64,6 +75,13 @@ export const requireWorkspace = cache(async (): Promise<Workspace> => {
       avatarPath: profile?.avatar_path ?? null },
     membership: { id: row.id, role: row.role, coaches: row.coaches, financial: row.financial, title: row.title },
     business: row.business!,
-    workspaces: rows.map((r) => ({ businessId: r.business!.id, name: r.business!.name, role: r.role })),
+    workspaces: rows.map((r) => ({ businessId: r.business!.id, name: r.business!.name, role: r.role, kind: r.business!.kind })),
   }
 })
+
+/** For coaching screens (D-077): a workspace without the coaching suite doesn't have these pages at all. */
+export async function requireCoaching(): Promise<Workspace> {
+  const workspace = await requireWorkspace()
+  if (!workspace.business.coaching_enabled) notFound()
+  return workspace
+}

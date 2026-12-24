@@ -5,7 +5,7 @@ import { listCalendars } from '@/lib/google/calendar'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
-import { US_TIME_ZONES } from '@/lib/validation'
+import { isTimeZone } from '@/lib/time-zones'
 import { weeklyHoursSchema, zonedTime } from '@/lib/slots'
 
 // Every write goes through the signed-in user's Supabase client, so row-level security decides what can
@@ -17,7 +17,7 @@ export interface AvailabilityState {
   message?: string
 }
 
-const timezoneSchema = z.enum(US_TIME_ZONES.map((t) => t.value) as [string, ...string[]], 'Choose a time zone')
+const timezoneSchema = z.string().refine(isTimeZone, 'Choose a time zone')
 const PATH = '/app/availability'
 
 export async function saveAvailability(_prev: AvailabilityState, formData: FormData): Promise<AvailabilityState> {
@@ -41,7 +41,9 @@ export async function saveAvailability(_prev: AvailabilityState, formData: FormD
     updated_at: new Date().toISOString(),
   })
   if (error) return { message: 'We couldn’t save your hours. Try again in a moment.' }
-  revalidatePath(PATH)
+  // A personal account keeps its owner's time zone (D-077), so bookings and emails follow a move.
+  await supabase.from('businesses').update({ timezone: tz.data }).eq('kind', 'personal').eq('created_by', user.id)
+  revalidatePath('/app', 'layout')
   return { ok: true, message: 'Hours saved.' }
 }
 

@@ -5,10 +5,13 @@
 // Records applied migrations in drizzle.__drizzle_migrations, the same table `npm run db:migrate`
 // (drizzle-kit) uses, so the two can be mixed. Runs only for Vercel production builds: previews and
 // local builds skip it, so they can never touch the production database.
+//
+// Nothing here may print a database address: it has the password in it, and build logs are kept.
 
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
+import { connectionReport, encryptedUrl } from '../src/db/encrypted-url.mjs'
 
 const onVercel = Boolean(process.env.VERCEL)
 const production = process.env.VERCEL_ENV === 'production'
@@ -31,15 +34,33 @@ if (!url) {
   process.exit(1)
 }
 
-const client = postgres(url, { max: 1, prepare: false, onnotice: () => {} })
-const host = new URL(url).hostname
+/** Nothing connects until the first query. The driver's own error would print the whole address. */
+function open(name, address) {
+  try {
+    // An "@" after the host part means the password was cut short by an unescaped / ? or #.
+    if (/^[^:]+:\/\/[^/?#]*[/?#].*@/.test(address)) throw new Error('unescaped')
+    return postgres(encryptedUrl(address), { max: 1, prepare: false, onnotice: () => {} })
+  } catch {
+    console.error(`[migrate] ${name} is not a valid address (its value is not shown here). Characters such as / ? # @ % in the password have to be percent-encoded. Failing the build.`)
+    process.exit(1)
+  }
+}
+
+// How the app itself will connect, which may not be how migrations do.
+if (process.env.DATABASE_URL) {
+  const { summary, warnings } = connectionReport(open('DATABASE_URL', process.env.DATABASE_URL).options)
+  console.log(`[database] DATABASE_URL: ${summary}.`)
+  for (const warning of warnings) console.warn(`[database] Warning: ${warning}`)
+}
+
+const client = open(process.env.MIGRATION_DATABASE_URL ? 'MIGRATION_DATABASE_URL' : 'DATABASE_URL', url)
 try {
   const before = await client`SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`.catch(() => [{ n: 0 }])
   await migrate(drizzle(client), { migrationsFolder: './drizzle' })
   const [{ n }] = await client`SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`
-  console.log(`[migrate] ${host}: ${n - before[0].n} new migration(s) applied, ${n} total.`)
+  console.log(`[migrate] ${n - before[0].n} new migration(s) applied, ${n} total.`)
 } catch (error) {
-  console.error(`[migrate] Migration failed on ${host}. The build stops here, so the live site keeps running the previous version.`)
+  console.error('[migrate] Migration failed. The build stops here, so the live site keeps running the previous version.')
   console.error(error)
   process.exitCode = 1
 } finally {

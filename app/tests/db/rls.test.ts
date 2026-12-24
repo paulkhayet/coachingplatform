@@ -8,9 +8,31 @@ import { familyCancellationOutcome } from '@/lib/clients/session-policy'
 import { acceptInvitation, findInvitation, hashToken, sendInvitation } from '@/lib/team/invitations'
 import { acceptFamilyInvite, revokeFamilyAccess, sendFamilyInvite, setFamilyPermissions } from '@/lib/family/invitations'
 import { CardPaymentError, applyPackageRefund, cancelPaymentRequest, createPaymentRequest, findPaymentRequest, recordCardPayment } from '@/lib/clients/card-payments'
+import { RESERVED_SLUGS } from '@/lib/booking/links'
+import { NO_MEET_LINK, READY_MADE_NOTE } from '@/lib/booking/meeting'
+import { adminDb } from '@/db/server'
+import { POST } from '@/app/api/cron/reminders/route'
+import { encryptSecret } from '@/lib/crypto'
+import { calendarApi, withoutGoogleCalendar } from '@/lib/google/server'
+import { LIMITS, allow, clearOldLimits } from '@/lib/rate-limit'
+import { checkDeletion, deleteAccount } from '@/lib/account/server'
+import { checkBookingPageLimit, workspacePlan } from '@/lib/billing/server'
+import { refreshLicenses } from '@/lib/billing/license'
+import { processStripeEvent } from '@/lib/stripe/events'
+import type { EmailMessage } from '@/lib/booking/emails'
+import { afterBookingMoved, afterConfirmed, cancelBooking, expireOldHolds, findPublicPage, listPublicPages, rescheduleBooking, sendDueReminders, switchReadyMadeToMeet } from '@/lib/booking/server'
 import { MAX_INQUIRIES_PER_BUSINESS_PER_HOUR, addInquiry, addInquiryNote, assignInquiry, convertInquiry, moveInquiry, recordFirstCallOutcome, reserveFirstCall, setNextAction, submitInquiry } from '@/lib/intake/server'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
+
+// Nothing here may reach Google or Stripe, or send email.
+const outside = vi.hoisted(() => {
+  process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'A'.repeat(43) + '='
+  return { createBookingEvent: vi.fn(), updateBookingEvent: vi.fn(), sendEmail: vi.fn(async (..._args: unknown[]) => false), deliverEmail: vi.fn(async (..._args: unknown[]) => 'sent'), checkoutSession: vi.fn(), checkoutSessions: vi.fn(), expireSession: vi.fn(), subscription: vi.fn(), subscriptions: vi.fn(), cancelSubscription: vi.fn() }
+})
+vi.mock('@/lib/google/calendar', async (original) => ({ ...(await original<object>()), createBookingEvent: outside.createBookingEvent, updateBookingEvent: outside.updateBookingEvent }))
+vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outside.sendEmail, deliverEmail: outside.deliverEmail }))
+vi.mock('@/lib/stripe/server', () => ({ isStripeConfigured: true, stripeLivemode: false, webhookSecrets: [], stripe: () => ({ checkout: { sessions: { retrieve: outside.checkoutSession, list: outside.checkoutSessions, expire: outside.expireSession } }, subscriptions: { retrieve: outside.subscription, list: outside.subscriptions, cancel: outside.cancelSubscription } }) }))
 
 // Runs only when TEST_DATABASE_URL points at a disposable Postgres database (CI provides one).
 describe.skipIf(!DB_URL)('row-level security', () => {
@@ -22,6 +44,8 @@ describe.skipIf(!DB_URL)('row-level security', () => {
   let willow: string
 
   beforeAll(async () => {
+    // For server functions that open their own connection.
+    process.env.DATABASE_URL = DB_URL!
     sql = postgres(DB_URL!, { max: 1, onnotice: () => {} })
     await resetDatabase(sql)
     eleni = await createUser(sql, 'eleni@example.com', 'Eleni Morgan')
@@ -33,6 +57,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     })
   })
   afterAll(async () => {
+    await (adminDb() as unknown as { $client: postgres.Sql }).$client.end()
     await financeSql?.end()
     await sql?.end()
   })
@@ -98,6 +123,579 @@ describe.skipIf(!DB_URL)('row-level security', () => {
   it('makes the creator the owner of their new business', async () => {
     const rows = await as(sql, eleni, (tx) => tx`SELECT role, status, coaches, financial FROM public.memberships WHERE business_id = ${willow}`)
     expect(rows).toEqual([{ role: 'owner', status: 'active', coaches: true, financial: true }])
+  })
+
+  describe('reliability and limits (D-079)', () => {
+    let rosa: string
+    let account: string
+    let host: string
+
+    beforeAll(async () => {
+      rosa = await createUser(sql, 'rosa@example.com', 'Rosa Diaz')
+      account = await as(sql, rosa, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_personal_account('Rosa Diaz', 'rosa-diaz', 'UTC') AS id`)[0].id)
+      host = (await sql`SELECT id FROM public.memberships WHERE business_id = ${account}`)[0].id
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    })
+    afterAll(async () => {
+      vi.mocked(console.error).mockRestore()
+      await sql`DELETE FROM public.businesses WHERE created_by = ${rosa}`
+    })
+
+    it('counts uses, stops at the limit, and starts again when the time is up', async () => {
+      const max = LIMITS.bookingsPerEmail.max
+      // All at once, so a check that isn't one step with its count would let extras through.
+      const together = await Promise.all(Array.from({ length: max + 3 }, () => allow('bookingsPerEmail', 'jo@example.com')))
+      expect(together.filter(Boolean)).toHaveLength(max)
+      expect(await allow('bookingsPerEmail', 'sam@example.com')).toBe(true)
+      expect(await allow('bookingsPerAddress', 'jo@example.com')).toBe(true)
+
+      const rows = await sql`SELECT key FROM public.rate_limits`
+      expect(rows).toHaveLength(3)
+      expect(JSON.stringify(rows)).not.toContain('example.com')
+      await expect(as(sql, rosa, (tx) => tx`SELECT * FROM public.rate_limits`)).rejects.toThrow(/permission denied/)
+      await expect(as(sql, null, (tx) => tx`DELETE FROM public.rate_limits`)).rejects.toThrow(/permission denied/)
+
+      await sql`UPDATE public.rate_limits SET resets_at = now() - interval '1 second' WHERE hits > ${max}`
+      expect(await allow('bookingsPerEmail', 'jo@example.com')).toBe(true)
+      expect((await sql`SELECT hits FROM public.rate_limits WHERE key LIKE 'bookingsPerEmail:%' ORDER BY hits`).map((x) => x.hits)).toEqual([1, 1])
+
+      await sql`UPDATE public.rate_limits SET resets_at = now() - interval '1 second' WHERE key LIKE 'bookingsPerAddress:%'`
+      await clearOldLimits()
+      expect(await sql`SELECT key FROM public.rate_limits`).toHaveLength(2)
+    })
+
+    it('tries a reminder again when it couldn’t be sent, and never sends one twice', async () => {
+      await sql`INSERT INTO public.workspace_subscriptions (business_id, livemode, source, plan, status) VALUES (${account}, false, 'complimentary', 'solo', 'active')`
+      const now = new Date('2032-05-01T12:00:00Z')
+      const book = async (hour: number, email: string, zone = 'Europe/Madrid') => (await sql`INSERT INTO public.bookings (business_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, guest_timezone, location_type)
+        VALUES (${account}, ${host}, ${rosa}, 'Chat', ${`2032-05-02T0${hour}:00:00Z`}, ${`2032-05-02T0${hour}:30:00Z`}, 'Guest', ${email}, ${zone}, 'phone') RETURNING id`)[0].id as string
+      const ok = await book(1, 'ok@example.com')
+      const busy = await book(2, 'busy@example.com')
+      const broken = await book(3, 'broken@example.com')
+      const bad = await book(4, 'bad-address@example.com')
+      // Saved before time zones were checked. It used to stop every reminder after it.
+      const oldZone = await book(5, 'old@example.com', 'Mars/Olympus')
+      const reminded = async () => (await sql`SELECT id FROM public.bookings WHERE business_id = ${account} AND reminder_sent_at IS NOT NULL ORDER BY starts_at`).map((b) => b.id)
+      const sentTo = () => outside.deliverEmail.mock.calls.map((call) => call[0])
+
+      outside.deliverEmail.mockClear()
+      outside.deliverEmail.mockImplementation(async (to) => {
+        if (to === 'busy@example.com') return 'failed'
+        if (to === 'broken@example.com') throw new Error('something unexpected')
+        return to === 'bad-address@example.com' ? 'refused' : 'sent'
+      })
+      expect(await sendDueReminders(now)).toEqual({ sent: 2, failed: 2 })
+      expect(sentTo()).toHaveLength(5)
+      // One that will never be accepted isn't tried again.
+      expect(await reminded()).toEqual([ok, bad, oldZone])
+
+      outside.deliverEmail.mockClear()
+      outside.deliverEmail.mockResolvedValue('sent')
+      expect(await sendDueReminders(new Date(now.getTime() + 15 * 60_000))).toEqual({ sent: 2, failed: 0 })
+      expect(sentTo()).toEqual(['busy@example.com', 'broken@example.com'])
+      expect(await reminded()).toEqual([ok, busy, broken, bad, oldZone])
+
+      // Two runs at the same moment share the work.
+      await sql`UPDATE public.bookings SET reminder_sent_at = NULL WHERE business_id = ${account}`
+      outside.deliverEmail.mockClear()
+      await Promise.all([sendDueReminders(now), sendDueReminders(now)])
+      expect(sentTo()).toHaveLength(5)
+      await sql`DELETE FROM public.bookings WHERE business_id = ${account}`
+    })
+
+    it('frees times held by guests who never paid', async () => {
+      const hold = async (day: number, expires: string) => (await sql`INSERT INTO public.bookings (business_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, location_type, status, payment_status, price_cents, hold_expires_at)
+        VALUES (${account}, ${host}, ${rosa}, 'Chat', ${`2033-05-0${day}T10:00:00Z`}, ${`2033-05-0${day}T10:30:00Z`}, 'Guest', 'g@example.com', 'phone', 'pending_payment', 'pending', 5000, ${expires}) RETURNING id`)[0].id
+      const old = await hold(1, '2032-01-01T10:00:00Z')
+      await hold(2, '2032-01-01T10:30:00Z')
+      expect(await expireOldHolds(new Date('2032-01-01T10:15:00Z'))).toBe(1)
+      expect((await sql`SELECT id FROM public.bookings WHERE business_id = ${account} AND status = 'expired'`).map((b) => b.id)).toEqual([old])
+      await sql`DELETE FROM public.bookings WHERE business_id = ${account}`
+    })
+
+    it('keeps scheduled jobs apart, so one failing doesn’t stop the rest', async () => {
+      const run = (secret: string) => POST(new Request('http://localhost/api/cron/reminders', { method: 'POST', headers: { authorization: `Bearer ${secret}` } }))
+      vi.stubEnv('CRON_SECRET', 'test-secret')
+      try {
+        expect((await run('wrong')).status).toBe(401)
+        await sql`INSERT INTO public.bookings (business_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, location_type, status, payment_status, price_cents, hold_expires_at)
+          VALUES (${account}, ${host}, ${rosa}, 'Chat', now() + interval '3 days', now() + interval '3 days 30 minutes', 'Guest', 'g@example.com', 'phone', 'pending_payment', 'pending', 5000, now() - interval '1 minute')`
+        // Break only the unpaid reservations job.
+        await sql`ALTER TABLE public.bookings RENAME COLUMN unpaid_cancellation_hours TO broken_for_test`
+        const broken = await run('test-secret').finally(() => sql`ALTER TABLE public.bookings RENAME COLUMN broken_for_test TO unpaid_cancellation_hours`)
+        expect(broken.status).toBe(500)
+        expect(await broken.json()).toMatchObject({ ok: false, reservations: null, expiredHolds: 1 })
+        const fine = await run('test-secret')
+        expect(fine.status).toBe(200)
+        expect(await fine.json()).toMatchObject({ ok: true, expiredHolds: 0 })
+      } finally {
+        vi.unstubAllEnvs()
+        await sql`DELETE FROM public.bookings WHERE business_id = ${account}`
+      }
+    })
+
+    it('tries once more when Google turns down a request, then tells the host once', async () => {
+      const status = async () => (await sql`SELECT status FROM public.google_calendar_connections WHERE user_id = ${rosa}`)[0].status
+      await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes) VALUES (${rosa}, 'rosa@example.com', 'g-rosa', '{}')`
+      await sql`INSERT INTO public.google_calendar_tokens (user_id, refresh_token_ciphertext) VALUES (${rosa}, ${encryptSecret('refresh', process.env.GOOGLE_TOKEN_ENCRYPTION_KEY!)})`
+      let calendarStatuses: number[] = []
+      let tokenOk = true
+      const google = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+        if (String(url).includes('oauth2')) return tokenOk ? Response.json({ access_token: 'a', expires_in: 3600 }) : Response.json({ error: 'invalid_grant' }, { status: 400 })
+        return Response.json({ fine: true }, { status: calendarStatuses.shift() ?? 200 })
+      })
+      try {
+        outside.sendEmail.mockClear()
+        // A stale access token is replaced without anyone noticing.
+        calendarStatuses = [401, 200]
+        expect(await calendarApi(rosa, '/test')).toEqual({ fine: true })
+        expect(await status()).toBe('active')
+        expect(outside.sendEmail).not.toHaveBeenCalled()
+
+        // Access was removed at Google.
+        calendarStatuses = [401]
+        tokenOk = false
+        await expect(calendarApi(rosa, '/test')).rejects.toThrow()
+        await expect(calendarApi(rosa, '/test')).rejects.toThrow()
+        expect(await status()).toBe('needs_reconnect')
+        expect(outside.sendEmail).toHaveBeenCalledTimes(1)
+        expect(outside.sendEmail.mock.calls[0][0]).toBe('rosa@example.com')
+        expect((outside.sendEmail.mock.calls[0][1] as EmailMessage).text).toContain('/app/settings/integrations')
+      } finally {
+        google.mockRestore()
+      }
+    })
+  })
+
+  describe('bookings and archived event types (D-082)', () => {
+    let vera: string
+    let account: string
+    let host: string
+    let page: string
+    const now = new Date('2031-06-02T08:00:00Z') // a Monday
+
+    beforeAll(async () => {
+      vera = await createUser(sql, 'vera@example.com', 'Vera Lind')
+      account = await as(sql, vera, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_personal_account('Vera Lind', 'vera-lind', 'UTC') AS id`)[0].id)
+      const [row] = await sql`SELECT id, host_membership_id AS host FROM public.booking_pages WHERE business_id = ${account}`
+      page = row.id
+      host = row.host
+    })
+    afterAll(async () => {
+      await sql`DELETE FROM public.businesses WHERE created_by = ${vera}`
+    })
+    const book = async (start: string) => (await sql`INSERT INTO public.bookings (business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, guest_timezone, location_type)
+      VALUES (${account}, ${page}, ${host}, ${vera}, 'Chat', ${start}, ${start}::timestamptz + interval '30 minutes', 'Gus', 'gus@example.com', 'UTC', 'phone') RETURNING id`)[0].id as string
+
+    it('keeps an archived event type off and out of public view, while its bookings can still move', async () => {
+      const booking = await book('2031-06-04T10:00:00Z')
+      await expect(as(sql, vera, (tx) => tx`UPDATE public.booking_pages SET archived_at = now() WHERE id = ${page}`)).rejects.toThrow(/booking_pages_archived_off/)
+      expect(await as(sql, outsider, (tx) => tx`UPDATE public.booking_pages SET archived_at = now(), active = false WHERE id = ${page} RETURNING id`)).toEqual([])
+      expect(await as(sql, vera, (tx) => tx`UPDATE public.booking_pages SET archived_at = now(), active = false WHERE id = ${page} RETURNING id`)).toHaveLength(1)
+      const [{ slug }] = await sql`SELECT slug FROM public.booking_pages WHERE id = ${page}`
+      expect(await findPublicPage('vera-lind', slug)).toBeFalsy()
+      expect((await listPublicPages('vera-lind'))?.pages ?? []).toEqual([])
+      await expect(as(sql, vera, (tx) => tx`UPDATE public.booking_pages SET active = true WHERE id = ${page}`)).rejects.toThrow(/booking_pages_archived_off/)
+
+      expect(await rescheduleBooking(booking, new Date('2031-06-05T11:00:00Z'), now)).toEqual({ ok: true })
+      expect((await sql`SELECT starts_at FROM public.bookings WHERE id = ${booking}`)[0].starts_at).toEqual(new Date('2031-06-05T11:00:00Z'))
+
+      await as(sql, vera, (tx) => tx`UPDATE public.booking_pages SET archived_at = NULL WHERE id = ${page}`)
+      expect((await sql`SELECT active FROM public.booking_pages WHERE id = ${page}`)[0].active).toBe(false)
+      await sql`DELETE FROM public.bookings WHERE id = ${booking}`
+    })
+
+    it('saves the host’s message when they cancel, emails it to the guest, and only cancels once', async () => {
+      const booking = await book('2031-06-06T10:00:00Z')
+      outside.sendEmail.mockClear()
+      expect(await cancelBooking(booking, 'business', now, 'Something came up')).toMatchObject({ ok: true, refund: 'not_paid' })
+      expect(await cancelBooking(booking, 'business', now, 'Again')).toEqual({ ok: false })
+      expect(await as(sql, vera, (tx) => tx`SELECT status, cancelled_by, cancellation_note FROM public.bookings WHERE id = ${booking}`)).toEqual([{ status: 'cancelled', cancelled_by: 'business', cancellation_note: 'Something came up' }])
+      expect(await as(sql, outsider, (tx) => tx`SELECT id FROM public.bookings WHERE id = ${booking}`)).toEqual([])
+      expect(outside.sendEmail).toHaveBeenCalledTimes(1)
+      expect(outside.sendEmail.mock.calls[0][0]).toBe('gus@example.com')
+      expect((outside.sendEmail.mock.calls[0][1] as EmailMessage).text).toContain('Something came up')
+      // A message belongs to a cancellation.
+      const other = await book('2031-06-06T12:00:00Z')
+      await expect(sql`UPDATE public.bookings SET cancellation_note = 'Hello' WHERE id = ${other}`).rejects.toThrow(/bookings_cancellation_note/)
+    })
+  })
+
+  describe('Pro (D-083)', () => {
+    let nora: string
+    let account: string
+    let host: string
+    const plan = async () => (await workspacePlan(account)).plan
+    const session = (id: string, more: Record<string, unknown> = {}) => ({
+      id, mode: 'payment', status: 'complete', payment_status: 'paid', livemode: false, amount_total: 4900,
+      metadata: { kind: 'license', business_id: account }, payment_intent: { id: `pi_${id}`, latest_charge: { refunded: false } }, ...more,
+    })
+    const send = (id: string, type: string, object: unknown, connected?: string) =>
+      processStripeEvent({ id, type, account: connected, livemode: false, created: 1_900_000_000, data: { object } } as never)
+    const buy = (event: string, s: ReturnType<typeof session>, connected?: string) => {
+      outside.checkoutSession.mockResolvedValue(s)
+      return send(event, 'checkout.session.completed', s, connected)
+    }
+    const refund = (event: string, id: string, refunded: boolean, connected?: string) => send(event, 'charge.refunded', { payment_intent: `pi_${id}`, refunded, amount_refunded: refunded ? 4900 : 1000 }, connected)
+    const rows = () => sql`SELECT status, amount_cents, refunded_at IS NOT NULL AS refunded FROM public.licenses WHERE business_id = ${account} ORDER BY created_at`
+
+    beforeAll(async () => {
+      nora = await createUser(sql, 'nora@example.com', 'Nora Quist')
+      account = await as(sql, nora, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_personal_account('Nora Quist', 'nora-quist', 'UTC') AS id`)[0].id)
+      host = (await sql`SELECT id FROM public.memberships WHERE business_id = ${account}`)[0].id
+      await sql`UPDATE public.booking_pages SET active = true WHERE business_id = ${account}`
+    })
+    afterAll(async () => {
+      await sql`DELETE FROM public.businesses WHERE created_by = ${nora}`
+    })
+
+    it('turns Pro on once, however often Stripe tells us, and only for a real purchase', async () => {
+      expect(await plan()).toBe('free')
+      expect(await checkBookingPageLimit(account)).toContain('Pro')
+      // Not paid; and a business can write anything on a session in its own Stripe account.
+      await buy('evt_pro_unpaid', session('cs_unpaid', { payment_status: 'unpaid' }))
+      await buy('evt_pro_open', session('cs_open', { status: 'open' }))
+      await buy('evt_pro_forged', session('cs_forged'), 'acct_someone')
+      expect(await rows()).toEqual([])
+
+      const paid = session('cs_paid')
+      outside.checkoutSession.mockResolvedValue(paid)
+      // The same event twice at once, another event about the same purchase, and the buyer coming back.
+      const results = await Promise.all([send('evt_pro_1', 'checkout.session.completed', paid), send('evt_pro_1', 'checkout.session.completed', paid)])
+      expect(results.toSorted()).toEqual([false, true])
+      await buy('evt_pro_2', paid)
+      await sql`INSERT INTO public.workspace_billing_customers (business_id, livemode, stripe_customer_id) VALUES (${account}, false, 'cus_nora')`
+      outside.checkoutSessions.mockResolvedValue({ data: [session('cs_later', { status: 'open' }), paid] })
+      expect(await refreshLicenses(account)).toEqual(['cs_later'])
+      expect(await rows()).toEqual([{ status: 'active', amount_cents: 4900, refunded: false }])
+
+      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', license: { source: 'stripe', amountCents: 4900 }, limits: { bookingPages: null, reminders: true, customQuestions: true, hideBranding: true, paidCalls: false } })
+      expect(await checkBookingPageLimit(account)).toBeNull()
+    })
+
+    it('keeps licenses away from the data API, even for their owner', async () => {
+      await expect(as(sql, nora, (tx) => tx`SELECT * FROM public.licenses`)).rejects.toThrow(/permission denied/)
+      await expect(as(sql, nora, (tx) => tx`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${account}, 'complimentary', false)`)).rejects.toThrow(/permission denied/)
+      await expect(as(sql, null, (tx) => tx`UPDATE public.licenses SET status = 'active'`)).rejects.toThrow(/permission denied/)
+    })
+
+    it('sends reminders, without our name on them, only while the account has Pro', async () => {
+      const now = new Date('2033-05-01T12:00:00Z')
+      await sql`INSERT INTO public.bookings (business_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, guest_timezone, location_type)
+        VALUES (${account}, ${host}, ${nora}, 'Chat', '2033-05-02T09:00:00Z', '2033-05-02T09:30:00Z', 'Guest', 'guest@example.com', 'UTC', 'phone')`
+      outside.deliverEmail.mockClear()
+      outside.deliverEmail.mockResolvedValue('sent')
+      await sql`UPDATE public.licenses SET livemode = true WHERE business_id = ${account}`
+      expect(await sendDueReminders(now)).toEqual({ sent: 0, failed: 0 })
+      expect(await plan()).toBe('free')
+      await sql`UPDATE public.licenses SET livemode = false WHERE business_id = ${account}`
+      expect(await sendDueReminders(now)).toEqual({ sent: 1, failed: 0 })
+      expect((outside.deliverEmail.mock.calls[0][1] as EmailMessage).html).not.toContain('Sent by schedulefa.st')
+      await sql`DELETE FROM public.bookings WHERE business_id = ${account}`
+    })
+
+    it('ends Pro on a full refund, but not a partial one, and leaves what’s set up alone', async () => {
+      await sql`INSERT INTO public.booking_pages (business_id, host_membership_id, title, slug, duration_minutes, location_type, active) VALUES (${account}, ${host}, 'Second', 'second', 30, 'phone', true)`
+      await refund('evt_ref_part', 'cs_paid', false)
+      await refund('evt_ref_other', 'cs_paid', true, 'acct_someone')
+      expect(await plan()).toBe('pro')
+      await refund('evt_ref_full', 'cs_paid', true)
+      expect(await rows()).toEqual([{ status: 'refunded', amount_cents: 4900, refunded: true }])
+      expect(await plan()).toBe('free')
+      expect((await sql`SELECT count(*)::int AS n FROM public.booking_pages WHERE business_id = ${account} AND active`)[0].n).toBe(2)
+      expect(await checkBookingPageLimit(account)).toContain('Pro')
+
+      // Hearing about the old purchase again doesn't bring it back.
+      await buy('evt_pro_late', session('cs_paid'))
+      expect(await plan()).toBe('free')
+      // Refunded before we ever heard it was bought.
+      await buy('evt_pro_gone', session('cs_gone', { payment_intent: { id: 'pi_cs_gone', latest_charge: { refunded: true } } }))
+      expect(await plan()).toBe('free')
+      // Bought again, this time with a code that made it free.
+      await buy('evt_pro_free', session('cs_free', { payment_status: 'no_payment_required', amount_total: 0, payment_intent: null }))
+      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', license: { amountCents: 0 } })
+    })
+
+    it('is for personal accounts, and can be given away', async () => {
+      await sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${willow}, 'complimentary', false)`
+      expect(await workspacePlan(willow)).toMatchObject({ plan: 'free', license: null })
+      await sql`DELETE FROM public.licenses`
+      await sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${account}, 'complimentary', true)`
+      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', license: { source: 'complimentary' } })
+      await expect(sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${account}, 'stripe', false)`).rejects.toThrow(/licenses_stripe_ids/)
+    })
+
+    it('doesn’t fail when the account was deleted before the payment arrived', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      await buy('evt_pro_deleted', session('cs_deleted', { metadata: { kind: 'license', business_id: randomUUID() } }))
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('cs_deleted'))
+      log.mockRestore()
+      expect(await sql`SELECT 1 FROM public.licenses WHERE stripe_checkout_session_id = 'cs_deleted'`).toHaveLength(0)
+    })
+  })
+
+  describe('deleting an account (D-084)', () => {
+    let ivy: string
+    let ivyPage: string
+    let studio: string
+    let owner: Record<string, string>
+    const user = () => ({ id: ivy, email: 'ivy@example.com', name: 'Ivy Lang' })
+    // Supabase Storage, with one file in every folder.
+    const removed: string[] = []
+    let storageDown = false
+    const storage = { from: (bucket: string) => ({
+      list: async () => (storageDown ? { data: null, error: new Error('down') } : { data: [{ name: 'a.png' }], error: null }),
+      remove: async (paths: string[]) => { removed.push(...paths.map((path) => `${bucket}/${path}`)); return { data: [], error: null } },
+    }) } as unknown as Parameters<typeof deleteAccount>[1]
+    const book = async (business: string, host: string, hostUser: string, hour: string, more: Record<string, unknown> = {}) =>
+      (await sql`INSERT INTO public.bookings ${sql({ business_id: business, host_membership_id: host, host_user_id: hostUser, title: 'Chat', starts_at: `2034-05-02T${hour}:00:00Z`, ends_at: `2034-05-02T${hour}:30:00Z`, guest_name: 'Guest', guest_email: 'guest@example.com', guest_timezone: 'UTC', location_type: 'phone', ...more })} RETURNING id`)[0].id as string
+
+    beforeAll(async () => {
+      ivy = await createUser(sql, 'ivy@example.com', 'Ivy Lang')
+      const own = async (tx: postgres.TransactionSql) => [
+        (await tx<{ id: string }[]>`SELECT public.create_personal_account('Ivy Lang', 'ivy-lang', 'UTC') AS id`)[0].id,
+        (await tx<{ id: string }[]>`SELECT public.create_business('Ivy Studio', 'ivy-studio') AS id`)[0].id,
+      ]
+      ;[ivyPage, studio] = await as(sql, ivy, own)
+      owner = Object.fromEntries((await sql`SELECT business_id, id FROM public.memberships WHERE user_id = ${ivy}`).map((r) => [r.business_id, r.id]))
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    })
+    afterAll(() => { vi.mocked(console.error).mockRestore() })
+
+    it('waits while a team, clients, paid guests or someone else’s records depend on it', async () => {
+      const blockers = async () => (await checkDeletion(ivy)).blockers
+      expect(await checkDeletion(ivy)).toMatchObject({ owned: [{ name: 'Ivy Lang', kind: 'personal' }, { name: 'Ivy Studio', kind: 'business' }], upcoming: 0, blockers: [] })
+
+      const [member] = await sql`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${studio}, ${outsider}, 'coach') RETURNING id`
+      expect(await blockers()).toEqual([expect.stringContaining('Ivy Studio still has 1 other person')])
+      await sql`DELETE FROM public.memberships WHERE id = ${member.id}`
+
+      const [client] = await sql`INSERT INTO public.coaching_clients (business_id, name) VALUES (${studio}, 'Sam') RETURNING id`
+      expect(await blockers()).toEqual([expect.stringContaining('client records')])
+      await sql`DELETE FROM public.coaching_clients WHERE id = ${client.id}`
+
+      const paid = await book(studio, owner[studio], ivy, '09', { payment_status: 'paid', price_cents: 5000 })
+      expect(await blockers()).toEqual([expect.stringContaining('refund')])
+      const held = { status: 'pending_payment', payment_status: 'pending', price_cents: 5000 }
+      await sql`UPDATE public.bookings SET ${sql({ ...held, hold_expires_at: new Date(Date.now() + 60_000) })} WHERE id = ${paid}`
+      expect(await blockers()).toEqual([expect.stringContaining('paying')])
+      await sql`UPDATE public.bookings SET hold_expires_at = now() - interval '1 minute' WHERE id = ${paid}`
+      expect(await blockers()).toEqual([])
+      await sql`DELETE FROM public.bookings WHERE id = ${paid}`
+
+      // Even one they've left: the booking belongs to Willow.
+      const [left] = await sql`INSERT INTO public.memberships (business_id, user_id, role, status) VALUES (${willow}, ${ivy}, 'coach', 'inactive') RETURNING id`
+      expect(await blockers()).toEqual([])
+      const elsewhere = await book(willow, left.id, ivy, '10')
+      expect(await deleteAccount(user(), storage)).toContain('business you don’t own')
+      expect(await sql`SELECT 1 FROM public.bookings WHERE id = ${elsewhere}`).toHaveLength(1)
+      await sql`DELETE FROM public.bookings WHERE id = ${elsewhere}`
+      expect(removed).toEqual([])
+    })
+
+    it('cancels bookings, ends billing, removes files and connections, and leaves everyone else alone', async () => {
+      const kept = await book(willow, (await sql`SELECT id FROM public.memberships WHERE business_id = ${willow} AND user_id = ${eleni}`)[0].id, eleni, '11')
+      await book(ivyPage, owner[ivyPage], ivy, '12')
+      await book(studio, owner[studio], ivy, '13', { guest_email: 'second@example.com' })
+      await sql`INSERT INTO public.inquiries (business_id, source, contact_name, contact_email, student_name, owner_membership_id) VALUES (${studio}, 'staff', 'Dana', 'dana@example.com', 'Maya', ${owner[studio]})`
+      await sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${ivyPage}, 'complimentary', false)`
+      await sql`INSERT INTO public.workspace_billing_customers (business_id, livemode, stripe_customer_id) VALUES (${studio}, false, 'cus_ivy')`
+      await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes) VALUES (${ivy}, 'ivy@example.com', 'g-ivy', '{}')`
+      await sql`INSERT INTO public.google_calendar_tokens (user_id, refresh_token_ciphertext) VALUES (${ivy}, ${encryptSecret('refresh-ivy', process.env.GOOGLE_TOKEN_ENCRYPTION_KEY!)})`
+      outside.checkoutSessions.mockResolvedValue({ data: [{ id: 'cs_ivy_open' }] })
+      outside.subscriptions.mockResolvedValue({ data: [{ id: 'sub_ivy', status: 'past_due' }, { id: 'sub_ivy_old', status: 'incomplete_expired' }] })
+      const google = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response())
+      outside.sendEmail.mockClear()
+
+      // Stripe can't be reached: nothing has happened yet.
+      outside.cancelSubscription.mockRejectedValueOnce(new Error('Stripe is down'))
+      expect(await deleteAccount(user(), storage)).toContain('still here')
+      expect((await checkDeletion(ivy)).upcoming).toBe(2)
+      expect(outside.sendEmail).not.toHaveBeenCalled()
+      // Files can't be removed: the guests know by now, but the account is there to try again.
+      storageDown = true
+      expect(await deleteAccount(user(), storage)).toContain('still here')
+      storageDown = false
+      expect((await checkDeletion(ivy))).toMatchObject({ upcoming: 0, owned: [{ id: ivyPage }, { id: studio }] })
+
+      expect(await deleteAccount(user(), storage)).toBeNull()
+      expect(outside.expireSession).toHaveBeenLastCalledWith('cs_ivy_open')
+      expect(outside.cancelSubscription.mock.calls.every(([id]) => id === 'sub_ivy')).toBe(true)
+      expect(removed).toEqual([`profile-photos/${ivy}/a.png`, `business-logos/${ivyPage}/a.png`, `business-logos/${studio}/a.png`])
+      expect(String(google.mock.calls[0][1]?.body)).toContain('refresh-ivy')
+      google.mockRestore()
+      // Each guest hears once, then the person themself.
+      expect(outside.sendEmail.mock.calls.map(([to]) => to)).toEqual(['guest@example.com', 'second@example.com', 'ivy@example.com'])
+
+      for (const gone of [sql`SELECT 1 FROM auth.users WHERE id = ${ivy}`, sql`SELECT 1 FROM public.profiles WHERE id = ${ivy}`, sql`SELECT 1 FROM public.businesses WHERE id IN (${ivyPage}, ${studio})`,
+        sql`SELECT 1 FROM public.bookings WHERE host_user_id = ${ivy}`, sql`SELECT 1 FROM public.inquiries WHERE business_id = ${studio}`, sql`SELECT 1 FROM public.google_calendar_tokens WHERE user_id = ${ivy}`]) expect(await gone).toHaveLength(0)
+      expect(await sql`SELECT status FROM public.bookings WHERE id = ${kept}`).toEqual([{ status: 'confirmed' }])
+      await sql`DELETE FROM public.bookings WHERE id = ${kept}`
+    })
+
+    it('takes Stripe’s last word on a subscription whose business is gone', async () => {
+      const item = { price: { lookup_key: 'schedulefast_solo_month' }, quantity: 1, current_period_end: 1_900_000_000 }
+      const ended = { id: 'sub_ivy', status: 'canceled', livemode: false, customer: 'cus_ivy', metadata: { business_id: studio }, cancel_at_period_end: false, cancel_at: null, items: { data: [item] } }
+      outside.subscription.mockResolvedValue(ended)
+      const event = { id: 'evt_ivy_ended', type: 'customer.subscription.deleted', livemode: false, created: 1_900_000_000, data: { object: ended } }
+      expect(await processStripeEvent(event as never)).toBe(true)
+      expect(await sql`SELECT 1 FROM public.workspace_subscriptions WHERE stripe_subscription_id = 'sub_ivy'`).toHaveLength(0)
+    })
+  })
+
+  describe('personal accounts (D-077)', () => {
+    let paula: string
+    let account: string
+
+    beforeAll(async () => {
+      paula = await createUser(sql, 'paula@example.com', 'Paula')
+      account = await as(sql, paula, async (tx) => {
+        const [r] = await tx<{ id: string }[]>`SELECT public.create_personal_account('  Paula Rey ', 'paula-rey', 'Europe/Madrid') AS id`
+        return r.id
+      })
+    })
+    // Later tests count what each person can see.
+    afterAll(async () => {
+      await sql`DELETE FROM public.businesses WHERE created_by = ${paula}`
+    })
+
+    it('makes a link that can be booked straight away, without coaching', async () => {
+      const [b] = await sql`SELECT name, slug, timezone, kind, coaching_enabled FROM public.businesses WHERE id = ${account}`
+      expect(b).toEqual({ name: 'Paula Rey', slug: 'paula-rey', timezone: 'Europe/Madrid', kind: 'personal', coaching_enabled: false })
+      const pages = await sql`SELECT p.slug, p.duration_minutes, p.active, m.user_id, m.role, m.coaches FROM public.booking_pages p
+        JOIN public.memberships m ON m.id = p.host_membership_id WHERE p.business_id = ${account}`
+      expect(pages).toEqual([{ slug: '30min', duration_minutes: 30, active: true, user_id: paula, role: 'owner', coaches: true }])
+      expect(await sql`SELECT full_name FROM public.profiles WHERE id = ${paula}`).toEqual([{ full_name: 'Paula Rey' }])
+    })
+
+    it('gives the ready-made meeting Google Meet links once Google Calendar is connected (D-078)', async () => {
+      financeSql ??= postgres(DB_URL!, { max: 1, prepare: false, onnotice: () => {} })
+      const db = drizzle(financeSql, { schema })
+      const meeting = async () => (await sql`SELECT location_type, location_detail FROM public.booking_pages WHERE business_id = ${account}`)[0]
+      expect(await meeting()).toEqual({ location_type: 'video_link', location_detail: READY_MADE_NOTE })
+
+      // Their own words, and other people's meetings, are left alone.
+      await sql`UPDATE public.booking_pages SET location_detail = 'I’ll call you' WHERE business_id = ${account}`
+      expect(await switchReadyMadeToMeet(paula, db)).toBe(false)
+      await sql`UPDATE public.booking_pages SET location_detail = ${READY_MADE_NOTE} WHERE business_id = ${account}`
+      expect(await switchReadyMadeToMeet(eleni, db)).toBe(false)
+      expect(await meeting()).toEqual({ location_type: 'video_link', location_detail: READY_MADE_NOTE })
+
+      expect(await switchReadyMadeToMeet(paula, db)).toBe(true)
+      expect(await meeting()).toEqual({ location_type: 'google_meet', location_detail: null })
+      expect(await switchReadyMadeToMeet(paula, db)).toBe(false)
+    })
+
+    it('gives each Google Meet booking its own link, or says who will send one (D-078)', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const [page] = await sql`SELECT id, host_membership_id AS host FROM public.booking_pages WHERE business_id = ${account}`
+      const book = async (day: number) => (await sql`INSERT INTO public.bookings (business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, location_type)
+        VALUES (${account}, ${page.id}, ${page.host}, ${paula}, '30-minute meeting', ${`2031-03-0${day}T17:00:00Z`}, ${`2031-03-0${day}T17:30:00Z`}, 'Jo', 'jo@example.com', 'google_meet') RETURNING id`)[0].id as string
+      const saved = async (id: string) => (await sql`SELECT location_detail, meeting_error, google_event_id FROM public.bookings WHERE id = ${id}`)[0]
+      const emailTo = (to: string) => (outside.sendEmail.mock.calls.findLast((call) => call[0] === to)![1] as EmailMessage).text
+      const link = 'https://meet.google.com/abc-defg-hij'
+
+      // Google isn't connected: the booking stands, and both people know what happens next.
+      expect(await withoutGoogleCalendar([page.host])).toEqual(['Paula Rey'])
+      const first = await book(1)
+      await afterConfirmed(first)
+      expect(await saved(first)).toEqual({ location_detail: null, meeting_error: NO_MEET_LINK.notConnected, google_event_id: null })
+      expect(outside.createBookingEvent).not.toHaveBeenCalled()
+      expect(emailTo('jo@example.com')).toContain('Paula Rey will send you the meeting link.')
+      expect(emailTo('paula@example.com')).toContain(NO_MEET_LINK.notConnected)
+
+      await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, busy_calendar_ids, destination_calendar_id)
+        VALUES (${paula}, 'paula@example.com', 'g-paula', '{}', '{primary}', 'primary')`
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'event-2', meetUrl: link })
+      expect(await withoutGoogleCalendar([page.host])).toEqual([])
+      const second = await book(2)
+      await afterConfirmed(second)
+      expect(outside.createBookingEvent.mock.lastCall![2]).toMatchObject({ meet: true, bookingId: second })
+      expect(await saved(second)).toEqual({ location_detail: link, meeting_error: null, google_event_id: 'event-2' })
+      expect(emailTo('jo@example.com')).toContain(link)
+      expect(emailTo('paula@example.com')).toContain(link)
+
+      // Google is down: same as having no link.
+      outside.createBookingEvent.mockRejectedValueOnce(new Error('Google is down'))
+      const third = await book(3)
+      await afterConfirmed(third)
+      expect(await saved(third)).toEqual({ location_detail: null, meeting_error: NO_MEET_LINK.failed, google_event_id: null })
+
+      // Moving a booking keeps its link; one without a link gets another chance, and one invitation.
+      const move = async (id: string) => afterBookingMoved((await adminDb().query.bookings.findFirst({ where: (b, { eq }) => eq(b.id, id) }))!)
+      outside.createBookingEvent.mockClear()
+      await move(second)
+      expect(outside.createBookingEvent).not.toHaveBeenCalled()
+      expect(outside.updateBookingEvent).toHaveBeenCalledTimes(1)
+      expect((await saved(second)).location_detail).toBe(link)
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'event-1', meetUrl: link })
+      await move(first)
+      expect(await saved(first)).toEqual({ location_detail: link, meeting_error: null, google_event_id: 'event-1' })
+      expect(outside.updateBookingEvent).toHaveBeenCalledTimes(1)
+
+      vi.mocked(console.error).mockRestore()
+      await sql`DELETE FROM public.bookings WHERE business_id = ${account}`
+    })
+
+    it('allows one per person, and leaves nothing behind when it fails', async () => {
+      await expect(as(sql, paula, (tx) => tx`SELECT public.create_personal_account('Paula Rey', 'paula-two', 'UTC')`)).rejects.toThrow(/businesses_one_personal_key/)
+      const other = await createUser(sql, 'personal-two@example.com', 'Pat Two')
+      await expect(as(sql, other, (tx) => tx`SELECT public.create_personal_account('Pat Two', 'paula-rey', 'UTC')`)).rejects.toThrow(/businesses_slug_key/)
+      await expect(as(sql, other, (tx) => tx`SELECT public.create_personal_account('Pat Two', 'pat-two', 'Mars/Olympus')`)).rejects.toThrow(/Unknown time zone/)
+      await expect(as(sql, null, (tx) => tx`SELECT public.create_personal_account('Nobody', 'nobody-here', 'UTC')`)).rejects.toThrow(/permission denied/)
+      expect(await sql`SELECT id FROM public.memberships WHERE user_id = ${other}`).toHaveLength(0)
+    })
+
+    it('can run a business as well', async () => {
+      const id = await as(sql, paula, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_business('Rey Studio', 'rey-studio') AS id`)[0].id)
+      expect(await sql`SELECT kind, coaching_enabled FROM public.businesses WHERE id = ${id}`).toEqual([{ kind: 'business', coaching_enabled: false }])
+    })
+
+    it('gives a new business the coaching suite only when its owner already runs a business with it', async () => {
+      const cora = await createUser(sql, 'cora@example.com', 'Cora')
+      const make = (slug: string) => as(sql, cora, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_business('Cora Coaching', ${slug}) AS id`)[0].id)
+      const first = await make('cora-one')
+      await sql`UPDATE public.businesses SET coaching_enabled = true WHERE id = ${first}`
+      const second = await make('cora-two')
+      expect(await sql`SELECT coaching_enabled FROM public.businesses WHERE id = ${second}`).toEqual([{ coaching_enabled: true }])
+      const personal = await as(sql, cora, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_personal_account('Cora', 'cora-herself', 'UTC') AS id`)[0].id)
+      expect(await sql`SELECT coaching_enabled FROM public.businesses WHERE id = ${personal}`).toEqual([{ coaching_enabled: false }])
+      await sql`DELETE FROM public.businesses WHERE created_by = ${cora}`
+    })
+
+    it('follows the person’s profile name, and only theirs', async () => {
+      await as(sql, paula, (tx) => tx`UPDATE public.profiles SET full_name = 'Paula Rey-Soto' WHERE id = ${paula}`)
+      const names = await sql`SELECT name FROM public.businesses WHERE created_by = ${paula} ORDER BY kind`
+      expect(names.map((n) => n.name)).toEqual(['Rey Studio', 'Paula Rey-Soto'])
+    })
+
+    it('keeps the account kind, the coaching switch and the creator out of owners’ hands', async () => {
+      for (const change of [`coaching_enabled = true`, `kind = 'business'`, `created_by = null`]) {
+        await expect(as(sql, paula, (tx) => tx.unsafe(`UPDATE public.businesses SET ${change} WHERE id = '${account}'`)), change).rejects.toThrow(/permission denied/)
+      }
+      expect(await as(sql, paula, (tx) => tx`UPDATE public.businesses SET slug = 'paula', timezone = 'UTC' WHERE id = ${account} RETURNING slug`)).toEqual([{ slug: 'paula' }])
+    })
+
+    it('refuses links the site uses, and knows the same ones as the app', async () => {
+      await expect(as(sql, paula, (tx) => tx`UPDATE public.businesses SET slug = 'pricing' WHERE id = ${account}`)).rejects.toThrow(/reserved/)
+      await expect(as(sql, paula, (tx) => tx`SELECT public.create_business('Support', 'support')`)).rejects.toThrow(/reserved/)
+      const rows = await sql<{ slug: string }[]>`SELECT slug FROM private.reserved_slugs`
+      expect(rows.map((r) => r.slug).sort()).toEqual([...RESERVED_SLUGS].sort())
+      await expect(as(sql, paula, (tx) => tx`SELECT slug FROM private.reserved_slugs`)).rejects.toThrow(/permission denied/)
+    })
+
+    it('shows visitors the photo in use on a personal account, and no other photo', async () => {
+      const [current, old] = [`${paula}/current.png`, `${paula}/old.png`]
+      await as(sql, paula, (tx) => tx`INSERT INTO storage.objects (bucket_id, name) VALUES ('profile-photos', ${current}), ('profile-photos', ${old})`)
+      await as(sql, paula, (tx) => tx`UPDATE public.profiles SET avatar_path = ${current} WHERE id = ${paula}`)
+      await as(sql, eleni, (tx) => tx`INSERT INTO storage.objects (bucket_id, name) VALUES ('profile-photos', ${`${eleni}/mine.png`})`)
+      await as(sql, eleni, (tx) => tx`UPDATE public.profiles SET avatar_path = ${`${eleni}/mine.png`} WHERE id = ${eleni}`)
+      expect(await as(sql, null, (tx) => tx`SELECT name FROM storage.objects`)).toEqual([{ name: current }])
+      expect(await as(sql, outsider, (tx) => tx`SELECT name FROM storage.objects`)).toEqual([{ name: current }])
+      expect(await as(sql, outsider, (tx) => tx`DELETE FROM storage.objects RETURNING name`)).toEqual([])
+      await sql`UPDATE public.profiles SET avatar_path = null`
+      await sql`DELETE FROM storage.objects`
+    })
   })
 
   it('hides everything from anonymous visitors', async () => {

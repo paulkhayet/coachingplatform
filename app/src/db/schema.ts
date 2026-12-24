@@ -15,6 +15,11 @@ export const businesses = pgTable(
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     timezone: text('timezone').notNull().default('America/New_York'),
+    // D-077. `personal`: one person's own scheduling page, made at sign-up (at most one each), named after
+    // them. `business`: a named business that can have a team. Set by the server only (column grants).
+    kind: text('kind', { enum: ['personal', 'business'] }).notNull().default('business'),
+    // The coaching suite (clients, packages, family portal, intake, coach pay). Off unless turned on.
+    coachingEnabled: boolean('coaching_enabled').notNull().default(false),
     // When the business takes bookings at all, for everyone (D-059), in its own time zone. Null = no limit.
     openingHours: jsonb('opening_hours').$type<WeeklyWindow[]>(),
     allowAdvanceReservations: boolean('allow_advance_reservations').notNull().default(false),
@@ -31,6 +36,8 @@ export const businesses = pgTable(
   (t) => [
     uniqueIndex('businesses_slug_key').on(t.slug),
     index('businesses_created_by_idx').on(t.createdBy),
+    uniqueIndex('businesses_one_personal_key').on(t.createdBy).where(sql`${t.kind} = 'personal'`),
+    check('businesses_kind', sql`${t.kind} in ('personal', 'business')`),
     check('businesses_slug_format', sql`${t.slug} ~ '^[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])$'`),
     check('businesses_name_length', sql`char_length(${t.name}) between 2 and 80`),
     check('businesses_opening_hours_array', sql`${t.openingHours} is null or jsonb_typeof(${t.openingHours}) = 'array'`),
@@ -91,6 +98,35 @@ export const workspaceSubscriptions = pgTable('workspace_subscriptions', {
   check('workspace_subscriptions_interval', sql`${t.billingInterval} is null or ${t.billingInterval} in ('year', 'month')`),
   check('workspace_subscriptions_seats', sql`${t.seats} between 1 and 1000`),
   check('workspace_subscriptions_stripe_id', sql`(${t.source} = 'stripe') = (${t.stripeSubscriptionId} is not null) and (${t.stripeSubscriptionId} is null or ${t.stripeSubscriptionId} ~ '^sub_[A-Za-z0-9]+$')`),
+])
+
+/**
+ * Pro, bought once for a personal account and kept for good (D-083). Written only by the server: from a paid
+ * Stripe Checkout, or a `complimentary` row the founder adds by hand. A full refund ends it.
+ */
+export const licenses = pgTable('licenses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  product: text('product', { enum: ['pro'] }).notNull().default('pro'),
+  source: text('source', { enum: ['stripe', 'complimentary'] }).notNull(),
+  livemode: boolean('livemode').notNull(),
+  status: text('status', { enum: ['active', 'refunded'] }).notNull().default('active'),
+  // What was paid, after any discount.
+  amountCents: integer('amount_cents').notNull().default(0),
+  stripeCheckoutSessionId: text('stripe_checkout_session_id'),
+  // None when a discount made it free.
+  stripePaymentIntentId: text('stripe_payment_intent_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  refundedAt: timestamp('refunded_at', { withTimezone: true }),
+}, (t) => [
+  index('licenses_business_idx').on(t.businessId),
+  uniqueIndex('licenses_checkout_session_key').on(t.stripeCheckoutSessionId),
+  uniqueIndex('licenses_payment_intent_key').on(t.stripePaymentIntentId),
+  check('licenses_product', sql`${t.product} in ('pro')`),
+  check('licenses_source', sql`${t.source} in ('stripe', 'complimentary')`),
+  check('licenses_status', sql`${t.status} in ('active', 'refunded') and (${t.status} = 'refunded') = (${t.refundedAt} is not null)`),
+  check('licenses_amount', sql`${t.amountCents} >= 0`),
+  check('licenses_stripe_ids', sql`(${t.source} = 'stripe') = (${t.stripeCheckoutSessionId} is not null) and (${t.stripePaymentIntentId} is null or ${t.source} = 'stripe')`),
 ])
 
 /** A person's role inside one business. Staff seats are counted from active and invited rows (D-043, P-15). */
@@ -516,7 +552,8 @@ export const membershipAvailability = pgTable('membership_availability', {
 ])
 
 // zoom: a Zoom meeting is created on the host's own Zoom account for each booking (D-038).
-export const locationType = pgEnum('location_type', ['video_link', 'phone', 'in_person', 'zoom'])
+// google_meet: the booking's event on the host's Google Calendar gets its own Meet link (D-078).
+export const locationType = pgEnum('location_type', ['video_link', 'phone', 'in_person', 'zoom', 'google_meet'])
 /** pending_payment holds the time while a guest pays; expired is a hold that ran out. */
 export const BOOKING_STATUSES = ['pending_payment', 'confirmed', 'cancelled', 'expired'] as const
 export const PAYMENT_STATUSES = ['not_required', 'pending', 'paid', 'refunded', 'refund_failed'] as const
@@ -566,10 +603,13 @@ export const bookingPages = pgTable(
     questions: jsonb('questions').$type<BookingQuestion[]>().notNull().default([]),
     // Whether guests get the optional "anything else?" note (D-064).
     askNotes: boolean('ask_notes').notNull().default(true),
+    // Put away by its owner (D-082): off, and out of the way, but its bookings and link are kept.
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check('booking_pages_archived_off', sql`${t.archivedAt} is null or not ${t.active}`),
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
     check('booking_pages_questions_array', sql`jsonb_typeof(${t.questions}) = 'array'`),
@@ -616,6 +656,8 @@ export const bookings = pgTable(
     answers: jsonb('answers').$type<BookingAnswer[]>().notNull().default([]),
     reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
     cancelledBy: text('cancelled_by', { enum: ['guest', 'business'] }),
+    // What the host told the guest when cancelling (D-082).
+    cancellationNote: text('cancellation_note'),
     guestName: text('guest_name').notNull(),
     guestEmail: text('guest_email'),
     guestNotes: text('guest_notes'),
@@ -627,6 +669,7 @@ export const bookings = pgTable(
     calendarSyncError: text('calendar_sync_error'),
     // Zoom pages (D-038): the meeting on the host's Zoom account; its join link is in location_detail.
     zoomMeetingId: text('zoom_meeting_id'),
+    // Why this booking has no Zoom or Google Meet link, for the host.
     meetingError: text('meeting_error'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
@@ -656,6 +699,7 @@ export const bookings = pgTable(
     uniqueIndex('bookings_checkout_session_key').on(t.stripeCheckoutSessionId),
     check('bookings_status', sql`${t.status} in ('pending_payment', 'confirmed', 'cancelled', 'expired')`),
     check('bookings_payment_status', sql`${t.paymentStatus} in ('not_required', 'pending', 'paid', 'refunded', 'refund_failed')`),
+    check('bookings_cancellation_note', sql`${t.cancellationNote} is null or (${t.status} = 'cancelled' and char_length(${t.cancellationNote}) between 1 and 500)`),
     check('bookings_cancelled_by', sql`${t.cancelledBy} is null or ${t.cancelledBy} in ('guest', 'business')`),
     check('bookings_answers_array', sql`jsonb_typeof(${t.answers}) = 'array'`),
     index('bookings_business_starts_idx').on(t.businessId, t.startsAt),
@@ -807,6 +851,17 @@ export const bookingPageHosts = pgTable(
   },
   (t) => [primaryKey({ columns: [t.bookingPageId, t.membershipId] }), index('booking_page_hosts_membership_idx').on(t.membershipId), index('booking_page_hosts_business_idx').on(t.businessId)],
 )
+
+/**
+ * How often something has happened recently, for limits on public forms (D-079). Server only. `key` names
+ * the limit and a scrambled form of who it's about, so no address or email is kept here. Rows are deleted
+ * soon after `resets_at`.
+ */
+export const rateLimits = pgTable('rate_limits', {
+  key: text('key').primaryKey(),
+  hits: integer('hits').notNull(),
+  resetsAt: timestamp('resets_at', { withTimezone: true }).notNull(),
+})
 
 /** Sales enquiries from the public contact form (D-067), e.g. the Corporate plan. Server-only: no API access. */
 export const contactRequests = pgTable(

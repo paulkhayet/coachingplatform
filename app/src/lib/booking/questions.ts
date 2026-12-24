@@ -36,6 +36,13 @@ export function parseQuestions(value: unknown): BookingQuestion[] {
   return parsed.data.map((q) => ({ ...q, options: q.type === 'single' || q.type === 'multiple' ? q.options : [] }))
 }
 
+/** Whether `after` has a question that isn't already in `before`, word for word: a new or a changed one. */
+export function addsQuestions(before: BookingQuestion[], after: BookingQuestion[]) {
+  const key = (q: BookingQuestion) => JSON.stringify([q.id, q.label, q.type, q.options, q.required])
+  const had = new Set(before.map(key))
+  return after.some((q) => !had.has(key(q)))
+}
+
 export function newQuestionId() {
   return Math.random().toString(36).slice(2, 12).padEnd(8, '0')
 }

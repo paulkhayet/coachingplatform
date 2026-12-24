@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { US_TIME_ZONES } from '@/lib/validation'
+import { TimeZoneSelect } from '@/components/time-zone-select'
 import { MINUTES_PER_DAY, WEEKDAYS, formatClock, parseClock } from '@/lib/slots'
 import type { WeeklyWindow } from '@/db/schema'
 import { addTimeOff, saveAvailability, saveBusinessOffer, type AvailabilityState } from './actions'
@@ -78,13 +78,11 @@ export function WeeklyHoursForm({ initial, timezone, saved }: { initial: WeeklyW
         <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>
       )}
       {!saved && !state.ok && (
-        <Alert variant="info"><AlertDescription>You’re using the default hours, weekdays 9 to 5, so families can already book you. Change them below and save if they don’t suit you.</AlertDescription></Alert>
+        <Alert variant="info"><AlertDescription>You’re using the default hours, weekdays 9 to 5, so people can already book you. Change them below and save if they don’t suit you.</AlertDescription></Alert>
       )}
       <div className="grid gap-1.5 sm:max-w-xs">
         <Label htmlFor="timezone">Your time zone</Label>
-        <select id="timezone" name="timezone" defaultValue={timezone} className={selectClass}>
-          {US_TIME_ZONES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-        </select>
+        <TimeZoneSelect defaultValue={timezone} />
       </div>
       <DayRows days={days} update={update} />
       <Button type="submit" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Save hours'}</Button>

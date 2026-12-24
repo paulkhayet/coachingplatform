@@ -1,0 +1,40 @@
+import type { BookingQuestion } from '@/db/schema'
+
+// Apart from form.tsx, because the server can't read values out of a 'use client' file.
+
+export interface PageDefaults {
+  title: string
+  slug: string
+  description: string
+  durationMinutes: number
+  locationType: string
+  locationDetail: string
+  minNoticeMinutes: number
+  windowDays: number
+  bufferBeforeMinutes: number
+  bufferAfterMinutes: number
+  active: boolean
+  /** Dollars as typed, e.g. "45"; blank means free. */
+  price: string
+  refundCutoffHours: number
+  questions: BookingQuestion[]
+  askNotes: boolean
+}
+
+export const NEW_PAGE: PageDefaults = {
+  title: '',
+  slug: '',
+  description: '',
+  durationMinutes: 30,
+  locationType: 'video_link',
+  locationDetail: '',
+  minNoticeMinutes: 240,
+  windowDays: 30,
+  bufferBeforeMinutes: 0,
+  bufferAfterMinutes: 0,
+  active: true,
+  price: '',
+  refundCutoffHours: 24,
+  questions: [],
+  askNotes: true,
+}

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import type { EmailOtpType } from '@supabase/supabase-js'
+import { RESET_PASSWORD_PATH } from '@/lib/recent-sign-in'
 import { createClient } from '@/lib/supabase/server'
 import { safeNext } from '@/lib/validation'
 
@@ -18,5 +19,7 @@ export async function GET(request: NextRequest) {
 
   // Google failures (cancelled, provider error) come back with ?error=… and no code.
   const failure = searchParams.get('via') === 'google' ? 'oauth' : 'link'
-  return NextResponse.redirect(new URL(ok ? next : `/sign-in?error=${failure}`, origin))
+  // A dead password-reset link goes back to where they can ask for another.
+  const retry = next === RESET_PASSWORD_PATH ? '/forgot-password' : '/sign-in'
+  return NextResponse.redirect(new URL(ok ? next : `${retry}?error=${failure}`, origin))
 }

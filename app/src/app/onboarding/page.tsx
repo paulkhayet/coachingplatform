@@ -12,18 +12,28 @@ import { getUser } from '@/lib/workspace'
 import { openInvitationsFor } from '@/lib/team/invitations'
 import { roleLabel } from '@/lib/roles'
 import { JoinButton } from '../(auth)/join/form'
-import { OnboardingForm } from './form'
+import { suggestLink } from '@/lib/booking/link-check'
+import { BusinessForm, PersonalAccountForm } from './form'
 
-export const metadata: Metadata = { title: 'Set up your business' }
+export const metadata: Metadata = { title: 'Set up your booking link' }
 
-export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ another?: string }> }) {
-  // ?another=1: someone who already runs or works for a business is creating another one (D-057).
-  const another = (await searchParams).another === '1'
+export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ another?: string; personal?: string }> }) {
+  // New people get a personal account (D-077). From the account menu, someone who already runs or works for
+  // a business can add another one (?another=1, D-057), or their own personal page (?personal=1).
+  const params = await searchParams
+  const another = params.another === '1'
+  const addingPersonal = params.personal === '1'
   const user = await getUser()
   if (!user) redirect('/sign-in?next=/onboarding')
   const supabase = await createClient()
-  const { count } = await supabase.from('memberships').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'active')
-  if (count && !another) redirect('/app')
+  const [{ data: accounts }, { data: profile }, { data: schedule }] = await Promise.all([
+    supabase.from('memberships').select('business:businesses(kind)').eq('user_id', user.id).eq('status', 'active').returns<{ business: { kind: string } | null }[]>(),
+    supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle<{ full_name: string | null }>(),
+    supabase.from('availability_schedules').select('timezone').eq('user_id', user.id).maybeSingle<{ timezone: string }>(),
+  ])
+  const hasPersonal = accounts?.some((a) => a.business?.kind === 'personal') ?? false
+  if (accounts?.length && !another && !(addingPersonal && !hasPersonal)) redirect('/app')
+  const name = profile?.full_name ?? ''
   // D-060: someone invited by email who signed up without the link can still join from here.
   const confirmedEmail = user.email_confirmed_at && user.email ? user.email : null
   const [invites, familyInvites, links] = await Promise.all([
@@ -71,10 +81,10 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         )}
         <Card className="w-full">
           <CardHeader>
-            <CardTitle className="text-xl">{another ? 'Create another business' : 'Set up your coaching business'}</CardTitle>
-            <CardDescription>{another ? 'It gets its own team, clients and settings. Your availability and calendar are shared, so you can’t be double-booked.' : 'You’ll be the owner. You can invite your team afterwards.'}</CardDescription>
+            <CardTitle className="text-xl">{another ? 'Create another business' : 'Get your booking link'}</CardTitle>
+            <CardDescription>{another ? 'It gets its own team, event types and settings. Your availability and calendar are shared, so you can’t be double-booked.' : 'Check these three things and you’re ready to share it.'}</CardDescription>
           </CardHeader>
-          <CardContent><OnboardingForm /></CardContent>
+          <CardContent>{another ? <BusinessForm /> : <PersonalAccountForm name={name} suggested={await suggestLink(name)} savedZone={schedule?.timezone} />}</CardContent>
         </Card>
       </div>
     </main>

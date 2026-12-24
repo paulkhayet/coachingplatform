@@ -2,17 +2,19 @@ import 'server-only'
 
 import { cache } from 'react'
 import type Stripe from 'stripe'
-import { and, count, eq, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, or, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
-import { bookingPages, memberships, workspaceBillingCustomers, workspaceSubscriptions } from '@/db/schema'
+import { bookingPages, businesses, licenses, memberships, workspaceBillingCustomers, workspaceSubscriptions } from '@/db/schema'
+import { billingCustomer } from '@/lib/stripe/billing'
 import { isStripeConfigured, stripe, stripeLivemode } from '@/lib/stripe/server'
 import {
-  PAID_PLANS, PAID_STATUSES, UPGRADE_MESSAGES, planFromLookupKey, planLimits, priceLookupKey,
+  PAID_PLANS, PAID_STATUSES, PRO, planFromLookupKey, planLimits, priceLookupKey, upgradeMessage,
   type BillingInterval, type PaidPlan, type PlanId, type PlanLimits,
 } from './plans'
 
 // D-072: the workspace's plan comes from workspace_subscriptions, kept in step with Stripe by the
-// webhook (and refreshed when the owner returns from Stripe). Limits are checked here, on the server.
+// webhook (and refreshed when the owner returns from Stripe). A personal account's Pro is in `licenses`
+// instead (D-083, ./license.ts). Limits are checked here, on the server.
 
 type Exec = AdminDb | Parameters<Parameters<AdminDb['transaction']>[0]>[0]
 
@@ -27,16 +29,27 @@ export interface WorkspacePlan {
   currentPeriodEnd: Date | null
   cancelAtPeriodEnd: boolean
   stripeSubscriptionId: string | null
+  /** A personal account (D-077) can buy Pro but not the business plans; a business, the other way round. */
+  personal: boolean
+  /** A personal account's Pro (D-083). */
+  license: { source: 'stripe' | 'complimentary'; amountCents: number; since: Date } | null
   limits: PlanLimits
 }
 
 export const workspacePlan = cache(async (businessId: string): Promise<WorkspacePlan> => {
-  const rows = await adminDb().select().from(workspaceSubscriptions)
-    .where(and(eq(workspaceSubscriptions.businessId, businessId),
-      or(eq(workspaceSubscriptions.livemode, stripeLivemode), eq(workspaceSubscriptions.source, 'complimentary'))))
+  const [rows, [business], [license]] = await Promise.all([
+    adminDb().select().from(workspaceSubscriptions)
+      .where(and(eq(workspaceSubscriptions.businessId, businessId),
+        or(eq(workspaceSubscriptions.livemode, stripeLivemode), eq(workspaceSubscriptions.source, 'complimentary')))),
+    adminDb().select({ coaching: businesses.coachingEnabled, kind: businesses.kind }).from(businesses).where(eq(businesses.id, businessId)),
+    adminDb().select({ source: licenses.source, amountCents: licenses.amountCents, since: licenses.createdAt }).from(licenses)
+      .where(and(eq(licenses.businessId, businessId), eq(licenses.status, 'active'), or(eq(licenses.livemode, stripeLivemode), eq(licenses.source, 'complimentary'))))
+      .orderBy(desc(licenses.createdAt)).limit(1),
+  ])
   const row = rows.find((r) => r.source === 'complimentary') ?? rows[0]
   const paid = Boolean(row && (row.source === 'complimentary' || PAID_STATUSES.has(row.status)))
-  const plan: PlanId = paid && row ? row.plan : 'free'
+  const personal = business?.kind === 'personal'
+  const plan: PlanId = paid && row ? row.plan : personal && license ? 'pro' : 'free'
   return {
     plan,
     subscribedPlan: row?.plan ?? null,
@@ -47,7 +60,9 @@ export const workspacePlan = cache(async (businessId: string): Promise<Workspace
     currentPeriodEnd: row?.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: row?.cancelAtPeriodEnd ?? false,
     stripeSubscriptionId: row?.stripeSubscriptionId ?? null,
-    limits: planLimits(plan, row?.seats ?? 1),
+    personal,
+    license: (personal && license) || null,
+    limits: planLimits(plan, row?.seats ?? 1, business?.coaching ?? false),
   }
 })
 
@@ -58,48 +73,59 @@ export async function activeMemberCount(businessId: string, db: Exec = adminDb()
 
 /** Null when allowed; otherwise the message to show. */
 export async function checkFeature(businessId: string, feature: 'paidCalls' | 'zoom' | 'clients' | 'teamDashboard'): Promise<string | null> {
-  const { limits } = await workspacePlan(businessId)
-  return limits[feature] ? null : UPGRADE_MESSAGES[feature]
+  const { limits, personal } = await workspacePlan(businessId)
+  return limits[feature] ? null : upgradeMessage(feature, personal)
 }
 
 /** Whether one more active booking page fits the plan (excluding `exceptPageId`, the page being saved). */
 export async function checkBookingPageLimit(businessId: string, exceptPageId?: string): Promise<string | null> {
-  const { limits } = await workspacePlan(businessId)
+  const { limits, personal } = await workspacePlan(businessId)
   if (limits.bookingPages === null) return null
   const [r] = await adminDb().select({ n: count() }).from(bookingPages)
     .where(and(eq(bookingPages.businessId, businessId), eq(bookingPages.active, true),
       exceptPageId ? sql`${bookingPages.id} <> ${exceptPageId}` : undefined))
-  return (r?.n ?? 0) >= limits.bookingPages ? UPGRADE_MESSAGES.bookingPages : null
+  if ((r?.n ?? 0) < limits.bookingPages) return null
+  return upgradeMessage('bookingPages', personal)
 }
 
 /** Inviting people needs the Team plan; Team grows with the team, billed per person. */
 export async function checkCanInvite(businessId: string): Promise<string | null> {
-  const { plan } = await workspacePlan(businessId)
-  return plan === 'team' ? null : UPGRADE_MESSAGES.people
+  const { plan, personal } = await workspacePlan(businessId)
+  return plan === 'team' ? null : upgradeMessage('people', personal)
 }
 
 // ── Stripe ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** The price for a plan, creating the product and price the first time (test or live mode). */
+/** The Stripe price for a plan, matching PAID_PLANS. */
+export function ensurePrice(plan: PaidPlan, interval: BillingInterval): Promise<string> {
+  const { name, cents } = PAID_PLANS[plan]
+  return ensureStripePrice({
+    key: priceLookupKey(plan, interval), amount: cents[interval], plan, name, nickname: `${name} (${interval}ly)`,
+    recurring: { interval, usage_type: 'licensed' }, metadata: { plan, interval },
+  })
+}
+
+/** The Stripe price for Pro, matching PRO: a single payment (D-083). */
+export const ensureProPrice = () => ensureStripePrice({ key: PRO.lookupKey, amount: PRO.cents, plan: 'pro', name: PRO.name, nickname: `${PRO.name} (once)`, metadata: { plan: 'pro' } })
+
 /**
- * The Stripe price for a plan, matching PAID_PLANS. Created the first time (test or live mode); when a
- * price in PAID_PLANS changes, a new Stripe price takes over the lookup key, so new checkouts and plan
+ * Finds a price by its lookup key, creating it (and its product) the first time, in test or live mode.
+ * When our price changes, a new Stripe price takes over the lookup key, so new checkouts and plan
  * switches charge the new amount while existing subscribers keep the price they signed up at.
  */
-export async function ensurePrice(plan: PaidPlan, interval: BillingInterval): Promise<string> {
-  const key = priceLookupKey(plan, interval)
-  const amount = PAID_PLANS[plan].cents[interval]
+async function ensureStripePrice({ key, amount, plan, name, nickname, recurring, metadata }: {
+  key: string; amount: number; plan: PaidPlan | 'pro'; name: string; nickname: string; recurring?: Stripe.PriceCreateParams.Recurring; metadata: Record<string, string>
+}): Promise<string> {
   const found = await stripe().prices.list({ lookup_keys: [key], active: true, limit: 1 })
   const current = found.data[0]
   if (current && current.unit_amount === amount && current.currency === 'usd') return current.id
   const productId = `schedulefast_${plan}`
   const product = await stripe().products.retrieve(productId).catch(() => null)
-    ?? await stripe().products.create({ id: productId, name: `schedulefa.st ${PAID_PLANS[plan].name}`, metadata: { plan } })
+    ?? await stripe().products.create({ id: productId, name: `schedulefa.st ${name}`, metadata: { plan } })
   try {
     const price = await stripe().prices.create({
       product: product.id, currency: 'usd', unit_amount: amount, lookup_key: key, transfer_lookup_key: Boolean(current),
-      recurring: { interval, usage_type: 'licensed' }, nickname: `${PAID_PLANS[plan].name} (${interval}ly)`,
-      tax_behavior: 'exclusive', metadata: { plan, interval },
+      recurring, nickname, tax_behavior: 'exclusive', metadata,
     })
     // The old price stays attached to existing subscriptions; it just stops being offered.
     if (current) await stripe().prices.update(current.id, { active: false }).catch(() => undefined)
@@ -142,8 +168,12 @@ export async function syncStripeSubscription(sub: Stripe.Subscription, db: Exec 
   const parsed = planFromLookupKey(item?.price.lookup_key)
   if (!item || !parsed) return
   const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id
-  const businessId = sub.metadata.business_id || await businessForCustomer(customerId, sub.livemode, db)
-  if (!businessId) return
+  const named = sub.metadata.business_id || await businessForCustomer(customerId, sub.livemode, db)
+  if (!named) return
+  // Deleting an account ends its subscription (D-084), so Stripe's last word on it can arrive after it's gone.
+  const [business] = await db.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, named))
+  if (!business) return
+  const businessId = business.id
   const values = {
     businessId, livemode: sub.livemode, source: 'stripe' as const, plan: parsed.plan, billingInterval: parsed.interval,
     status: sub.status, seats: Math.max(1, Math.min(1000, item.quantity ?? 1)), stripeSubscriptionId: sub.id,
@@ -169,6 +199,17 @@ export async function refreshWorkspaceSubscription(businessId: string) {
   const ours = data.filter((s) => planFromLookupKey(s.items.data[0]?.price.lookup_key))
   const current = ours.find((s) => !['canceled', 'incomplete_expired'].includes(s.status)) ?? ours[0]
   if (current) await syncStripeSubscription(current)
+}
+
+/** Ends everything we could still charge a workspace for, before it's deleted (D-084). */
+export async function endBilling(businessId: string) {
+  const customer = await billingCustomer(businessId)
+  if (!customer) return
+  // A payment page left open in another tab could still be paid.
+  const { data: open } = await stripe().checkout.sessions.list({ customer, status: 'open', limit: 100 })
+  for (const session of open) await stripe().checkout.sessions.expire(session.id)
+  const { data: subscriptions } = await stripe().subscriptions.list({ customer, limit: 100 })
+  for (const sub of subscriptions) if (!['canceled', 'incomplete_expired'].includes(sub.status)) await stripe().subscriptions.cancel(sub.id)
 }
 
 /**

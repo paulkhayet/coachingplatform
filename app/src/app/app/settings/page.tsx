@@ -9,19 +9,22 @@ import { ProfileNameForm, ProfilePhotoForm } from './profile-forms'
 export const metadata: Metadata = { title: 'Profile settings' }
 
 export default async function ProfileSettingsPage() {
-  const { user } = await requireWorkspace()
+  const { user, business } = await requireWorkspace()
   const photo = await profilePhotoUrl(user.avatarPath)
   return (
     <div className="grid max-w-3xl gap-5">
       <Card>
         <CardHeader>
           <CardTitle>Profile</CardTitle>
-          <CardDescription>Your name is shown to your team and on the bookings you host.</CardDescription>
+          <CardDescription>{business.kind === 'personal' ? 'Guests see your name on your booking page and in their emails.' : 'Your name is shown to your team and on the bookings you host.'}</CardDescription>
         </CardHeader>
         <CardContent><ProfileNameForm name={user.fullName} email={user.email} /></CardContent>
       </Card>
       <Card>
-        <CardHeader><CardTitle>Profile photo</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle>Profile photo</CardTitle>
+          {business.kind === 'personal' && <CardDescription>Shown on your booking page, so anyone with your link can see it.</CardDescription>}
+        </CardHeader>
         <CardContent>
           <ProfilePhotoForm save={saveProfilePhoto.bind(null, user.avatarPath)} hasPhoto={Boolean(user.avatarPath)}
             preview={<Avatar name={user.fullName} src={photo} className="size-16 text-lg" />} />

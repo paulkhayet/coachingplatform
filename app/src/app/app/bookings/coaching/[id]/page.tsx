@@ -26,7 +26,7 @@ type Row = {
   coaching_series_id: string | null;
   credit_covered_at: string | null; unpaid_cancellation_hours: number | null; unpaid_cancelled: boolean;
   location_type: 'video_link' | 'phone' | 'in_person' | 'zoom'; location_detail: string | null;
-  calendar_sync_error: string | null; meeting_error: string | null; business: { timezone: string; name: string } | null;
+  calendar_sync_error: string | null; meeting_error: string | null; business: { timezone: string; name: string; coaching_enabled: boolean } | null;
 }
 
 const messages: Record<string, string> = { booked: 'Session booked. Credits are reserved.', moved: 'Session moved. Its credits are still reserved.', attended: 'Attendance recorded. The reserved credits are now used.', cancelled: 'Session cancelled.' }
@@ -37,10 +37,12 @@ export default async function CoachingSessionPage({ params, searchParams }: { pa
   if (!z.uuid().safeParse(id).success) notFound()
   const supabase = await createClient()
   const { data: session, error } = await supabase.from('bookings')
-    .select('id, business_id, coaching_client_id, host_membership_id, host_user_id, guest_name, guest_email, title, starts_at, ends_at, status, credit_units, credit_notice_hours, credit_late_cancellation, credit_cancellation_outcome, attended_at, coaching_series_id, credit_covered_at, unpaid_cancellation_hours, unpaid_cancelled, location_type, location_detail, calendar_sync_error, meeting_error, business:businesses(timezone,name)')
+    .select('id, business_id, coaching_client_id, host_membership_id, host_user_id, guest_name, guest_email, title, starts_at, ends_at, status, credit_units, credit_notice_hours, credit_late_cancellation, credit_cancellation_outcome, attended_at, coaching_series_id, credit_covered_at, unpaid_cancellation_hours, unpaid_cancelled, location_type, location_detail, calendar_sync_error, meeting_error, business:businesses(timezone,name,coaching_enabled)')
     .eq('id', id).not('coaching_client_id', 'is', null).maybeSingle<Row>()
   if (error) return <Alert variant="destructive"><AlertDescription>Couldn’t load this coaching session.</AlertDescription></Alert>
-  if (!session) notFound()
+  // Part of the coaching suite (D-077). It's the session's own business that counts: it can be opened from
+  // "All my bookings" while another account is open.
+  if (!session?.business?.coaching_enabled) notFound()
 
   const activeWorkspace = workspaces.find((item) => item.businessId === session.business_id)
   if (!activeWorkspace) notFound()

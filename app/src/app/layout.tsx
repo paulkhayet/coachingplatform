@@ -1,13 +1,15 @@
 import type { Metadata } from 'next'
 import { Toaster } from 'sonner'
+import { ThemeSync } from '@/components/theme-sync'
 import './globals.css'
 
 export const metadata: Metadata = {
   title: { default: 'schedulefa.st', template: '%s · schedulefa.st' },
-  description: 'Run your coaching business: booking, enrollment, payments, sessions and follow-ups in one place.',
+  description: 'Share your link and let people book time with you. No back-and-forth.',
   icons: { icon: '/favicon.svg', apple: '/apple-touch-icon.png' },
 }
 
+// Runs before the first paint. ThemeSync covers the pages it can't reach.
 const themeScript = `try{var t=localStorage.getItem('sf-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}`
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -17,6 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
+        <ThemeSync />
         {children}
         <Toaster position="bottom-right" richColors closeButton />
       </body>

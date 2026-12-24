@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { MAX_TEAM_SEATS, PAID_PLANS, bestYearlySaving, formatDollars, planTotalCents, type BillingInterval, type PaidPlan, type PlanId } from '@/lib/billing/plans'
 
 const FEATURES: Record<PaidPlan, string[]> = {
-  solo: ['Just you', 'Unlimited booking pages', 'Paid calls through your Stripe', 'Zoom meetings', 'Reminder emails 24 hours before each call', 'Clients, packages, credits and files', 'Family portal for parents'],
+  solo: ['Just you', 'Unlimited event types and your own questions for guests', 'Paid bookings through your Stripe', 'Zoom meetings', 'Reminder emails 24 hours before each booking', 'Clients, packages, credits and files', 'Family portal for parents'],
   team: ['Choose your team size, billed per person', 'Everything in Solo', 'Shared booking pages across coaches', 'Owner, administrator and coach roles', 'Team dashboard: intake, coach matching and finances'],
 }
 
@@ -27,7 +27,7 @@ export function SeatPicker({ value, onChange, min, name = 'seats' }: { value: nu
         <Button type="button" variant="outline" size="icon-sm" aria-label="One more person" disabled={value >= MAX_TEAM_SEATS} onClick={() => onChange(clamp(value + 1))}><Plus /></Button>
         <span className="text-muted-foreground text-sm">{value === 1 ? 'person' : 'people'}</span>
       </div>
-      <p className="text-muted-foreground text-xs">Everyone with a login counts: you, administrators and coaches.{min > 1 ? ` You have ${min} on your team now.` : ''} Families never use a seat.</p>
+      <p className="text-muted-foreground text-xs">Everyone with a login on your team counts.{min > 1 ? ` You have ${min} on your team now.` : ''} Guests never use a seat.</p>
     </div>
   )
 }

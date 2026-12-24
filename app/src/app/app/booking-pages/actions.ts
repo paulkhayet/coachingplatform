@@ -6,16 +6,18 @@ import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
+import { makesOwnLink } from '@/lib/booking/meeting'
 import { bookingPageSchema } from '@/lib/booking/schemas'
-import { questionsSchema } from '@/lib/booking/questions'
+import { addsQuestions, parseQuestions, questionsSchema } from '@/lib/booking/questions'
+import { copySlug, copyTitle } from '@/lib/booking/copies'
 import { parseDollars } from '@/lib/booking/policy'
-import { canAssignHosts, canManageBookings } from '@/lib/roles'
-import { cancelBooking } from '@/lib/booking/server'
-import { coachOptions } from './hosts'
+import { canAssignHosts } from '@/lib/roles'
+import { coachOptions, sharedHosts } from './hosts'
+import { isGoogleCalendarConfigured } from '@/lib/google/server'
 import { isZoomConfigured } from '@/lib/zoom/server'
 import { adminDb } from '@/db/server'
-import { bookingPages as bookingPagesTable, bookings, memberships } from '@/db/schema'
-import { UPGRADE_MESSAGES } from '@/lib/billing/plans'
+import { bookingPages as bookingPagesTable, type BookingQuestion } from '@/db/schema'
+import { upgradeMessage } from '@/lib/billing/plans'
 import { checkBookingPageLimit, workspacePlan } from '@/lib/billing/server'
 import { and, eq } from 'drizzle-orm'
 
@@ -29,7 +31,7 @@ export interface BookingPageState {
 }
 
 const extraSchema = z.object({
-  priceCents: z.number().int().min(50, 'Charge at least $0.50, or leave the price blank for a free call').max(1_000_000, 'Charge at most $10,000').nullable(),
+  priceCents: z.number().int().min(50, 'Charge at least $0.50, or leave the price blank if it’s free').max(1_000_000, 'Charge at most $10,000').nullable(),
   refundCutoffHours: z.coerce.number().int('Use whole hours').min(0, 'Use 0 or more hours').max(720, 'Use at most 720 hours (30 days)'),
   questions: questionsSchema,
 })
@@ -51,6 +53,7 @@ function read(formData: FormData) {
   const errors: FieldErrors = { ...(base.success ? {} : fieldErrors(base.error)), ...(extra.success ? {} : fieldErrors(extra.error)) }
   if (Number.isNaN(price)) errors.priceCents = 'Enter a price like 45 or 45.50'
   if (raw.locationType === 'zoom' && !isZoomConfigured) errors.locationType = 'Zoom isn’t available yet. Choose another option.'
+  if (raw.locationType === 'google_meet' && !isGoogleCalendarConfigured) errors.locationType = 'Google Meet isn’t available yet. Choose another option.'
   if (!base.success || !extra.success || errors.locationType) return { values, errors, data: null }
   return { values, errors: {} as FieldErrors, data: { ...base.data, ...extra.data, askNotes } }
 }
@@ -66,8 +69,8 @@ function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSche
     description: d.description || null,
     duration_minutes: d.durationMinutes,
     location_type: d.locationType,
-    // Zoom pages get a link per booking, not a fixed one.
-    location_detail: d.locationType === 'zoom' ? null : d.locationDetail || null,
+    // Zoom and Google Meet make a link per booking, not a fixed one.
+    location_detail: makesOwnLink(d.locationType) ? null : d.locationDetail || null,
     min_notice_minutes: d.minNoticeMinutes,
     window_days: d.windowDays,
     buffer_before_minutes: d.bufferBeforeMinutes,
@@ -88,11 +91,11 @@ async function readHosts(formData: FormData, isManager: boolean, businessId: str
   if (!isManager || !formData.has('hostMode')) return { values }
   const allowed = new Set((await coachOptions(businessId)).map((c) => c.id))
   if (mode === 'one') {
-    if (!allowed.has(hostId)) return { values, error: 'Choose who takes these calls.' }
+    if (!allowed.has(hostId)) return { values, error: 'Choose who hosts.' }
     return { values, host: { id: hostId, pool: [] } }
   }
   const chosen = [...new Set(pool)].filter((id) => allowed.has(id))
-  if (chosen.length === 0) return { values, error: 'Choose at least one coach for the group.' }
+  if (chosen.length === 0) return { values, error: 'Choose at least one person for the group.' }
   return { values, host: { id: null, pool: chosen } }
 }
 
@@ -106,26 +109,28 @@ async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pag
 }
 
 /**
- * Plan limits (D-072). On the free plan: one active page, free calls only, no Zoom. When editing, only a
+ * Plan limits (D-072). On the free plan: one active page, free calls only, no Zoom, no
+ * questions of your own (D-083). When editing, only a
  * change counts, so a page set up before a downgrade keeps working as it is.
  */
-async function planErrors(businessId: string, d: { priceCents: number | null; locationType: string; active: boolean }, pageId?: string): Promise<{ errors: FieldErrors; message?: string }> {
-  const { limits } = await workspacePlan(businessId)
+async function planErrors(businessId: string, d: { priceCents: number | null; locationType: string; active: boolean; questions: BookingQuestion[] }, pageId?: string): Promise<{ errors: FieldErrors; message?: string }> {
+  const { limits, personal } = await workspacePlan(businessId)
   if (limits.paidCalls && limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
-    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active })
+    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, questions: bookingPagesTable.questions })
       .from(bookingPagesTable).where(and(eq(bookingPagesTable.id, pageId), eq(bookingPagesTable.businessId, businessId)))
     : []
   const errors: FieldErrors = {}
-  if (!limits.paidCalls && d.priceCents !== null && d.priceCents !== before?.priceCents) errors.priceCents = UPGRADE_MESSAGES.paidCalls
-  if (!limits.zoom && d.locationType === 'zoom' && before?.locationType !== 'zoom') errors.locationType = UPGRADE_MESSAGES.zoom
+  if (!limits.paidCalls && d.priceCents !== null && d.priceCents !== before?.priceCents) errors.priceCents = upgradeMessage('paidCalls', personal)
+  if (!limits.zoom && d.locationType === 'zoom' && before?.locationType !== 'zoom') errors.locationType = upgradeMessage('zoom', personal)
+  if (!limits.customQuestions && addsQuestions(parseQuestions(before?.questions ?? []), parseQuestions(d.questions))) errors.questions = upgradeMessage('customQuestions', personal)
   const message = d.active && !before?.active ? await checkBookingPageLimit(businessId, pageId) ?? undefined : undefined
   return { errors, message }
 }
 
 function dbError(code: string | undefined, raw: Record<string, string>): BookingPageState {
-  if (code === '23505') return { errors: { slug: 'You already have a page with that link. Try another.' }, values: raw }
-  return { message: 'We couldn’t save this page. Try again in a moment.', values: raw }
+  if (code === '23505') return { errors: { slug: 'You already have an event type with that link, maybe an archived one. Try another.' }, values: raw }
+  return { message: 'We couldn’t save this. Try again in a moment.', values: raw }
 }
 
 export async function createBookingPage(_prev: BookingPageState, formData: FormData): Promise<BookingPageState> {
@@ -169,34 +174,70 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
     .update({ ...columns(parsed), ...(hosts.host ? { host_membership_id: hosts.host.id } : {}), updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('business_id', business.id)
+    .is('archived_at', null)
     .select('id')
   if (error) return dbError(error.code, raw)
-  if (!data?.length) return { message: 'Only the page’s host, an owner or an administrator can change it.', values: raw }
+  if (!data?.length) return { message: 'Only its host, an owner or an administrator can change this, and not while it’s archived.', values: raw }
   // Existing bookings stay with the coach they were made with.
-  if (hosts.host && !(await saveHosts(supabase, id, business.id, hosts.host.pool))) return { message: 'Saved, but we couldn’t update the group of coaches. Try again.', values: raw }
+  if (hosts.host && !(await saveHosts(supabase, id, business.id, hosts.host.pool))) return { message: 'Saved, but we couldn’t update the group of hosts. Try again.', values: raw }
   revalidatePath('/app/booking-pages')
   revalidatePath(`/app/booking-pages/${id}`)
   redirect(`/app/booking-pages/${id}?saved=1`)
 }
 
-/**
- * Staff cancel a booking: its host (from any of their businesses, e.g. All my calls), or an owner or
- * administrator of its business. The guest is refunded in full if they paid (D-056).
- */
-export async function cancelBookingAction(formData: FormData) {
-  const { membership, business, user } = await requireWorkspace()
-  const id = z.uuid().safeParse(formData.get('id'))
-  if (!id.success) return
-  const [row] = await adminDb().select({ businessId: bookings.businessId, host: bookings.hostMembershipId, hostUser: bookings.hostUserId }).from(bookings).where(eq(bookings.id, id.data)).limit(1)
-  if (!row) return
-  const ownCall = row.hostUser === user.id && (await isActiveMember(row.host, user.id))
-  if (!ownCall && (row.businessId !== business.id || !canManageBookings(membership, row.host))) return
-  await cancelBooking(id.data, 'business')
-  revalidatePath('/app/bookings')
+// ── Duplicate and archive (D-082) ────────────────────────────────────────────────────────────────────
+
+const notAllowed = { message: 'Only its host, an owner or an administrator can change this.' }
+const failed = { message: 'That didn’t work. Try again in a moment.' }
+
+const COPIED = ['host_membership_id', 'title', 'slug', 'description', 'duration_minutes', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes'] as const
+
+/** Makes a copy with its own link, turned off until its owner has looked it over. */
+export async function duplicateBookingPage(id: string): Promise<BookingPageState> {
+  const { business } = await requireWorkspace()
+  if (!z.uuid().safeParse(id).success) return notAllowed
+  const supabase = await createClient()
+  const [{ data: page }, { data: slugs }, shared] = await Promise.all([
+    supabase.from('booking_pages').select(COPIED.join(', ')).eq('id', id).eq('business_id', business.id).maybeSingle<Record<(typeof COPIED)[number], unknown> & { title: string; slug: string; price_cents: number | null; location_type: string; questions: unknown }>(),
+    supabase.from('booking_pages').select('slug').eq('business_id', business.id).returns<{ slug: string }[]>(),
+    sharedHosts(business.id),
+  ])
+  if (!page || !slugs) return failed
+  // A page set up before a downgrade keeps working, but can't be used to make more like it.
+  const limited = await planErrors(business.id, { priceCents: page.price_cents, locationType: page.location_type, active: false, questions: parseQuestions(page.questions) })
+  const reason = Object.values(limited.errors)[0]
+  if (reason) return { message: reason }
+
+  const { data: copy, error } = await supabase.from('booking_pages')
+    .insert({ ...page, business_id: business.id, title: copyTitle(page.title), slug: copySlug(page.slug, slugs.map((s) => s.slug)), active: false })
+    .select('id').single<{ id: string }>()
+  if (error || !copy) return error?.code === '42501' ? notAllowed : failed
+  const pool = page.host_membership_id ? [] : (shared.get(id) ?? [])
+  const hostsSaved = pool.length === 0 || (await saveHosts(supabase, copy.id, business.id, pool))
+  revalidatePath('/app/booking-pages')
+  redirect(`/app/booking-pages/${copy.id}?${hostsSaved ? 'copied=1' : 'hosts=failed'}`)
 }
 
-/** The host still works for that business (someone who left can't cancel its calls). */
-async function isActiveMember(membershipId: string, userId: string) {
-  const [m] = await adminDb().select({ id: memberships.id }).from(memberships).where(and(eq(memberships.id, membershipId), eq(memberships.userId, userId), eq(memberships.status, 'active'))).limit(1)
-  return Boolean(m)
+/** Turns an event type off and puts it away. Bookings already made carry on, and guests can still change them. */
+export async function archiveBookingPage(id: string): Promise<BookingPageState> {
+  return setArchived(id, true)
+}
+
+/** Brings an event type back, still turned off, so nobody can book it before its owner is ready. */
+export async function restoreBookingPage(id: string): Promise<BookingPageState> {
+  return setArchived(id, false)
+}
+
+async function setArchived(id: string, archived: boolean): Promise<BookingPageState> {
+  const { business } = await requireWorkspace()
+  if (!z.uuid().safeParse(id).success) return notAllowed
+  const now = new Date().toISOString()
+  const supabase = await createClient()
+  const change = supabase.from('booking_pages').update({ archived_at: archived ? now : null, active: false, updated_at: now }).eq('id', id).eq('business_id', business.id)
+  // Restoring from an old tab must not turn off an event type that's already back in use.
+  const { data, error } = await (archived ? change : change.not('archived_at', 'is', null)).select('id')
+  if (error) return failed
+  if (!data?.length) return notAllowed
+  revalidatePath('/app/booking-pages')
+  redirect(archived ? `/app/booking-pages?archived=${id}` : `/app/booking-pages/${id}?restored=1`)
 }

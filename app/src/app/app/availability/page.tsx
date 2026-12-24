@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
-import { US_TIME_ZONES } from '@/lib/validation'
+import { timeZoneLabel } from '@/lib/time-zones'
 import { parseWeeklyHours, subtract, zonedParts, zonedTime, type Interval } from '@/lib/slots'
 import { busyTimes } from '@/lib/google/calendar'
 import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
@@ -41,10 +41,13 @@ export default async function AvailabilityPage() {
   const offered = offer?.offered_hours ? parseWeeklyHours(offer.offered_hours) : null
   const multiBusiness = workspaces.length > 1
 
+  const personal = business.kind === 'personal'
+  const who = personal ? 'people' : business.name
+
   const timezone = schedule?.timezone ?? business.timezone
   // Not saved yet: the default (weekdays 9 to 5 in the business's time zone) already applies.
   const weekly = schedule ? parseWeeklyHours(schedule.weekly_hours) : DEFAULT_WEEKLY_HOURS
-  const zoneLabel = US_TIME_ZONES.find((t) => t.value === timezone)?.label ?? timezone
+  const zoneLabel = timeZoneLabel(timezone)
 
   // Preview: what's open from now to the end of the 7th day, after time off.
   const today = zonedParts(now, timezone)
@@ -102,10 +105,10 @@ export default async function AvailabilityPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Availability</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          When families can book you. Your hours, time off and calendar apply to {multiBusiness ? 'every business you work with' : 'all your bookings'}
-          {membership.coaches ? '' : ' (you’re not set up as a coach here yet, so this only matters once you take sessions)'}.
+          When people can book you. Your hours, time off and calendar apply to {multiBusiness ? 'every business you work with' : 'all your bookings'}
+          {membership.coaches ? '' : ' (you don’t take bookings here yet, so this only matters once you do)'}.
         </p>
-        <Link href="/app/settings/integrations" className="text-primary mt-2 inline-block text-sm font-medium hover:underline">Manage calendar and Zoom connections</Link>
+        <Link href="/app/settings/integrations" className="text-primary mt-2 inline-block text-sm font-medium hover:underline">{personal ? 'Connect your calendar' : 'Manage calendar and Zoom connections'}</Link>
       </div>
 
       <Card>
@@ -124,7 +127,7 @@ export default async function AvailabilityPage() {
         <Card>
           <CardHeader>
             <CardTitle>Your hours for {business.name}</CardTitle>
-            <CardDescription>You work with {workspaces.length} businesses. Set when you work for {business.name}, and where its bookings go. Your time off and bookings apply everywhere, so you’re never double-booked; other businesses only see that you’re busy.</CardDescription>
+            <CardDescription>People can book you in {workspaces.length} places. Set when you work for {business.name}, and where its bookings go. Your time off and bookings apply everywhere, so you’re never double-booked; other businesses only see that you’re busy.</CardDescription>
           </CardHeader>
           <CardContent>
             <BusinessOfferForm
@@ -133,7 +136,7 @@ export default async function AvailabilityPage() {
               personal={weekly}
               calendars={offerCalendars}
               destination={offer?.destination_calendar_id ?? ''}
-              openingNote={openingHours ? `${business.name} is open ${describeHours(openingHours)} (${US_TIME_ZONES.find((t) => t.value === business.timezone)?.label ?? business.timezone}). You can only be booked inside those hours.` : `${business.name} hasn’t limited its opening hours.`}
+              openingNote={openingHours ? `${business.name} is open ${describeHours(openingHours)} (${timeZoneLabel(business.timezone)}). You can only be booked inside those hours.` : `${business.name} hasn’t limited its opening hours.`}
             />
           </CardContent>
         </Card>
@@ -143,7 +146,7 @@ export default async function AvailabilityPage() {
         <Card>
           <CardHeader>
             <CardTitle>Time off</CardTitle>
-            <CardDescription>Blocks you out for every business, whatever your weekly hours say. Businesses only see that you’re busy. Times are {zoneLabel}.</CardDescription>
+            <CardDescription>{personal && !multiBusiness ? 'Blocks you out, whatever your weekly hours say.' : 'Blocks you out for every business, whatever your weekly hours say. Businesses only see that you’re busy.'} Times are {zoneLabel}.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-5">
             {(timeOff ?? []).length > 0 && (
@@ -172,10 +175,10 @@ export default async function AvailabilityPage() {
             <CardTitle>Next {PREVIEW_DAYS} days</CardTitle>
             <CardDescription>
               {calendarBusy === 'applied'
-                ? `When ${business.name} can book you, after time off, bookings and busy times in Google Calendar.`
+                ? `When ${who} can book you, after time off, bookings and busy times in Google Calendar.`
                 : calendarBusy === 'failed'
                   ? 'We couldn’t read Google Calendar just now, so these times may include conflicts.'
-                  : `When ${business.name} can book you, after time off and bookings. Connect Google Calendar to leave out busy times too.`}
+                  : `When ${who} can book you, after time off and bookings. Connect Google Calendar to leave out busy times too.`}
             </CardDescription>
           </CardHeader>
           <CardContent>

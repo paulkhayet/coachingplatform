@@ -8,7 +8,7 @@ const notices: Record<string, string> = {
   oauth: 'Google sign-in didn’t finish. Try again, or sign in with your email.',
 }
 
-export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
-  const { next, error } = await searchParams
-  return <SignInForm next={next} notice={error ? notices[error] : undefined} />
+export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; deleted?: string }> }) {
+  const { next, error, deleted } = await searchParams
+  return <SignInForm next={next} notice={error ? notices[error] : undefined} done={deleted ? 'Your account and everything in it have been deleted.' : undefined} />
 }

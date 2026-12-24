@@ -5,6 +5,7 @@ import { adminDb, type AdminDb } from '@/db/server'
 import { stripeAccounts, stripeEvents } from '@/db/schema'
 import { accountFields } from '@/lib/payments'
 import { afterPaidCheckout, confirmPaidCheckout, expireCheckout } from '@/lib/booking/server'
+import { LICENSE_METADATA_KIND, endRefundedLicense, recordLicensePurchase } from '@/lib/billing/license'
 import { syncStripeSubscription } from '@/lib/billing/server'
 import { PACKAGE_METADATA_KIND, applyPackageCheckout, applyPackageInvoice, applyPackageRefund, applyPackageSubscription } from '@/lib/clients/card-payments'
 import { stripe } from '@/lib/stripe/server'
@@ -70,6 +71,8 @@ async function applyEvent(tx: Tx, event: Stripe.Event): Promise<AfterCommit> {
       const session = event.data.object
       // A family paid for a package on the business's account (D-076).
       if (event.account && session.metadata?.kind === PACKAGE_METADATA_KIND) return applyPackageCheckout(tx, session, event.account)
+      // Someone bought Pro (D-083). Only on our own account: a business could put anything on its own sessions.
+      if (!event.account && session.metadata?.kind === LICENSE_METADATA_KIND) return recordLicensePurchase(session.id, tx)
       if (session.mode === 'subscription') {
         // Plan checkout on our own account: record the new subscription straight away.
         if (event.account || !session.subscription) return
@@ -111,8 +114,9 @@ async function applyEvent(tx: Tx, event: Stripe.Event): Promise<AfterCommit> {
       return applyPackageInvoice(tx, event.data.object, event.account)
     }
     case 'charge.refunded': {
+      // On our own account: a refunded Pro purchase (D-083).
+      if (!event.account) return endRefundedLicense(event.data.object, tx)
       // A refund made in the business's Stripe Dashboard: note it on the package payment, if it was one.
-      if (!event.account) return
       await applyPackageRefund(tx, event.data.object)
       return
     }

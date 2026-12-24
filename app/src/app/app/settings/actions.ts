@@ -11,8 +11,8 @@ export type ProfileState = { ok?: boolean; message?: string }
 
 export async function saveProfileName(_state: ProfileState, form: FormData): Promise<ProfileState> {
   const { user } = await requireWorkspace()
-  const name = z.string().trim().min(1).max(80).safeParse(form.get('name'))
-  if (!name.success) return { message: 'Enter a name of 1 to 80 characters.' }
+  const name = z.string().trim().min(2).max(80).safeParse(form.get('name'))
+  if (!name.success) return { message: 'Enter a name of 2 to 80 characters.' }
   const supabase = await createClient()
   const { data, error } = await supabase.from('profiles').update({ full_name: name.data }).eq('id', user.id).select('id')
   if (error || !data?.length) return { message: 'We couldn’t save your name. Try again.' }

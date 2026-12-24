@@ -1,3 +1,5 @@
+import { CONTACT_EMAIL } from '@/lib/site'
+
 // Booking emails (D-056). Pure templates: each returns a subject plus plain-text and HTML bodies.
 
 export interface EmailMessage {
@@ -20,12 +22,15 @@ export interface CallDetails {
   paymentLine?: string
   /** The business's public logo (D-071), shown at the top of the email. */
   logoUrl?: string | null
+  /** Leaves out “Sent by schedulefa.st” (D-083). */
+  hideBranding?: boolean
 }
 
 /** Who an email is from: the business's logo (or its name, without one) heads the message. */
 export interface Brand {
   name: string
   logoUrl?: string | null
+  hideBranding?: boolean
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -55,7 +60,7 @@ ${details.map(([k, v]) => `<tr><td style="padding:10px 14px;font-size:13px;color
 </table>` : ''}
 ${action ? `<p style="margin:20px 0"><a href="${esc(action.url)}" style="background:#3f61ea;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-size:14px;display:inline-block">${esc(action.label)}</a></p>` : ''}
 ${footer ? `<p style="font-size:12px;color:#6b7280;margin-top:24px">${esc(footer)}</p>` : ''}
-<p style="font-size:12px;color:#9ca3af;margin-top:24px">Sent by schedulefa.st, the scheduling software this business uses.</p>
+${brand?.hideBranding ? '' : '<p style="font-size:12px;color:#9ca3af;margin-top:24px">Sent by schedulefa.st, simple scheduling software.</p>'}
 </div></body></html>`
   return { text, html }
 }
@@ -71,9 +76,9 @@ function detailRows(d: CallDetails): [string, string][] {
   return rows
 }
 
-const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.logoUrl })
+const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.logoUrl, hideBranding: d.hideBranding })
 
-const changeFooter = (d: CallDetails) => (d.manageUrl ? 'You can reschedule or cancel with the button above until the call starts. Reply to this email to reach the host.' : 'Reply to this email to reach the host.')
+const changeFooter = (d: CallDetails) => (d.manageUrl ? 'You can reschedule or cancel with the button above until it starts. Reply to this email to reach the host.' : 'Reply to this email to reach the host.')
 
 export function guestConfirmation(d: CallDetails): EmailMessage {
   const subject = `Booked: ${d.title} with ${d.businessName}`
@@ -82,7 +87,7 @@ export function guestConfirmation(d: CallDetails): EmailMessage {
 
 export function guestRescheduled(d: CallDetails): EmailMessage {
   const subject = `New time: ${d.title} with ${d.businessName}`
-  return { subject, ...render('Your call has a new time', [`Your ${d.title} with ${d.businessName} has moved.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d), brandOf(d)) }
+  return { subject, ...render('Your booking has a new time', [`Your ${d.title} with ${d.businessName} has moved.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d), brandOf(d)) }
 }
 
 export function guestReminder(d: CallDetails): EmailMessage {
@@ -108,17 +113,18 @@ export function reservationPaymentCancelled(d: CallDetails): EmailMessage {
     detailRows({ ...d, location: null, paymentLine: undefined }), undefined, changeFooter(d), brandOf(d)) }
 }
 
-export function guestCancelled(d: CallDetails, by: 'guest' | 'business', refund: 'full' | 'none' | 'not_paid'): EmailMessage {
+export function guestCancelled(d: CallDetails, by: 'guest' | 'business', refund: 'full' | 'none' | 'not_paid', note?: string | null): EmailMessage {
   const subject = `Cancelled: ${d.title} with ${d.businessName}`
   const lines = [by === 'guest' ? `You cancelled your ${d.title} with ${d.businessName}.` : `${d.businessName} cancelled your ${d.title}.`]
+  if (note) lines.push(`Message from ${d.hostName}: “${note}”`)
   if (refund === 'full') lines.push('You’ll get a full refund to your card. It usually appears within 5–10 business days.')
   if (refund === 'none') lines.push('This was cancelled after the refund cutoff, so the payment isn’t refunded. Reply to this email if you have questions.')
-  return { subject, ...render('Your call is cancelled', lines, detailRows({ ...d, paymentLine: undefined, location: undefined }), undefined, undefined, brandOf(d)) }
+  return { subject, ...render('Your booking is cancelled', lines, detailRows({ ...d, paymentLine: undefined, location: undefined }), undefined, undefined, brandOf(d)) }
 }
 
 export function hostNewBooking(d: CallDetails & { guestEmail: string | null; staffBooked?: boolean; extras: [string, string][] }): EmailMessage {
   const subject = `New booking: ${d.title} with ${d.guestName}`
-  return { subject, ...render(d.staffBooked ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : 'A new call was booked through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, 'See all bookings in schedulefa.st → Bookings.') }
+  return { subject, ...render(d.staffBooked ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, 'See all bookings in schedulefa.st → Bookings.') }
 }
 
 export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: boolean }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
@@ -126,7 +132,22 @@ export function hostGuestChange(d: CallDetails & { guestEmail: string | null; st
   const lines = [change === 'cancelled' ? `${d.guestName} cancelled their ${d.title}.` : d.staffMoved ? 'This coaching session was moved to a new time.' : `${d.guestName} moved their ${d.title} to a new time.`]
   if (refund === 'full') lines.push('They were refunded in full automatically.')
   if (refund === 'none') lines.push('It was after the refund cutoff, so no refund was made.')
-  return { subject, ...render(subject, lines, [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName]]) }
+  return { subject, ...render(subject, lines, [...detailRows(change === 'cancelled' ? { ...d, location: undefined } : d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName]]) }
+}
+
+/** The last email we send someone (D-084). It also warns them if it wasn't them. */
+export function accountDeletedEmail(d: { name: string }): EmailMessage {
+  return { subject: 'Your schedulefa.st account was deleted', ...render('Your account was deleted',
+    [`${d.name.split(' ')[0]}, your schedulefa.st account and everything in it is gone, including your booking links. If any bookings were still to come, the guests were told they’re cancelled.`,
+      `If you didn’t do this, email ${CONTACT_EMAIL} straight away.`], []) }
+}
+
+/** Google stopped letting us in, so nobody can book them until they reconnect (D-079). */
+export function reconnectCalendarEmail(d: { name: string | null; url: string }): EmailMessage {
+  const subject = 'Reconnect Google Calendar: people can’t book you'
+  return { subject, ...render(`${d.name ? `${d.name.split(' ')[0]}, your` : 'Your'} booking page has stopped showing times`,
+    ['Google is no longer sharing your calendar with schedulefa.st. This can happen after a password change, or if access was removed in your Google account.', 'We don’t offer times we can’t check, so nobody can book you until you reconnect. Bookings you already have aren’t affected.'],
+    [], { label: 'Reconnect Google Calendar', url: d.url }) }
 }
 
 const possessive = (name: string) => `${name}’s`
@@ -289,12 +310,14 @@ export function firstCallCoachEmail(d: { businessName: string; assignerName: str
 
 /** D-067: a sales enquiry from the public contact form, sent to the schedulefa.st team. */
 export function contactRequestEmail(d: { name: string; email: string; organization: string; teamSize: string; message: string | null; plan: string | null }): EmailMessage {
+  // Only people asking about a team say where they're from (D-084).
+  const team: [string, string][] = d.organization ? [['Organization', d.organization], ['Team size', d.teamSize], ['Plan', d.plan ?? 'Not specified']] : []
   return {
-    subject: `New ${d.plan === 'corporate' ? 'Corporate plan ' : ''}enquiry from ${d.organization}`,
+    subject: d.organization ? `New ${d.plan === 'corporate' ? 'Corporate plan ' : ''}enquiry from ${d.organization}` : `Message from ${d.name}`,
     ...render(
-      `${d.name} from ${d.organization} got in touch`,
+      `${d.name}${d.organization ? ` from ${d.organization}` : ''} got in touch`,
       [d.message ? d.message : 'No message added.'],
-      [['Name', d.name], ['Email', d.email], ['Organization', d.organization], ['Team size', d.teamSize], ['Plan', d.plan ?? 'Not specified']],
+      [['Name', d.name], ['Email', d.email], ...team],
       undefined,
       'Reply to this email to answer them directly.',
     ),

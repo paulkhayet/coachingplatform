@@ -6,6 +6,7 @@ import { UpgradeNotice } from '@/components/upgrade-notice'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { BookingQuestion } from '@/db/schema'
 import { formatPlanPrice } from '@/lib/billing/plans'
+import { bookingPath } from '@/lib/booking/links'
 import { parseQuestions } from '@/lib/booking/questions'
 import { siteUrl } from '@/lib/env'
 import { dashboardAccess, loadTeam } from '@/lib/insights/server'
@@ -35,7 +36,7 @@ export default async function IntakeSettingsPage() {
       .maybeSingle<{ enabled: boolean; intro: string | null; questions: BookingQuestion[]; notify_membership_ids: string[] | null }>(),
     loadTeam(business.id),
   ])
-  const url = `${siteUrl}/b/${business.slug}/inquire`
+  const url = `${siteUrl}${bookingPath(business.slug, 'inquire')}`
   return (
     <div className="grid max-w-3xl gap-5">
       <Card>

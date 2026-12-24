@@ -10,7 +10,7 @@ import {
 import { workspacePlan } from '@/lib/billing/server'
 import { canSeeFinances, canUseDashboard } from '@/lib/roles'
 import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, parseWeeklyHours, type Interval } from '@/lib/slots'
-import { requireWorkspace } from '@/lib/workspace'
+import { requireCoaching } from '@/lib/workspace'
 import type { AttentionFacts } from './attention'
 import { localDay, type FinanceFacts, type PeriodFact } from './finance'
 import type { CoachProfile } from './matching'
@@ -22,7 +22,7 @@ const DAY_MS = 86_400_000
 
 /** The signed-in person's workspace, whether its plan includes the dashboard, and what they may see in it. */
 export const dashboardAccess = cache(async () => {
-  const workspace = await requireWorkspace()
+  const workspace = await requireCoaching()
   const plan = await workspacePlan(workspace.business.id)
   return { ...workspace, enabled: plan.limits.teamDashboard, manager: canUseDashboard(workspace.membership.role), owner: canSeeFinances(workspace.membership.role) }
 })

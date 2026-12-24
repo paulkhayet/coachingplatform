@@ -12,8 +12,8 @@ export async function coachOptions(businessId: string): Promise<CoachOption[]> {
   const { data: rows } = await supabase.from('memberships').select('id, user_id').eq('business_id', businessId).eq('status', 'active').eq('coaches', true).order('created_at').returns<{ id: string; user_id: string }[]>()
   const ids = (rows ?? []).map((r) => r.user_id)
   const { data: people } = ids.length ? await supabase.from('profiles').select('id, full_name, email').in('id', ids).returns<{ id: string; full_name: string | null; email: string | null }[]>() : { data: [] }
-  const byId = new Map((people ?? []).map((p) => [p.id, p.full_name ?? p.email ?? 'Unnamed coach']))
-  return (rows ?? []).map((r) => ({ id: r.id, name: byId.get(r.user_id) ?? 'Unnamed coach' }))
+  const byId = new Map((people ?? []).map((p) => [p.id, p.full_name ?? p.email ?? 'Unnamed']))
+  return (rows ?? []).map((r) => ({ id: r.id, name: byId.get(r.user_id) ?? 'Unnamed' }))
 }
 
 /** The coaches on each shared page in this business. */

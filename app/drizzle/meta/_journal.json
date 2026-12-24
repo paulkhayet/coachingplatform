@@ -232,6 +232,41 @@
       "when": 1794943082772,
       "tag": "0032_package_card_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798131951610,
+      "tag": "0033_personal_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798132934526,
+      "tag": "0034_google_meet",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798133714726,
+      "tag": "0035_rate_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798135649454,
+      "tag": "0036_bookings_and_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798136587287,
+      "tag": "0037_licenses",
+      "breakpoints": true
     }
   ]
 }

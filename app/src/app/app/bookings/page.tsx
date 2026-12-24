@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, List, TriangleAlert } from 'lucide-react'
+import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, List, TriangleAlert, Video } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageBookings } from '@/lib/roles'
-import { cancelBookingAction } from '../booking-pages/actions'
+import { isLink } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { formatAnswer } from '@/lib/booking/questions'
 import type { BookingAnswer } from '@/db/schema'
@@ -38,24 +38,41 @@ type Row = {
   business_id: string
   zoom_meeting_id: string | null
   meeting_error: string | null
+  location_type: string
+  location_detail: string | null
+  cancelled_by: 'guest' | 'business' | null
   coaching_client_id: string | null
   credit_covered_at: string | null
   host_user_id: string
   business?: { name: string } | null
 }
 
-const COLUMNS = 'id, title, starts_at, ends_at, guest_name, guest_email, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, coaching_client_id, credit_covered_at'
+const COLUMNS = 'id, title, starts_at, ends_at, guest_name, guest_email, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, coaching_client_id, credit_covered_at'
 
-type Params = { view?: string; display?: string; date?: string; google?: string }
+type Params = { view?: string; display?: string; date?: string; google?: string; tab?: string; page?: string }
+
+// Past and cancelled bookings only ever grow, so they come a page at a time, newest first (D-082).
+const PAGE_SIZE = 25
+const TABS = {
+  upcoming: { label: 'Upcoming', empty: 'No upcoming bookings' },
+  past: { label: 'Past', empty: 'No past bookings yet' },
+  cancelled: { label: 'Cancelled', empty: 'No cancelled bookings' },
+} as const
+type Tab = keyof typeof TABS
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const { business, membership, user, workspaces } = await requireWorkspace()
   const params = await searchParams
   const multiBusiness = workspaces.length > 1
-  // "All my calls": every upcoming call you host, in every business you work for (row-level security
+  const personal = business.kind === 'personal'
+  // "All my bookings" can include sessions from a coaching business, whichever account is open (D-077).
+  const coaching = business.coaching_enabled
+  // "All my bookings": every upcoming booking you host, in every business you work for (row-level security
   // still limits it to businesses you're an active member of).
   const mine = multiBusiness && params.view === 'mine'
   const display: CalendarDisplay = params.display === 'week' || params.display === 'month' ? params.display : 'list'
+  const tab: Tab = params.tab === 'past' || params.tab === 'cancelled' ? params.tab : 'upcoming'
+  const pageNumber = tab === 'upcoming' ? 1 : Math.min(1000, Math.max(1, Math.trunc(Number(params.page)) || 1))
   const supabase = await createClient()
   const now = new Date().toISOString()
   const query = () => mine
@@ -74,14 +91,26 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const googleReady = connection?.status === 'active' && connection.busyCalendarIds.length > 0
   const showGoogle = googleReady && params.google === '1' && Boolean(range)
 
-  const [{ data: rows }, { data: past }, { data: calendarRows, error: calendarError }] = await Promise.all([
-    query().eq('status', 'confirmed').gt('ends_at', now).order('starts_at').limit(200).returns<Row[]>(),
-    query().eq('status', 'confirmed').not('coaching_client_id', 'is', null).is('attended_at', null).lte('ends_at', now)
-      .order('starts_at', { ascending: false }).limit(50).returns<Row[]>(),
+  const list = () => {
+    if (tab === 'upcoming') return query().eq('status', 'confirmed').gt('ends_at', now).order('starts_at').limit(200).returns<Row[]>()
+    const from = (pageNumber - 1) * PAGE_SIZE
+    const older = tab === 'past' ? query().eq('status', 'confirmed').lte('ends_at', now) : query().eq('status', 'cancelled')
+    // One more than a page, to know whether there's another.
+    return older.order('starts_at', { ascending: false }).order('id').range(from, from + PAGE_SIZE).returns<Row[]>()
+  }
+  const [{ data: listed, error: listError }, { data: past }, { data: calendarRows, error: calendarError }] = await Promise.all([
+    range ? Promise.resolve({ data: null, error: null }) : list(),
+    !range && tab === 'upcoming'
+      ? query().eq('status', 'confirmed').not('coaching_client_id', 'is', null).is('attended_at', null).lte('ends_at', now)
+        .order('starts_at', { ascending: false }).limit(50).returns<Row[]>()
+      : Promise.resolve({ data: null }),
     range
       ? query().eq('status', 'confirmed').lt('starts_at', range.to.toISOString()).gt('ends_at', range.from.toISOString()).order('starts_at').limit(500).returns<Row[]>()
       : Promise.resolve({ data: null, error: null }),
   ])
+
+  const rows = tab === 'upcoming' ? listed : listed?.slice(0, PAGE_SIZE)
+  const hasOlder = tab !== 'upcoming' && (listed?.length ?? 0) > PAGE_SIZE
 
   let busy: Interval[] = []
   let googleError = false
@@ -96,11 +125,12 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   }
 
   const href = (o: Partial<Params> = {}) => {
-    const next: Params = { view: mine ? 'mine' : undefined, display: display === 'list' ? undefined : display, date: params.date, google: showGoogle ? '1' : undefined, ...o }
+    const next: Params = { view: mine ? 'mine' : undefined, display: display === 'list' ? undefined : display, date: params.date, google: showGoogle ? '1' : undefined, tab: tab === 'upcoming' ? undefined : tab, ...o }
     const q = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][])
     return `/app/bookings${q.size ? `?${q}` : ''}`
   }
   const nowDate = new Date()
+  const detailHref = (b: Row) => (b.coaching_client_id ? `/app/bookings/coaching/${b.id}` : `/app/bookings/${b.id}`)
   const events: CalendarEvent[] = (calendarRows ?? []).map((b) => ({
     id: b.id,
     start: new Date(b.starts_at),
@@ -108,8 +138,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
     title: b.guest_name,
     detail: `${b.title}${mine && b.business ? ` · ${b.business.name}` : ''}`,
     tone: b.coaching_client_id ? (b.credit_covered_at ? 'coaching' : 'unpaid') : 'call',
-    href: b.coaching_client_id ? `/app/bookings/coaching/${b.id}`
-      : new Date(b.ends_at) > nowDate ? `${href({ display: 'list', date: undefined })}#booking-${b.id}` : undefined,
+    href: detailHref(b),
   }))
   const rangeLabel = range && (display === 'week'
     ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).formatRange(
@@ -117,11 +146,13 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       new Date(Date.UTC(range.days[6].year, range.days[6].month - 1, range.days[6].day)))
     : new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(anchor.year, anchor.month - 1, 1))))
   const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' })
+  const dayAndYear = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+  const thisYear = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' })
+  const dayOf = (iso: string) => (thisYear.format(new Date(iso)) === thisYear.format(nowDate) ? day : dayAndYear).format(new Date(iso))
   const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })
   const zone = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'long' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? timeZone
-  // Hosts can always cancel their own calls; owners and administrators can cancel any in their business.
-  const canCancel = (b: Row) => mine || canManageBookings(membership, b.host_membership_id)
-  const needsOutcome = (past ?? []).filter(canCancel)
+  // Hosts look after their own sessions; owners and administrators can look after any in their business.
+  const needsOutcome = (past ?? []).filter((b) => mine || canManageBookings(membership, b.host_membership_id))
 
   // The week view fills the window (minus the 3.5rem app header and 4rem page padding) so the whole day
   // shows without scrolling; other views size to their content.
@@ -131,26 +162,34 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Bookings</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          {mine ? `Upcoming bookings you host across your businesses. Times are in your time zone (${zone}).` : `Upcoming calls and coaching sessions for ${business.name}. Times are in the business time zone (${zone}).`}
+          {mine ? `Everything people have booked with you, across your accounts. Times are in your time zone (${zone}).` : personal ? `What people have booked with you. Times are in your time zone (${zone}).` : `Bookings${coaching ? ' and coaching sessions' : ''} for ${business.name}. Times are in the business time zone (${zone}).`}
         </p>
       </div>
       {multiBusiness && (
-        <nav className="bg-muted flex w-fit gap-1 rounded-lg p-1 text-sm" aria-label="Which calls">
+        <nav className="bg-muted flex w-fit gap-1 rounded-lg p-1 text-sm" aria-label="Which bookings">
           <Link href="/app/bookings" className={cn('rounded-md px-3 py-1.5', !mine ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')} aria-current={!mine ? 'page' : undefined}>{business.name}</Link>
-          <Link href="/app/bookings?view=mine" className={cn('rounded-md px-3 py-1.5', mine ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')} aria-current={mine ? 'page' : undefined}>All my calls</Link>
+          <Link href="/app/bookings?view=mine" className={cn('rounded-md px-3 py-1.5', mine ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')} aria-current={mine ? 'page' : undefined}>All my bookings</Link>
         </nav>
       )}
 
       <div className="flex flex-wrap items-center gap-3">
         <nav className="bg-muted flex w-fit gap-1 rounded-lg p-1 text-sm" aria-label="How to show bookings">
           {(['list', 'week', 'month'] as const).map((d) => (
-            <Link key={d} href={href({ display: d === 'list' ? undefined : d, date: d === 'list' ? undefined : params.date })} aria-current={display === d ? 'page' : undefined}
+            <Link key={d} href={href({ display: d === 'list' ? undefined : d, date: d === 'list' ? undefined : params.date, tab: undefined })} aria-current={display === d ? 'page' : undefined}
               className={cn('flex items-center gap-1.5 rounded-md px-3 py-1.5', display === d ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
               {d === 'list' ? <List className="size-4" /> : d === 'week' ? <CalendarRange className="size-4" /> : <CalendarDays className="size-4" />}
               {d === 'list' ? 'List' : d === 'week' ? 'Week' : 'Month'}
             </Link>
           ))}
         </nav>
+        {!range && (
+          <nav className="flex gap-1 text-sm" aria-label="Which bookings to list">
+            {(Object.keys(TABS) as Tab[]).map((t) => (
+              <Link key={t} href={href({ tab: t === 'upcoming' ? undefined : t })} aria-current={tab === t ? 'page' : undefined}
+                className={cn('rounded-md px-3 py-1.5', tab === t ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:text-foreground')}>{TABS[t].label}</Link>
+            ))}
+          </nav>
+        )}
         {range && (
           <div className="flex items-center gap-1">
             <Button asChild variant="outline" size="icon-sm"><Link href={href({ date: toKey(shiftAnchor(display as 'week' | 'month', anchor, -1)) })} aria-label={`Previous ${display}`}><ChevronLeft /></Link></Button>
@@ -182,9 +221,11 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
             ? <WeekView days={range.days} events={events} busy={busy} timeZone={timeZone} today={today} now={nowDate} />
             : <MonthView days={range.days} month={anchor.month} events={events} busy={busy} timeZone={timeZone} today={today} dayHref={(d) => href({ display: 'week', date: toKey(d) })} />}
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <span className="flex items-center gap-1.5"><span className="bg-primary size-2.5 rounded-sm" /> Booked call</span>
-            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-violet-500" /> Coaching session</span>
-            <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-amber-500" /> Payment needed</span>
+            <span className="flex items-center gap-1.5"><span className="bg-primary size-2.5 rounded-sm" /> Booking</span>
+            {events.some((e) => e.tone !== 'call') && <>
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-violet-500" /> Coaching session</span>
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-amber-500" /> Payment needed</span>
+            </>}
             {showGoogle && <span className="flex items-center gap-1.5"><span className="border-muted-foreground/40 size-2.5 rounded-sm border border-dashed" /> Busy on your Google Calendar (times only, no details)</span>}
             <span>Times in {zone}.</span>
           </div>
@@ -207,50 +248,58 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           </ul>
         </CardContent>
       </Card>}
-      {!rows?.length ? (
+      {listError ? (
+        <Alert variant="destructive"><AlertDescription>Couldn’t load your bookings. Refresh the page to try again.</AlertDescription></Alert>
+      ) : !rows?.length ? (
         <Card>
           <CardHeader>
-            <CardTitle>No upcoming bookings</CardTitle>
-            <CardDescription>{mine ? 'When someone books a call with you in any of your businesses, it shows up here.' : 'When someone books through one of your pages, it shows up here.'}</CardDescription>
+            <CardTitle>{pageNumber > 1 ? 'Nothing older than this' : TABS[tab].empty}</CardTitle>
+            {tab === 'upcoming' && <CardDescription>{mine ? 'When someone books you through any of your accounts, it shows up here.' : 'When someone books through your link, it shows up here.'}</CardDescription>}
           </CardHeader>
         </Card>
       ) : (
         <div className="grid gap-3">
           {rows.map((b) => (
-            <Card key={b.id} id={`booking-${b.id}`} className="scroll-mt-20 py-4 target:ring-primary target:ring-2">
+            <Card key={b.id} className="py-4">
               <CardContent className="flex flex-wrap items-start gap-4">
-                <div className="w-28 shrink-0">
-                  <p className="text-sm font-medium">{day.format(new Date(b.starts_at))}</p>
+                <div className="w-32 shrink-0">
+                  <p className={cn('text-sm font-medium', tab === 'cancelled' && 'text-muted-foreground line-through')}>{dayOf(b.starts_at)}</p>
                   <p className="text-muted-foreground text-xs">{time.format(new Date(b.starts_at))} – {time.format(new Date(b.ends_at))}</p>
                 </div>
-                <div className="grid min-w-0 flex-1 gap-1">
+                <div className="grid min-w-0 flex-1 basis-48 gap-1">
                   {mine && b.business && <p className="text-primary text-xs font-medium">{b.business.name}</p>}
-                  <p className="text-sm font-medium">{b.title} with {b.guest_name}</p>
+                  <Link href={detailHref(b)} className="justify-self-start text-sm font-medium break-words hover:underline">{b.title} with {b.guest_name}</Link>
                   <p className="text-muted-foreground truncate text-xs">{b.guest_email}</p>
                   {(b.answers ?? []).map((a) => <p key={a.questionId} className="text-xs"><span className="text-muted-foreground">{a.label}:</span> {formatAnswer(a.value)}</p>)}
                   {b.guest_notes && <p className="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">“{b.guest_notes}”</p>}
                   <div className="flex flex-wrap gap-1.5">
                     {b.payment_status === 'paid' && b.price_cents && <Badge variant="accent">Paid {formatCents(b.price_cents)}</Badge>}
-                    {b.google_event_id && <Badge variant="outline">On Google Calendar</Badge>}
-                    {b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> Not on Google Calendar</Badge>}
+                    {tab === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? 'Cancelled by the guest' : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
+                    {b.payment_status === 'refunded' && <Badge variant="outline">Refunded</Badge>}
+                    {b.payment_status === 'refund_failed' && <Badge variant="outline" className="text-warning"><TriangleAlert /> Refund failed</Badge>}
+                    {tab === 'upcoming' && b.google_event_id && <Badge variant="outline">On Google Calendar</Badge>}
+                    {tab === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> Not on Google Calendar</Badge>}
                     {b.coaching_client_id && <Badge variant="outline">Coaching session</Badge>}
-                    {b.coaching_client_id && <StatusBadge tone={b.credit_covered_at ? 'success' : 'warning'}>{b.credit_covered_at ? 'Covered' : 'Payment needed'}</StatusBadge>}
-                    {b.zoom_meeting_id && <Badge variant="outline">{b.guest_email ? 'Zoom link sent' : 'Zoom link ready'}</Badge>}
-                    {b.meeting_error && <Badge variant="outline" className="text-warning" title={b.meeting_error}><TriangleAlert /> No Zoom link</Badge>}
+                    {b.coaching_client_id && tab !== 'cancelled' && <StatusBadge tone={b.credit_covered_at ? 'success' : 'warning'}>{b.credit_covered_at ? 'Covered' : 'Payment needed'}</StatusBadge>}
+                    {tab === 'upcoming' && b.zoom_meeting_id && <Badge variant="outline">{b.guest_email ? 'Zoom link sent' : 'Zoom link ready'}</Badge>}
+                    {tab === 'upcoming' && b.location_type === 'google_meet' && isLink(b.location_detail) && <Badge variant="outline">Google Meet link sent</Badge>}
                   </div>
+                  {tab === 'upcoming' && b.meeting_error && <p className="text-warning flex items-start gap-1.5 text-xs"><TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" /> {b.meeting_error}</p>}
                 </div>
-                {b.coaching_client_id ? (
-                  <Button asChild variant="outline" size="sm"><Link href={`/app/bookings/coaching/${b.id}`}>View session</Link></Button>
-                ) : canCancel(b) && (
-                  <form action={cancelBookingAction}>
-                    <input type="hidden" name="id" value={b.id} />
-                    <Button type="submit" variant="ghost" size="sm">{b.payment_status === 'paid' ? 'Cancel and refund' : 'Cancel'}</Button>
-                  </form>
+                {tab === 'upcoming' && !b.coaching_client_id && isLink(b.location_detail) && (
+                  <Button asChild variant="outline" size="sm"><a href={b.location_detail} target="_blank" rel="noreferrer"><Video aria-hidden="true" /> Join</a></Button>
                 )}
+                <Button asChild variant="outline" size="sm"><Link href={detailHref(b)} aria-label={`View ${b.title} with ${b.guest_name}`}>{b.coaching_client_id ? 'View session' : 'View'}</Link></Button>
               </CardContent>
             </Card>
           ))}
         </div>
+      )}
+      {(pageNumber > 1 || hasOlder) && (
+        <nav className="flex justify-between gap-2" aria-label="Pages of bookings">
+          {pageNumber > 1 ? <Button asChild variant="outline" size="sm"><Link href={href({ page: pageNumber > 2 ? String(pageNumber - 1) : undefined })}><ChevronLeft aria-hidden="true" /> Newer</Link></Button> : <span />}
+          {hasOlder && <Button asChild variant="outline" size="sm"><Link href={href({ page: String(pageNumber + 1) })}>Older <ChevronRight aria-hidden="true" /></Link></Button>}
+        </nav>
       )}
       </>}
     </div>

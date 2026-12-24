@@ -314,7 +314,7 @@ function DetailsForm({ state, formAction, pending, chosen, tz, questions, askNot
         </div>
       )}
       <Button type="submit" className="justify-self-start" size="lg" disabled={pending}>
-        {pending ? (priceLabel ? 'Opening payment…' : 'Booking…') : priceLabel ? `Continue to pay ${priceLabel}` : 'Schedule call'}
+        {pending ? (priceLabel ? 'Opening payment…' : 'Booking…') : priceLabel ? `Continue to pay ${priceLabel}` : 'Confirm booking'}
       </Button>
     </form>
   )

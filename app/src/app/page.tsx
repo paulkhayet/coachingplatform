@@ -4,17 +4,14 @@ import { LandingPage } from '@/components/landing/landing-page'
 import { isSupabaseConfigured } from '@/lib/env'
 import { getUser } from '@/lib/workspace'
 
+const title = 'schedulefa.st: share your link, get booked'
+const description = 'A free booking page that checks your Google Calendar, adds a Google Meet link and emails everyone the details. Pro is one payment, not a subscription.'
+
 export const metadata: Metadata = {
-  title: { absolute: 'schedulefa.st — Streamline your entire coaching business.' },
-  description: 'Booking pages, Google Calendar, Zoom links, payments and reminders for coaching and tutoring businesses. Free to start.',
+  title: { absolute: title },
+  description,
   alternates: { canonical: 'https://www.schedulefa.st/' },
-  openGraph: {
-    title: 'schedulefa.st — Streamline your entire coaching business.',
-    description: 'Give families one link to book, pay and join the call. Booking pages, calendars, Zoom links, payments and reminders in one place.',
-    url: 'https://www.schedulefa.st/',
-    siteName: 'schedulefa.st',
-    type: 'website',
-  },
+  openGraph: { title, description, url: 'https://www.schedulefa.st/', siteName: 'schedulefa.st', type: 'website' },
 }
 
 /** Signed-in people go straight to their workspace; everyone else sees the marketing page. */

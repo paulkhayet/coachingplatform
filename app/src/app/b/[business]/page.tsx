@@ -3,9 +3,12 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowRight, Clock, Globe, Mail } from 'lucide-react'
 import { BusinessMark } from '@/components/business-mark'
+import { Avatar } from '@/components/ui/avatar'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { businessLogoUrl } from '@/lib/business-logo'
+import { bookingPath } from '@/lib/booking/links'
 import { listPublicPages } from '@/lib/booking/server'
+import { profilePhotoUrl } from '@/lib/profile-photo'
 import { workspacePlan } from '@/lib/billing/server'
 import { publicIntake } from '@/lib/intake/server'
 
@@ -23,7 +26,9 @@ export default async function BusinessBookingIndex({ params }: { params: Promise
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
       <div className="flex items-start gap-4">
-        <BusinessMark name={found.business.name} logoUrl={businessLogoUrl(found.business.logoPath)} className="size-16 rounded-lg text-2xl" />
+        {found.business.kind === 'personal'
+          ? <Avatar name={found.business.name} src={await profilePhotoUrl(found.photoPath)} className="size-16 text-xl" />
+          : <BusinessMark name={found.business.name} logoUrl={businessLogoUrl(found.business.logoPath)} className="size-16 rounded-lg text-2xl" />}
         <div className="grid min-w-0 gap-1.5">
           <h1 className="text-2xl font-semibold tracking-tight break-words">{found.business.name}</h1>
           {found.business.about && <p className="text-sm whitespace-pre-line">{found.business.about}</p>}
@@ -43,7 +48,7 @@ export default async function BusinessBookingIndex({ params }: { params: Promise
         </div>
       </div>
       {takesInquiries && (
-        <Link href={`/b/${found.business.slug}/inquire`}>
+        <Link href={bookingPath(found.business.slug, 'inquire')}>
           <Card className="hover:border-primary/50 border-primary/30 bg-primary/5 transition-colors">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">Ask about coaching <ArrowRight className="size-4" aria-hidden="true" /></CardTitle>
@@ -57,7 +62,7 @@ export default async function BusinessBookingIndex({ params }: { params: Promise
       ) : (
         <div className="grid gap-3">
           {found.pages.map((p) => (
-            <Link key={p.slug} href={`/b/${found.business.slug}/${p.slug}`}>
+            <Link key={p.slug} href={bookingPath(found.business.slug, p.slug)}>
               <Card className="hover:border-primary/50 transition-colors">
                 <CardHeader>
                   <CardTitle>{p.title}</CardTitle>

@@ -1,6 +1,6 @@
 import 'server-only'
 import type { Interval } from '@/lib/slots'
-import { calendarApi } from './server'
+import { GoogleCalendarError, calendarApi } from './server'
 
 // What schedulefa.st does with a coach's Google Calendar. Each call maps to one approved permission.
 
@@ -36,6 +36,8 @@ export async function busyTimes(userId: string, calendarIds: string[], from: Dat
   const res = await calendarApi<{ calendars: Record<string, { busy?: { start: string; end: string }[]; errors?: unknown[] }> }>(userId, '/freeBusy', {
     method: 'POST',
     body: JSON.stringify({ timeMin: from.toISOString(), timeMax: to.toISOString(), items: calendarIds.map((id) => ({ id })) }),
+    // Guests are waiting on this; better to say times can't be shown than to hang.
+    signal: AbortSignal.timeout(8000),
   })
   const busy: Interval[] = []
   for (const [id, cal] of Object.entries(res.calendars ?? {})) {
@@ -44,6 +46,35 @@ export async function busyTimes(userId: string, calendarIds: string[], from: Dat
     for (const b of cal.busy ?? []) busy.push({ start: new Date(b.start), end: new Date(b.end) })
   }
   return busy
+}
+
+const DAY_MS = 24 * 3600_000
+const REMEMBER_MS = 60_000
+const remembered = new Map<string, { at: number; busy: Promise<Interval[]> }>()
+
+/**
+ * busyTimes, remembered for a minute in this server's memory, so a busy booking page asks Google about once
+ * a minute instead of once a visit (D-079). Only for showing times: always use busyTimes to accept a booking.
+ * Covers whole days, so visits moments apart ask the same question; the extra hours do no harm.
+ */
+export function recentBusyTimes(userId: string, calendarIds: string[], from: Date, to: Date): Promise<Interval[]> {
+  const now = Date.now()
+  for (const [key, entry] of remembered) if (now - entry.at >= REMEMBER_MS) remembered.delete(key)
+  const start = Math.floor(from.getTime() / DAY_MS) * DAY_MS
+  const end = Math.ceil(to.getTime() / DAY_MS) * DAY_MS
+  const key = [userId, start, end, ...[...calendarIds].sort()].join('|')
+  const known = remembered.get(key)
+  if (known) return known.busy
+  const busy = busyTimes(userId, calendarIds, new Date(start), new Date(end))
+  remembered.set(key, { at: now, busy })
+  // A failure isn't an answer: ask again next time.
+  busy.catch(() => { if (remembered.get(key)?.busy === busy) remembered.delete(key) })
+  return busy
+}
+
+/** Their calendar has changed, or was just read afresh, so stop showing what we remembered. */
+export function forgetBusyTimes(userId: string) {
+  for (const key of remembered.keys()) if (key.startsWith(`${userId}|`)) remembered.delete(key)
 }
 
 export interface BookingEvent {
@@ -58,7 +89,20 @@ export interface BookingEvent {
   bookingId: string
   /** Whether Google emails attendees an invitation or update ('all') or not ('none'). */
   notify?: boolean
+  /** Give the event its own Google Meet link (D-078). Only when creating: later changes keep the link. */
+  meet?: boolean
 }
+
+interface GoogleEvent {
+  id: string
+  hangoutLink?: string
+  conferenceData?: { createRequest?: { status?: { statusCode?: 'pending' | 'success' | 'failure' } }; entryPoints?: { entryPointType: string; uri: string }[] }
+}
+
+const meetLink = (e: GoogleEvent) => e.hangoutLink ?? e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri ?? null
+
+/** Google usually answers with the link straight away, but may still be making it. */
+const MEET_WAITS_MS = [400, 800, 1600]
 
 function eventBody(e: BookingEvent) {
   return {
@@ -73,18 +117,46 @@ function eventBody(e: BookingEvent) {
   }
 }
 
-/** calendar.events.owned: add a booking to the coach's chosen calendar. Returns Google's event ID. */
-export async function createBookingEvent(userId: string, calendarId: string, e: BookingEvent): Promise<string> {
-  const created = await calendarApi<{ id: string }>(userId, `/calendars/${encodeURIComponent(calendarId)}/events?sendUpdates=${e.notify ? 'all' : 'none'}`, { method: 'POST', body: JSON.stringify(eventBody(e)) })
-  return created.id
+/**
+ * calendar.events.owned: add a booking to the host's chosen calendar. Returns Google's event ID, and the
+ * Google Meet link if one was asked for. A calendar that can't make Meet links still gets the event.
+ */
+export async function createBookingEvent(userId: string, calendarId: string, e: BookingEvent): Promise<{ id: string; meetUrl: string | null }> {
+  forgetBusyTimes(userId)
+  const events = `/calendars/${encodeURIComponent(calendarId)}/events`
+  const updates = `sendUpdates=${e.notify ? 'all' : 'none'}`
+  const plain = async () => ({ id: (await calendarApi<GoogleEvent>(userId, `${events}?${updates}`, { method: 'POST', body: JSON.stringify(eventBody(e)) })).id, meetUrl: null })
+  if (!e.meet) return plain()
+
+  let event: GoogleEvent
+  try {
+    event = await calendarApi<GoogleEvent>(userId, `${events}?${updates}&conferenceDataVersion=1`, {
+      method: 'POST',
+      body: JSON.stringify({ ...eventBody(e), conferenceData: { createRequest: { requestId: e.bookingId, conferenceSolutionKey: { type: 'hangoutsMeet' } } } }),
+    })
+  } catch (error) {
+    // 400: Meet is turned off for this calendar, e.g. by a Workspace administrator. Nothing was created.
+    if (!(error instanceof GoogleCalendarError) || error.status !== 400) throw error
+    console.error('This calendar can’t create Google Meet links', error)
+    return plain()
+  }
+  for (const wait of MEET_WAITS_MS) {
+    if (meetLink(event) || event.conferenceData?.createRequest?.status?.statusCode !== 'pending') break
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    // The event exists whatever happens here, so a failed look must not make it seem otherwise.
+    event = await calendarApi<GoogleEvent>(userId, `${events}/${encodeURIComponent(event.id)}`).catch(() => event)
+  }
+  return { id: event.id, meetUrl: meetLink(event) }
 }
 
-/** calendar.events.owned: change an event schedulefa.st created (reschedules). */
+/** calendar.events.owned: change an event schedulefa.st created (reschedules). Its Google Meet link stays the same. */
 export async function updateBookingEvent(userId: string, calendarId: string, eventId: string, e: BookingEvent) {
+  forgetBusyTimes(userId)
   await calendarApi(userId, `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=${e.notify ? 'all' : 'none'}`, { method: 'PUT', body: JSON.stringify(eventBody(e)) })
 }
 
 /** calendar.events.owned: remove an event schedulefa.st created (cancellations). */
 export async function deleteBookingEvent(userId: string, calendarId: string, eventId: string, notify = false) {
+  forgetBusyTimes(userId)
   await calendarApi(userId, `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=${notify ? 'all' : 'none'}`, { method: 'DELETE' })
 }

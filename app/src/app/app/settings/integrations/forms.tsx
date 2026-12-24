@@ -4,18 +4,19 @@ import { useActionState } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { keepSelects } from '@/lib/forms'
 import { saveCalendarChoices, type IntegrationState } from './actions'
 
 const selectClass =
   'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
 
-export function CalendarChoicesForm({ calendars, busy, destination }: { calendars: { id: string; name: string; primary: boolean; owned: boolean }[]; busy: string[]; destination: string }) {
+export function CalendarChoicesForm({ calendars, busy, destination, personal = false }: { personal?: boolean; calendars: { id: string; name: string; primary: boolean; owned: boolean }[]; busy: string[]; destination: string }) {
   const [state, action, pending] = useActionState<IntegrationState, FormData>(saveCalendarChoices, {})
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} onReset={keepSelects} className="grid gap-4">
       {state.message && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
       <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">Check these calendars for conflicts (for all your businesses)</legend>
+        <legend className="mb-1 text-sm font-medium">Check these calendars for conflicts{personal ? '' : ' (for all your businesses)'}</legend>
         {calendars.map((c) => (
           <label key={c.id} className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="busy" value={c.id} defaultChecked={busy.includes(c.id)} className="accent-primary size-4" />
