@@ -1,6 +1,7 @@
 import type { MemberRole } from '@/db/schema'
 
-export const roleLabel: Record<MemberRole, string> = { owner: 'Owner', admin: 'Administrator', coach: 'Coach' }
+/** `coach` is anyone who takes bookings. The name in the database is from before the pivot (D-085). */
+export const roleLabel: Record<MemberRole, string> = { owner: 'Owner', admin: 'Administrator', coach: 'Member' }
 
 /** Mirrors the database policies; the database remains the source of truth. */
 export const canManageTeam = (role: MemberRole) => role === 'owner'

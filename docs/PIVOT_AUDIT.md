@@ -9,6 +9,8 @@
 - **2026-12-24: step 4 built (D-082), not deployed.** Upcoming, past and cancelled bookings, a page for each booking with cancelling and a message to the guest, and duplicating and archiving event types. Tried on dev, with a real booking cancelled from its new page. Left for later from task 7 and 8 of M2: picking a new time as the host, searching bookings, a daily limit, and asking for a phone number.
 - **2026-12-24: step 5 built (D-083), not deployed.** Pro for $49 once: checkout, a Plan page in Settings, the Free limits, and refunds. Bought and refunded on dev in Stripe’s test mode, with real webhooks. Closes launch blocker 2 in §14. Going live needs Stripe’s live keys and a webhook endpoint for our own account (`app/README.md`). Left out: brand colour, and the terms don’t mention Pro yet (step 6).
 - **2026-12-24: step 6 built (D-084), not deployed.** Password reset, account deletion, a bookings download, security headers, a new landing page and draft legal pages that cover Pro. Closes launch blockers 7 and 8 in §14, and the code part of 11; the legal pages still need a lawyer. Tried on dev, including deleting a throwaway account with a photo, a booking and an unpaid Stripe checkout; nothing of it was left in the database or storage. Not tried: saving a new password, and deleting an account with Google or Zoom connected or a paid subscription. The reset email needs its template changed in Supabase (`docs/ROADMAP.md`).
+- **2026-12-24: steps 1 to 6 deployed** (commit `bcb7d97`).
+- **2026-12-24: coaching turned off everywhere (D-085), not deployed.** It was still on for businesses from before the pivot.
 
 ## Context
 

@@ -43,12 +43,12 @@ export default async function TeamPage() {
     <div className="grid gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
-        <p className="text-muted-foreground mt-1 text-sm">Everyone with access to {business.name}.{isOwner ? ' Invite coaches and administrators by email; people who already use schedulefa.st keep one account for all their businesses.' : ''}</p>
+        <p className="text-muted-foreground mt-1 text-sm">Everyone with access to {business.name}.{isOwner ? ' Invite people by email; anyone who already uses schedulefa.st keeps one account for everything.' : ''}</p>
       </div>
       <Card className="pb-0">
         <CardHeader>
           <CardTitle>{members?.length ?? 0} {members?.length === 1 ? 'member' : 'members'}</CardTitle>
-          <CardDescription>Parents and students never use staff seats.</CardDescription>
+          <CardDescription>{business.coaching_enabled ? 'Parents and students never use staff seats.' : 'People who book with you never use a seat.'}</CardDescription>
         </CardHeader>
         <CardContent className="px-0">
           <Table>
@@ -70,7 +70,7 @@ export default async function TeamPage() {
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell>{roleLabel[m.role]}{m.role !== 'coach' && m.coaches && <span className="text-muted-foreground text-xs"> + coaching</span>}</TableCell>
+                    <TableCell>{roleLabel[m.role]}{m.role !== 'coach' && m.coaches && <span className="text-muted-foreground text-xs"> + takes calls</span>}</TableCell>
                     <TableCell className="pr-5">
                       <div className="flex items-center justify-end gap-2">
                         <Badge variant="outline" className="capitalize">{m.status}</Badge>
@@ -162,7 +162,7 @@ async function TeamFreeTimes({ coaches, businessName, timezone }: { coaches: { i
     <Card>
       <CardHeader>
         <CardTitle>Free times this week</CardTitle>
-        <CardDescription>When each coach can take {businessName} calls, in your business time zone. Only free times are shown; what makes someone busy stays private.</CardDescription>
+        <CardDescription>When each person can take {businessName} calls, in your business time zone. Only free times are shown; what makes someone busy stays private.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         {results.map((c) => {

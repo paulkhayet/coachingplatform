@@ -8,8 +8,13 @@ import { cn } from '@/lib/utils'
 import { MAX_TEAM_SEATS, PAID_PLANS, bestYearlySaving, formatDollars, planTotalCents, type BillingInterval, type PaidPlan, type PlanId } from '@/lib/billing/plans'
 
 const FEATURES: Record<PaidPlan, string[]> = {
-  solo: ['Just you', 'Unlimited event types and your own questions for guests', 'Paid bookings through your Stripe', 'Zoom meetings', 'Reminder emails 24 hours before each booking', 'Clients, packages, credits and files', 'Family portal for parents'],
-  team: ['Choose your team size, billed per person', 'Everything in Solo', 'Shared booking pages across coaches', 'Owner, administrator and coach roles', 'Team dashboard: intake, coach matching and finances'],
+  solo: ['Just you', 'Unlimited event types and your own questions for guests', 'Paid bookings through your Stripe', 'Zoom meetings', 'Reminder emails 24 hours before each booking'],
+  team: ['Choose your team size, billed per person', 'Everything in Solo', 'Shared booking pages across your team', 'Owner, administrator and member roles'],
+}
+/** Only where the coaching suite is on (D-085). */
+const COACHING_FEATURES: Record<PaidPlan, string[]> = {
+  solo: ['Clients, packages, credits and files', 'Family portal for parents'],
+  team: ['Team dashboard: intake, coach matching and finances'],
 }
 
 /** How many people to pay for on Team. Never fewer than the people already on the team. */
@@ -32,10 +37,12 @@ export function SeatPicker({ value, onChange, min, name = 'seats' }: { value: nu
   )
 }
 
-export function PlanPicker({ current, currentInterval, people, teamSeatsNow, checkout, change }: {
+export function PlanPicker({ current, currentInterval, people, coaching, teamSeatsNow, checkout, change }: {
   current: PlanId
   currentInterval: BillingInterval | null
   people: number
+  /** Whether this business has the coaching suite. */
+  coaching: boolean
   /** Seats paid for, when the business is already on Team. */
   teamSeatsNow?: number
   checkout: (form: FormData) => Promise<void>
@@ -77,7 +84,7 @@ export function PlanPicker({ current, currentInterval, people, teamSeatsNow, che
                 </p>
               </div>
               <ul className="grid gap-1.5 text-sm">
-                {FEATURES[plan].map((f) => <li key={f} className="flex gap-2"><Check className="text-primary mt-0.5 size-4 shrink-0" />{f}</li>)}
+                {[...FEATURES[plan], ...(coaching ? COACHING_FEATURES[plan] : [])].map((f) => <li key={f} className="flex gap-2"><Check className="text-primary mt-0.5 size-4 shrink-0" />{f}</li>)}
               </ul>
               {isCurrent ? (
                 <Button variant="outline" disabled>Current plan</Button>

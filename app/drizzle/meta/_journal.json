@@ -267,6 +267,13 @@
       "when": 1798136587287,
       "tag": "0037_licenses",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798140916109,
+      "tag": "0038_coaching_off",
+      "breakpoints": true
     }
   ]
 }

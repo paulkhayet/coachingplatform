@@ -78,13 +78,13 @@ export function InviteForm({ businessName }: { businessName: string }) {
         <div className="grid gap-1.5">
           <Label htmlFor="invite-role">Role</Label>
           <select id="invite-role" name="role" value={role} onChange={(e) => setRole(e.target.value)} className="border-input bg-background h-9 rounded-md border px-3 text-sm">
-            <option value="coach">Coach: takes calls, sees their own bookings</option>
+            <option value="coach">Member: takes calls, sees their own bookings</option>
             <option value="admin">Administrator: runs bookings for {businessName}</option>
           </select>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="invite-title">Title <span className="text-muted-foreground font-normal">(optional)</span></Label>
-          <Input id="invite-title" name="title" maxLength={60} defaultValue={v.title} placeholder="e.g. Math tutor" />
+          <Input id="invite-title" name="title" maxLength={60} defaultValue={v.title} placeholder="e.g. Account manager" />
         </div>
         {role === 'admin' && (
           <label className="flex items-center gap-2 self-end pb-2 text-sm">

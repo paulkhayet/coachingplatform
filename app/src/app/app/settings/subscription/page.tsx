@@ -120,7 +120,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
             <CardDescription>No fee on what guests pay you. Cancel any time; you keep the plan until the end of the period you paid for.</CardDescription>
           </CardHeader>
           <CardContent>
-            <PlanPicker current={plan.plan} currentInterval={plan.interval} people={people} teamSeatsNow={plan.plan === 'team' ? plan.seats : undefined}
+            <PlanPicker current={plan.plan} currentInterval={plan.interval} people={people} coaching={business.coaching_enabled} teamSeatsNow={plan.plan === 'team' ? plan.seats : undefined}
               checkout={startCheckout.bind(null, business.id)} change={changePlan.bind(null, business.id)} />
           </CardContent>
         </Card>

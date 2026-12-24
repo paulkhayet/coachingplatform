@@ -48,8 +48,10 @@ export default async function TodayPage() {
   const offersZoom = isZoomConfigured && !personal
   const googleOpen = isGoogleCalendarConfigured && calendarAllowed(user.email)
 
-  // Everything below is read through row-level security as the signed-in person.
-  const mine = () => supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', business.id).eq('host_user_id', user.id).eq('status', 'confirmed').gt('ends_at', now.toISOString())
+  // Everything below is read through row-level security as the signed-in person. Coaching sessions count only
+  // where coaching is on (D-085).
+  const listable = business.coaching_enabled ? `business_id.eq.${business.id}` : 'coaching_client_id.is.null'
+  const mine = () => supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', business.id).or(listable).eq('host_user_id', user.id).eq('status', 'confirmed').gt('ends_at', now.toISOString())
   const [schedule, pages, calls, todayCount, weekCount, stripe, members, invites, google, zoom] = await Promise.all([
     supabase.from('availability_schedules').select('user_id').eq('user_id', user.id).maybeSingle(),
     supabase.from('booking_pages').select('id, title, slug').eq('business_id', business.id).eq('active', true).order('created_at').returns<{ id: string; title: string; slug: string }[]>(),
@@ -57,6 +59,7 @@ export default async function TodayPage() {
       .from('bookings')
       .select('id, title, guest_name, starts_at, ends_at, payment_status, price_cents, location_type, zoom_meeting_id')
       .eq('business_id', business.id)
+      .or(listable)
       .eq('host_user_id', user.id)
       .eq('status', 'confirmed')
       .gt('ends_at', now.toISOString())

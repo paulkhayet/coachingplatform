@@ -75,9 +75,12 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const pageNumber = tab === 'upcoming' ? 1 : Math.min(1000, Math.max(1, Math.trunc(Number(params.page)) || 1))
   const supabase = await createClient()
   const now = new Date().toISOString()
+  // Coaching sessions have pages only where coaching is on, so elsewhere they aren't listed (D-085).
+  const withCoaching = workspaces.filter((w) => w.coaching).map((w) => w.businessId)
+  const listable = `coaching_client_id.is.null${withCoaching.length ? `,business_id.in.(${withCoaching.join(',')})` : ''}`
   const query = () => mine
-    ? supabase.from('bookings').select(`${COLUMNS}, business:businesses(name)`).eq('host_user_id', user.id)
-    : supabase.from('bookings').select(COLUMNS).eq('business_id', business.id)
+    ? supabase.from('bookings').select(`${COLUMNS}, business:businesses(name)`).eq('host_user_id', user.id).or(listable)
+    : supabase.from('bookings').select(COLUMNS).eq('business_id', business.id).or(listable)
 
   // Your own calls are shown in your own time zone; one business's calls in its time zone.
   const { data: schedule } = mine ? await supabase.from('availability_schedules').select('timezone').eq('user_id', user.id).maybeSingle<{ timezone: string }>() : { data: null }

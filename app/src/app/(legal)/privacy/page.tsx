@@ -47,7 +47,7 @@ export default function PrivacyPage() {
       <h3>From everyone</h3>
       <ul>
         <li><strong>Messages you send us</strong>, for example through the contact form: your name, email address and message.</li>
-        <li><strong>Cookies:</strong> cookies that keep you signed in, remember which of your accounts is open, and let you see the booking you just made. We don’t use advertising or tracking cookies.</li>
+        <li><strong>Cookies:</strong> cookies that keep you signed in, remember which of your accounts is open, and let you see the booking you just made. If you choose light or dark mode, your browser remembers that too. We don’t use advertising or tracking cookies, and we don’t follow you across other websites, so “Do Not Track” signals change nothing here.</li>
         <li><strong>Technical information:</strong> standard server logs (such as IP address, browser type and the time of a request) used to run and secure the service. To limit spam, we count recent bookings and messages against a scrambled form of the sender’s IP address or email address, and delete those counts within about a day.</li>
       </ul>
 
@@ -59,7 +59,7 @@ export default function PrivacyPage() {
         <li>To take payment for paid plans.</li>
         <li>To keep the service secure, respond when you contact us, and fix problems.</li>
       </ul>
-      <p>We do not sell personal information, we do not use it for advertising, and we do not use it to train AI models.</p>
+      <p>We do not sell personal information, we do not use it for advertising, and we do not use it to train AI models. We don’t make automated decisions about people that have legal or similarly serious effects.</p>
 
       <h2>Google user data</h2>
       <p>
@@ -99,11 +99,16 @@ export default function PrivacyPage() {
         <li><strong>Stripe</strong>, to process payments to us for paid plans, and payments guests make to hosts.</li>
       </ul>
       <p>We may also disclose information if the law requires it, or to protect the safety of people or the service.</p>
+      <p>
+        If someone else takes over running schedulefa.st, information would move to them so the service can continue, and this policy would
+        still apply to it. We would tell account holders first, and pass on Google user data only with the consent of the person it belongs to.
+      </p>
 
       <h2>Where information is stored and how it is protected</h2>
       <p>
         Information is stored in the United States. It is encrypted in transit; connection tokens for Google and Zoom are also encrypted at
-        rest. Each account can see only its own data, and only the photos and logos hosts choose to publish are public.
+        rest. Each account can see only its own data, and only the photos and logos hosts choose to publish are public. No service can promise
+        perfect security. If a breach affects your information, we will tell you as the law requires.
       </p>
 
       <h2>How long we keep information</h2>
@@ -113,13 +118,37 @@ export default function PrivacyPage() {
         Events we added to your Google Calendar stay there, because they are yours. Stripe keeps payment records for as long as the law
         requires.
       </p>
+      <p>
+        If you write to us, we keep your message so we can follow up, until it is no longer needed or you ask us to delete it. Deleting an
+        account doesn’t delete messages sent through the contact form.
+      </p>
 
       <h2>Your choices</h2>
       <ul>
         <li><strong>Hosts</strong> can download their bookings and delete their account at any time in <Link href={ACCOUNT_PATH}>Settings → Account</Link>, and disconnect Google Calendar and Zoom in Settings → Integrations. If you signed in with Google, you can also remove our access from your <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google account settings</a>.</li>
         <li><strong>Guests</strong> can reschedule or cancel from their confirmation email, and can ask the host, or us, to access, correct or delete their details.</li>
-        <li><strong>Anyone</strong> can ask us to access, correct, export or delete their information by emailing {email}.</li>
+        <li><strong>Anyone</strong> can ask us to access, correct, export or delete their information by emailing {email}. We reply within 30 days, and may first check that the request really comes from you.</li>
       </ul>
+
+      <h2>If you are in the European Union, the UK or a similar place</h2>
+      <p>The law there asks us to say why we are allowed to use your information. We rely on:</p>
+      <ul>
+        <li><strong>our agreement with you</strong>, to run your account, bookings and payments;</li>
+        <li><strong>your consent</strong>, to connect Google Calendar or Zoom, which you can withdraw by disconnecting them;</li>
+        <li><strong>our legitimate interests</strong>, to keep the service secure, prevent spam, fix problems and answer messages;</li>
+        <li><strong>the law</strong>, when it requires us to keep or disclose something.</li>
+      </ul>
+      <p>
+        For guests’ booking details, the host decides the reason. Your information is processed in the United States, where privacy laws may
+        differ from those where you live. As well as the choices above, you can ask us to limit how we use your information, object to it, or
+        give you a copy to take elsewhere, and you can complain to your local data protection authority.
+      </p>
+
+      <h2>If you are in California or another US state with a privacy law</h2>
+      <p>
+        We don’t sell personal information or share it for targeted advertising, and haven’t done so. You can ask what we have about you, and
+        ask us to correct or delete it, by emailing {email}. Someone you authorize can ask for you. We won’t treat you differently for asking.
+      </p>
 
       <h2>Coaching and tutoring businesses</h2>
       <p>

@@ -9,6 +9,7 @@ import { checkDeletion } from '@/lib/account/server'
 import { workspacePlan } from '@/lib/billing/server'
 import { signedInRecently } from '@/lib/recent-sign-in'
 import { ACCOUNT_PATH } from '@/lib/settings-paths'
+import { CONTACT_EMAIL } from '@/lib/site'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { DeleteAccountForm } from './delete-form'
@@ -28,7 +29,7 @@ export default async function AccountPage() {
     ...(upcoming ? [`${upcoming === 1 ? 'Your 1 upcoming booking is' : `Your ${upcoming} upcoming bookings are`} cancelled, and the guests are told.`] : []),
     'Your Google Calendar and Zoom connections, if you have any. Past events stay on your calendar.',
     ...plans.flatMap((b) => (b.plan.source === 'stripe' && b.plan.plan !== 'free' ? [`${b.name}’s subscription ends straight away, without a refund for the time left.`] : [])),
-    ...plans.flatMap((b) => (b.plan.license ? ['Your Pro plan. It isn’t refunded, and it can’t be moved to a new account.'] : [])),
+    ...plans.flatMap((b) => (b.plan.license ? [`Your Pro plan. It can’t be moved to a new account. If you paid for it in the last 14 days and want your money back, email ${CONTACT_EMAIL} before you delete.`] : [])),
   ]
   return (
     <div className="grid max-w-3xl gap-5">

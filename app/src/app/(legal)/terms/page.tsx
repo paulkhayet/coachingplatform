@@ -16,7 +16,8 @@ export default function TermsPage() {
 
       <p>
         These terms apply to your use of schedulefa.st, operated by {OPERATOR} (“we”, “us”). By creating an account or using
-        schedulefa.st, you agree to them. If you use schedulefa.st on behalf of a business, you agree on behalf of that business.
+        schedulefa.st, you agree to them. If you use schedulefa.st on behalf of a business, you agree on behalf of that business. Guests
+        don’t need an account to book, but these terms cover their use of schedulefa.st too.
       </p>
 
       <h2>The service</h2>
@@ -112,6 +113,10 @@ export default function TermsPage() {
         Do not use schedulefa.st to break the law, to deceive, harm or harass anyone, to send spam, to collect information people wouldn’t
         expect you to, or to try to access data that isn’t yours or disrupt the service.
       </p>
+      <p>
+        If you see a booking page that does any of this, or that uses your work or name without permission, email {email} with the link and
+        what’s wrong. We will look into it and may take the page down.
+      </p>
 
       <h2>Your content</h2>
       <p>
@@ -128,17 +133,47 @@ export default function TermsPage() {
       <h2>Limitation of liability</h2>
       <p>
         To the extent the law allows, we are not liable for indirect or consequential losses, or for lost profits or data, arising from your
-        use of schedulefa.st, and our total liability is limited to the amount you paid us in the 12 months before the claim.
+        use of schedulefa.st, and our total liability is limited to US$100 or the amount you paid us in the 12 months before the claim,
+        whichever is more.
+      </p>
+      <p>
+        Some places don’t allow some of these limits, so they may not all apply to you. Nothing in these terms takes away rights the law
+        gives you as a consumer, or limits liability that the law doesn’t let us limit.
+      </p>
+
+      <h2>Claims caused by your use</h2>
+      <p>
+        If someone makes a claim against us because of what you did with schedulefa.st, such as breaking these terms, breaking the law or a
+        disagreement with one of your guests, you agree to cover the reasonable costs that claim causes us, to the extent the law allows.
       </p>
 
       <h2>Ending your use</h2>
       <p>
         You can delete your account at any time in <Link href={ACCOUNT_PATH}>Settings → Account</Link>. That cancels bookings still to come,
-        tells your guests, ends any subscription straight away, and can’t be undone. We may suspend or close accounts that break these terms.
+        tells your guests, ends any subscription straight away, and can’t be undone. If other people depend on the account, for example a
+        team, clients or guests who have already paid, that page tells you what to sort out first.
+      </p>
+      <p>
+        We may suspend or close accounts that break these terms. Unless it’s urgent or the law prevents it, we will tell you why and give you
+        a chance to put it right.
+      </p>
+
+      <h2>If we disagree</h2>
+      <p>
+        If something goes wrong, email {email} first and give us 30 days to sort it out with you. Most problems can be solved that way. This
+        doesn’t stop either of us from going to court or to a consumer authority.
       </p>
 
       <h2>Changes to these terms</h2>
       <p>If we change these terms, we will update the date above, and for significant changes we will let account holders know by email before they take effect.</p>
+
+      <h2>The small print</h2>
+      <ul>
+        <li>These terms and the <Link href="/privacy">Privacy Policy</Link> are the whole agreement between you and us about schedulefa.st.</li>
+        <li>If a court finds that part of these terms can’t be enforced, the rest still applies.</li>
+        <li>If we don’t act on a breach straight away, we can still act on it later.</li>
+        <li>You can’t transfer your agreement with us to someone else. If someone else takes over running schedulefa.st, we may transfer it to them, and we will tell you first.</li>
+      </ul>
 
       <h2>Contact</h2>
       <p>Questions about these terms: {email}.</p>

@@ -26,7 +26,7 @@ export interface Workspace {
     coaching_enabled: boolean
   }
   /** Every business this person is an active member of, for the switcher. */
-  workspaces: { businessId: string; name: string; role: MemberRole; kind: 'personal' | 'business' }[]
+  workspaces: { businessId: string; name: string; role: MemberRole; kind: 'personal' | 'business'; coaching: boolean }[]
 }
 
 type MembershipRow = {
@@ -75,7 +75,7 @@ export const requireWorkspace = cache(async (): Promise<Workspace> => {
       avatarPath: profile?.avatar_path ?? null },
     membership: { id: row.id, role: row.role, coaches: row.coaches, financial: row.financial, title: row.title },
     business: row.business!,
-    workspaces: rows.map((r) => ({ businessId: r.business!.id, name: r.business!.name, role: r.role, kind: r.business!.kind })),
+    workspaces: rows.map((r) => ({ businessId: r.business!.id, name: r.business!.name, role: r.role, kind: r.business!.kind, coaching: r.business!.coaching_enabled })),
   }
 })
 

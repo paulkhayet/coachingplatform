@@ -25,7 +25,7 @@ How we get from the prototype to a pilot-ready product. It follows the decisions
 | Twilio A2P 10DLC registration | Only when SMS is turned on (optional, D-047) | Founder | Later |
 | Send Supabase Auth email through Resend (custom SMTP) in prod | Supabase's built-in email only reaches organization members, a few per hour | Founder | Done 2026-11-06: schedulefa.st verified in Resend (DKIM, SPF, DMARC at the .st registry); prod sends from no-reply@schedulefa.st via Resend's Supabase integration |
 | Show schedulefa.st on Google's sign-in screen | Google app published (In production), schedulefa.st verified in Search Console (keep the TXT record), branding verified with /privacy and /terms. The Supabase custom domain add-on stays optional | Founder | Done 2026-11-05 |
-| Legal review of the privacy policy and terms at /privacy and /terms | Plain-language versions went live for Google brand verification; part of Q-02 | Founder + lawyer | Before real families use it |
+| Legal review of the privacy policy and terms at /privacy and /terms | Complete plain-language versions, last updated 2026-12-24. Still open: which state’s law governs, and a lawyer’s read. Part of Q-02 | Founder + lawyer | Before real families use it |
 | Redirect `schedulefa.st` to `www.schedulefa.st` in Vercel → Domains | The bare domain did not load when tested on 2026-11-05 | Founder | Done 2026-11-06: the redirect was already set in Vercel; DNS caught up |
 
 ## Phases
