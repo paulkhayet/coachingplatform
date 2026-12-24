@@ -37,7 +37,7 @@ const extraSchema = z.object({
 })
 
 function read(formData: FormData) {
-  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'price', 'refundCutoffHours', 'questions'].map((k) => [k, String(formData.get(k) ?? '')]))
+  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'price', 'refundCutoffHours', 'questions'].map((k) => [k, String(formData.get(k) ?? '')]))
   const active = formData.get('active') === 'on'
   const askNotes = formData.get('askNotes') === 'on'
   const values = { ...raw, active: active ? 'on' : '', askNotes: askNotes ? 'on' : '' }
@@ -75,6 +75,7 @@ function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSche
     window_days: d.windowDays,
     buffer_before_minutes: d.bufferBeforeMinutes,
     buffer_after_minutes: d.bufferAfterMinutes,
+    max_per_day: d.maxPerDay,
     active: d.active,
   }
 }
@@ -190,7 +191,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
 const notAllowed = { message: 'Only its host, an owner or an administrator can change this.' }
 const failed = { message: 'That didn’t work. Try again in a moment.' }
 
-const COPIED = ['host_membership_id', 'title', 'slug', 'description', 'duration_minutes', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes'] as const
+const COPIED = ['host_membership_id', 'title', 'slug', 'description', 'duration_minutes', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes'] as const
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {

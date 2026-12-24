@@ -28,6 +28,8 @@ export const bookingPageSchema = z.object({
   windowDays: minutes(1, 365, 'Booking window'),
   bufferBeforeMinutes: minutes(0, 240, 'Buffer before'),
   bufferAfterMinutes: minutes(0, 240, 'Buffer after'),
+  // Blank means no limit.
+  maxPerDay: z.string().trim().transform((s) => (s === '' ? null : Number(s))).pipe(z.number('Use a whole number, or leave it blank').int('Use a whole number, or leave it blank').min(1, 'Use at least 1, or leave it blank for no limit').max(100, 'Use at most 100, or leave it blank for no limit').nullable()),
   active: z.boolean(),
 })
 

@@ -25,7 +25,7 @@ import { onPaidPlan, workspacePlan } from '@/lib/billing/server'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { isTimeZone } from '@/lib/time-zones'
 import { SLUG_PATTERN } from '@/lib/validation'
-import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, parseDateHours, parseWeeklyHours, subtract, zonedTime, type Interval } from '@/lib/slots'
+import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, localDay, parseDateHours, parseWeeklyHours, subtract, zonedTime, type Interval } from '@/lib/slots'
 import { unpaidDeadline } from '@/lib/clients/credits'
 import { cancelCoachingForDepartedHost, cancelUnpaidReservation } from '@/lib/clients/sessions'
 import { busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
@@ -145,7 +145,7 @@ export async function paymentAccount(businessId: string): Promise<string | null>
 // ── Availability ─────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Who a membership's bookings belong to and the hours that apply (D-057, D-059): the person, their own
+ * Who a membership's bookings belong to and the hours that apply (D-057, D-059): the person, their time zone, their own
  * hours for this business (null = their default hours), where its bookings go on their calendar, and the
  * business's opening hours and time zone.
  */
@@ -157,9 +157,11 @@ async function hostContext(membershipId: string) {
       destinationCalendarId: membershipAvailability.destinationCalendarId,
       openingHours: businesses.openingHours,
       businessTimezone: businesses.timezone,
+      timezone: sql<string>`coalesce(${availabilitySchedules.timezone}, ${businesses.timezone})`,
     })
     .from(memberships)
     .innerJoin(businesses, eq(businesses.id, memberships.businessId))
+    .leftJoin(availabilitySchedules, eq(availabilitySchedules.userId, memberships.userId))
     .leftJoin(membershipAvailability, eq(membershipAvailability.membershipId, memberships.id))
     .where(eq(memberships.id, membershipId))
     .limit(1)
@@ -181,11 +183,10 @@ export type SlotsResult = { starts: Date[]; calendarUnavailable: boolean }
  * calendar can't be read: an unknown time is never treated as free. `recent` accepts what Google said up to
  * a minute ago, for showing times to guests (D-079).
  */
-async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false }: { ignoreBookingId?: string; recent?: boolean } = {}): Promise<{ open: Interval[]; busy: Interval[] } | 'unknown' | null> {
+async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false }: { ignoreBookingId?: string; recent?: boolean } = {}): Promise<{ open: Interval[]; busy: Interval[]; timezone: string } | 'unknown' | null> {
   const db = adminDb()
   const host = await hostContext(membershipId)
   if (!host) return null
-  const holding = or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now)))
   // Their date may be a day either side of ours, so look a little wider.
   const dateNear = (at: Date, days: number) => new Date(at.getTime() + days * DAY_MS).toISOString().slice(0, 10)
   const [[saved], timeOff, dates, booked, connection] = await Promise.all([
@@ -195,7 +196,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
     db
       .select({ start: bookings.startsAt, end: bookings.endsAt })
       .from(bookings)
-      .where(and(eq(bookings.hostUserId, host.userId), holding, lt(bookings.startsAt, busyRange.to), gt(bookings.endsAt, busyRange.from), ignoreBookingId ? ne(bookings.id, ignoreBookingId) : undefined)),
+      .where(and(eq(bookings.hostUserId, host.userId), holding(now), lt(bookings.startsAt, busyRange.to), gt(bookings.endsAt, busyRange.from), ignoreBookingId ? ne(bookings.id, ignoreBookingId) : undefined)),
     getConnection(host.userId),
   ])
   // Nobody needs to save hours before they can be booked: until they do, weekdays 9 to 5 in this business's time zone.
@@ -231,7 +232,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
     timeOff,
     dateHours: parseDateHours(dates),
   })
-  return { open: openHours, busy }
+  return { open: openHours, busy, timezone: host.timezone }
 }
 
 /** The coaches who take a page's calls: its host, or for a shared page every active coach on it (D-061). */
@@ -257,7 +258,7 @@ export type HostSlots = SlotsResult & { byHost: Map<string, Date[]> }
  */
 export async function availableStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: { ignoreBookingId?: string; hostMembershipId?: string; recent?: boolean } = {}): Promise<HostSlots> {
   const hosts = opts.hostMembershipId ? [opts.hostMembershipId] : await pageHosts(page)
-  const results = await Promise.all(hosts.map(async (h) => [h, await hostStarts(page, h, from, to, now, opts)] as const))
+  const results = await Promise.all(hosts.map(async (h) => [h, await hostStarts(page, h, from, to, now, { ...opts, limit: page })] as const))
   const byHost = new Map(results.map(([h, r]) => [h, r.starts]))
   const seen = new Map<number, Date>()
   for (const [, r] of results) for (const d of r.starts) seen.set(d.getTime(), d)
@@ -265,7 +266,41 @@ export async function availableStarts(page: BookingPage, from: Date, to: Date, n
   return { starts, calendarUnavailable: starts.length === 0 && results.some(([, r]) => r.calendarUnavailable), byHost }
 }
 
-async function hostStarts(page: Pick<BookingPage, 'durationMinutes' | 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>, hostMembershipId: string, from: Date, to: Date, now: Date, opts: { ignoreBookingId?: string; recent?: boolean } = {}): Promise<SlotsResult> {
+type SlotRules = Pick<BookingPage, 'durationMinutes' | 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>
+
+/** `limit` is the event type whose daily limit applies (D-090), if one does. */
+type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: Pick<BookingPage, 'id' | 'maxPerDay'> }
+
+/** A booking that takes up its time: confirmed, or held while the guest pays. */
+const holding = (now: Date) => or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now)))
+
+/** The host's days between two times that already have this event type's most bookings (D-090). */
+async function fullDays(limit: StartOptions['limit'], hostMembershipId: string, timezone: string, from: Date, to: Date, now: Date, ignoreBookingId?: string, db: Exec = adminDb()) {
+  if (!limit?.maxPerDay) return new Set<string>()
+  const rows = await db
+    .select({ start: bookings.startsAt })
+    .from(bookings)
+    // Two days either side covers the whole of the first and last day, wherever the host is.
+    .where(and(eq(bookings.bookingPageId, limit.id), eq(bookings.hostMembershipId, hostMembershipId), holding(now), between(bookings.startsAt, new Date(from.getTime() - 2 * DAY_MS), new Date(to.getTime() + 2 * DAY_MS)), ignoreBookingId ? ne(bookings.id, ignoreBookingId) : undefined))
+  const taken = new Map<string, number>()
+  for (const r of rows) taken.set(localDay(r.start, timezone), (taken.get(localDay(r.start, timezone)) ?? 0) + 1)
+  return new Set([...taken].filter(([, n]) => n >= limit.maxPerDay!).map(([day]) => day))
+}
+
+/**
+ * Runs `save` unless that day is full for this host (D-090). Locking the event type first makes people who
+ * book at the same moment go one at a time, so the day's last place can't be taken twice.
+ */
+async function withinDailyLimit<T>(limit: StartOptions['limit'], host: { membershipId: string; timezone: string }, start: Date, now: Date, save: (db: Exec) => Promise<T>, ignoreBookingId?: string): Promise<T | 'full'> {
+  if (!limit?.maxPerDay) return save(adminDb())
+  return adminDb().transaction(async (tx) => {
+    await tx.select({ id: bookingPages.id }).from(bookingPages).where(eq(bookingPages.id, limit.id)).for('no key update')
+    const full = await fullDays(limit, host.membershipId, host.timezone, start, start, now, ignoreBookingId, tx)
+    return full.has(localDay(start, host.timezone)) ? 'full' : save(tx)
+  })
+}
+
+async function hostStarts(page: SlotRules, hostMembershipId: string, from: Date, to: Date, now: Date, opts: StartOptions = {}): Promise<SlotsResult> {
   // A day either side: open hours start from the coach's day (so starts line up 9:00, 9:30 … not
   // 11:02, 11:32 …), and slots near the edges still get their full length, buffers and time off checked.
   const pad = (page.bufferBeforeMinutes + page.bufferAfterMinutes + page.durationMinutes) * 60_000
@@ -286,7 +321,8 @@ async function hostStarts(page: Pick<BookingPage, 'durationMinutes' | 'bufferBef
     now,
     busy: time.busy,
   })
-  return { starts: all.filter((s) => s >= from && s <= to), calendarUnavailable: false }
+  const full = await fullDays(opts.limit, hostMembershipId, time.timezone, from, to, now, opts.ignoreBookingId)
+  return { starts: all.filter((s) => s >= from && s <= to && !(full.size && full.has(localDay(s, time.timezone)))), calendarUnavailable: false }
 }
 
 type CoachingSlotInput = { clientId: string; coachId: string; durationMinutes: number; ignoreBookingId?: string }
@@ -351,7 +387,7 @@ async function pageLoad(pageId: string, hosts: string[], now: Date) {
   const rows = await adminDb()
     .select({ host: bookings.hostMembershipId, n: sql<number>`count(*)::int` })
     .from(bookings)
-    .where(and(eq(bookings.bookingPageId, pageId), inArray(bookings.hostMembershipId, hosts), or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now))), gt(bookings.startsAt, new Date(now.getTime() - 30 * DAY_MS))))
+    .where(and(eq(bookings.bookingPageId, pageId), inArray(bookings.hostMembershipId, hosts), holding(now), gt(bookings.startsAt, new Date(now.getTime() - 30 * DAY_MS))))
     .groupBy(bookings.hostMembershipId)
   return new Map(rows.map((r) => [r.host, r.n]))
 }
@@ -397,7 +433,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   const [{ count }] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(bookings)
-    .where(and(eq(bookings.bookingPageId, page.id), eq(bookings.guestEmail, input.email), or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now))), gt(bookings.startsAt, now)))
+    .where(and(eq(bookings.bookingPageId, page.id), eq(bookings.guestEmail, input.email), holding(now), gt(bookings.startsAt, now)))
   if (count >= MAX_UPCOMING_PER_GUEST) return { ok: false, reason: 'limit' }
 
   // A shared page gives the call to the free coach with the fewest recent calls from it (D-061). If the
@@ -411,7 +447,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     // Free up times held by guests who never finished paying, so they don't block this booking.
     await db.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, host.userId), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now)))
     try {
-      const [row] = await db
+      const result = await withinDailyLimit(page, { membershipId: candidate, timezone: host.timezone }, start, now, (tx) => tx
         .insert(bookings)
         .values({
           businessId: pub.business.id,
@@ -435,8 +471,9 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
           locationType: page.locationType,
           locationDetail: page.locationDetail,
         })
-        .returning({ id: bookings.id })
-      bookingId = row.id
+        .returning({ id: bookings.id }))
+      if (result === 'full') continue
+      bookingId = result[0].id
       hostMembershipId = candidate
       break
     } catch (error) {
@@ -871,10 +908,13 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
   if (!b || b.coachingClientId || !b.guestEmail || b.status !== 'confirmed' || !guestCanChange(b.startsAt, now)) return { ok: false, reason: 'closed' }
 
   let check: SlotsResult
+  // The host may go over their own daily limit; guests can't move onto a day that's full (D-090).
+  let limit: StartOptions['limit']
   if (host) check = await timesToMoveTo(b, now, newStart)
   else {
     const [page] = b.bookingPageId ? await db.select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
     if (!page) return { ok: false, reason: 'closed' }
+    limit = page
     const window = bookingWindow(page, now)
     if (newStart < window.from || newStart > window.to) return { ok: false, reason: 'taken' }
     // The call stays with its coach, also on a shared page (D-061).
@@ -886,15 +926,17 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
   const newEnd = new Date(newStart.getTime() + (b.endsAt.getTime() - b.startsAt.getTime()))
   let moved: Booking
   try {
-    const [row] = await db
+    const at = { membershipId: b.hostMembershipId, timezone: (await hostContext(b.hostMembershipId))?.timezone ?? 'UTC' }
+    const result = await withinDailyLimit(limit, at, newStart, now, (tx) => tx
       .update(bookings)
       // The guest didn't choose this time, so they can always cancel it for a full refund.
       .set({ startsAt: newStart, endsAt: newEnd, reminderSentAt: null, ...(host ? { refundCutoffHours: 0 } : {}) })
       // If someone else moved it a moment ago, this person was looking at the old time.
       .where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.startsAt, b.startsAt)))
-      .returning()
-    if (!row) return { ok: false, reason: 'closed' }
-    moved = row
+      .returning(), b.id)
+    if (result === 'full') return { ok: false, reason: 'taken' }
+    if (!result[0]) return { ok: false, reason: 'closed' }
+    moved = result[0]
   } catch (error) {
     if (isOverlap(error)) return { ok: false, reason: 'taken' }
     throw error

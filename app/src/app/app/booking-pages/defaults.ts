@@ -13,6 +13,8 @@ export interface PageDefaults {
   windowDays: number
   bufferBeforeMinutes: number
   bufferAfterMinutes: number
+  /** As typed; blank means no limit. */
+  maxPerDay: string
   active: boolean
   /** Dollars as typed, e.g. "45"; blank means free. */
   price: string
@@ -32,6 +34,7 @@ export const NEW_PAGE: PageDefaults = {
   windowDays: 30,
   bufferBeforeMinutes: 0,
   bufferAfterMinutes: 0,
+  maxPerDay: '',
   active: true,
   price: '',
   refundCutoffHours: 24,

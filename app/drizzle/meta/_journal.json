@@ -295,6 +295,13 @@
       "when": 1798153543950,
       "tag": "0041_hours_for_one_date",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798153783566,
+      "tag": "0042_daily_limit",
+      "breakpoints": true
     }
   ]
 }

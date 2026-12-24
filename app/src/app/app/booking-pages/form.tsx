@@ -147,6 +147,7 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
           <Field id="windowDays" label="Booking window (days)" type="number" min={1} max={365} defaultValue={v('windowDays')} hint="How far ahead guests can book." error={e.windowDays} />
           <Field id="bufferBeforeMinutes" label="Buffer before (minutes)" type="number" min={0} max={240} step={5} defaultValue={v('bufferBeforeMinutes')} hint="Free time needed before each booking." error={e.bufferBeforeMinutes} />
           <Field id="bufferAfterMinutes" label="Buffer after (minutes)" type="number" min={0} max={240} step={5} defaultValue={v('bufferAfterMinutes')} hint="Free time needed after each booking." error={e.bufferAfterMinutes} />
+          <Field id="maxPerDay" label="Most bookings a day" type="number" min={1} max={100} defaultValue={v('maxPerDay')} placeholder="No limit" hint={`Once you reach it, that day closes.${hostChoice ? ' With a group, each person has their own count.' : ''} Leave blank for no limit.`} error={e.maxPerDay} />
         </div>
       </fieldset>
       <fieldset className="grid gap-4 rounded-lg border p-4">

@@ -37,6 +37,7 @@ type Row = {
   window_days: number
   buffer_before_minutes: number
   buffer_after_minutes: number
+  max_per_day: number | null
   active: boolean
   price_cents: number | null
   refund_cutoff_hours: number
@@ -82,6 +83,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
     windowDays: p.window_days,
     bufferBeforeMinutes: p.buffer_before_minutes,
     bufferAfterMinutes: p.buffer_after_minutes,
+    maxPerDay: String(p.max_per_day ?? ''),
     active: p.active,
     price: p.price_cents == null ? '' : (p.price_cents / 100).toFixed(p.price_cents % 100 ? 2 : 0),
     refundCutoffHours: p.refund_cutoff_hours,

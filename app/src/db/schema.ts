@@ -621,6 +621,8 @@ export const bookingPages = pgTable(
     windowDays: integer('window_days').notNull().default(30),
     bufferBeforeMinutes: integer('buffer_before_minutes').notNull().default(0),
     bufferAfterMinutes: integer('buffer_after_minutes').notNull().default(0),
+    // The most bookings of this kind each host takes on one day of theirs (D-090). Null means no limit.
+    maxPerDay: integer('max_per_day'),
     active: boolean('active').notNull().default(true),
     // Paid calls (D-056): null means free. Whole US cents.
     priceCents: integer('price_cents'),
@@ -646,6 +648,7 @@ export const bookingPages = pgTable(
     check('booking_pages_description_length', sql`char_length(${t.description}) <= 1000`),
     check('booking_pages_duration', sql`${t.durationMinutes} between 5 and 480`),
     check('booking_pages_notice', sql`${t.minNoticeMinutes} between 0 and 43200`),
+    check('booking_pages_max_per_day', sql`${t.maxPerDay} is null or ${t.maxPerDay} between 1 and 100`),
     check('booking_pages_window', sql`${t.windowDays} between 1 and 365`),
     check('booking_pages_buffers', sql`${t.bufferBeforeMinutes} between 0 and 240 and ${t.bufferAfterMinutes} between 0 and 240`),
   ],

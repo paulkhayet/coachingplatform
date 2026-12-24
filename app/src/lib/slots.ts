@@ -110,6 +110,12 @@ export function zonedParts(instant: Date, timeZone: string) {
   return { year: p.year, month: p.month, day: p.day, hour: p.hour, minute: p.minute, second: p.second }
 }
 
+/** The calendar day an instant falls on in a time zone, like "2026-12-24". */
+export function localDay(instant: Date, timeZone: string) {
+  const p = zonedParts(instant, timeZone)
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
+}
+
 /** Minutes the time zone is ahead of UTC at that instant (e.g. -420 for Pacific daylight time). */
 function offsetMinutes(instant: Date, timeZone: string) {
   const p = zonedParts(instant, timeZone)

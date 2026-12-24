@@ -13,7 +13,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done (D-088). Checked with database tests (times offered, emails, calendar event, two people moving it at once) and by moving a real booking on dev with a message, at both widths.
 - [x] 3. **Hours for one date.** Set different or extra hours on a chosen date, on top of weekly hours and time off. Covered by slot tests, including clock changes.
   - Done (D-089). Checked with slot tests (both clock changes, far-off time zones, time off, opening hours), database tests, and on dev: opened a Saturday, saw only that Saturday offered to guests, then removed it. Both widths.
-- [ ] 4. **Daily limit.** An optional most-bookings-per-day on an event type, which holds when two people book at once.
+- [x] 4. **Daily limit.** An optional most-bookings-per-day on an event type, which holds when two people book at once.
+  - Done (D-090). Checked with database tests (five people booking the same day at the same moment, days in the host's own time zone, cancelling, moving) and on dev: set a limit of 1 and saw the day with a booking close for guests. Both widths.
 - [ ] 5. **Guest phone number.** Phone-call event types ask for it. It shows on the booking, in the host's email and in the CSV.
 - [ ] 6. **Repairs in the background.** Retry calendar updates that failed, clear unpaid holds that ran out, and email the host once when Google needs reconnecting.
 - [ ] 7. **Search bookings** by guest name or email, across upcoming, past and cancelled.
@@ -55,6 +56,8 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - **2. Hours.** The host can only pick times inside their weekly hours. To use another time, they change their hours for that date first (item 3).
 - **3. What a date's hours replace.** They replace the weekly hours that day, including any hours set just for one business. Picking a date starts from the usual hours, so adding an extra block is quick. Up to a year ahead.
 - **3. Time off wins.** If the date falls in time off, it stays blocked and the page says so when you save.
+- **4. What counts.** Confirmed bookings and ones being paid for, of that event type only, in the host's own day. With a group, each person has their own count.
+- **4. Hosts can go over it** when they move a booking themselves. Guests can't.
 
 ## Noticed
 

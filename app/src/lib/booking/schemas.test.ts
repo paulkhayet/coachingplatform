@@ -12,6 +12,7 @@ const page = {
   windowDays: '30',
   bufferBeforeMinutes: '0',
   bufferAfterMinutes: '15',
+  maxPerDay: '',
   active: true,
 }
 
@@ -20,6 +21,12 @@ describe('booking page validation', () => {
     const parsed = bookingPageSchema.parse(page)
     expect(parsed.durationMinutes).toBe(30)
     expect(parsed.bufferAfterMinutes).toBe(15)
+  })
+
+  it('takes a daily limit, or none', () => {
+    const limit = (maxPerDay: string) => bookingPageSchema.safeParse({ ...page, maxPerDay })
+    expect([limit(''), limit(' '), limit('3')].map((r) => r.data?.maxPerDay)).toEqual([null, null, 3])
+    expect(['0', '-1', '2.5', '101', 'lots'].map((v) => limit(v).success)).toEqual([false, false, false, false, false])
   })
 
   it('rejects bad links, lengths and buffers', () => {

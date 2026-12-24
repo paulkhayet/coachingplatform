@@ -1,0 +1,2 @@
+ALTER TABLE "booking_pages" ADD COLUMN "max_per_day" integer;--> statement-breakpoint
+ALTER TABLE "booking_pages" ADD CONSTRAINT "booking_pages_max_per_day" CHECK ("booking_pages"."max_per_day" is null or "booking_pages"."max_per_day" between 1 and 100);

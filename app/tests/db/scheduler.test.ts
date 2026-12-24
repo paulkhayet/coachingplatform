@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, availableStarts, cancelBooking, findPublicPage, guestCalendarFile, rescheduleBooking, timesToMoveTo } from '@/lib/booking/server'
+import { afterConfirmed, availableStarts, bookCall, cancelBooking, findPublicPage, guestCalendarFile, rescheduleBooking, timesToMoveTo } from '@/lib/booking/server'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 // The scheduler's server functions against a real database (D-087 on). Row-level security is in rls.test.ts.
@@ -195,6 +195,43 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       for (const hours of ['[]', '{}', '"x"']) {
         await expect(as(sql, eve.id, (tx) => tx`INSERT INTO public.availability_date_hours (user_id, date, hours) VALUES (${eve.id}, '2031-06-08', ${hours}::text::jsonb)`)).rejects.toThrow(/availability_date_hours_ranges/)
       }
+    })
+  })
+
+  describe('daily limit (D-090)', () => {
+    let hana: Person
+    beforeAll(async () => {
+      hana = await person('Hana Mori', 'America/Los_Angeles')
+      await sql`UPDATE public.booking_pages SET max_per_day = 2, min_notice_minutes = 0 WHERE id = ${hana.page}`
+    })
+    const page = async () => (await findPublicPage(hana.slug, hana.pageSlug))!
+    const guest = (start: string, email = `g${Math.random()}@example.com`) => ({ start, name: 'Gus', email, notes: '', timezone: 'UTC', website: '' })
+    const offered = async (day: string) => (await availableStarts((await page()).page, new Date(`${day}T12:00:00Z`), new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000 - 1), now)).starts.length
+
+    it('gives out a day’s last place once, however many people ask at the same moment', async () => {
+      const pub = await page()
+      const results = await Promise.all(['16:00', '17:00', '18:00', '19:00', '20:00'].map((t) => bookCall(pub, guest(`2031-06-04T${t}:00Z`), { answers: [] }, now)))
+      expect(results.filter((r) => r.ok)).toHaveLength(2)
+      expect(results.filter((r) => !r.ok)).toEqual(Array(3).fill({ ok: false, reason: 'taken' }))
+      // That day is closed; the next is open.
+      expect([await offered('2031-06-04'), await offered('2031-06-05')]).toEqual([0, 16])
+    })
+
+    it('counts the host’s own days, and opens a day again when someone cancels', async () => {
+      // 5 p.m. on the 6th in Los Angeles is already the 7th in UTC, but it's the same working day.
+      await book(hana, '2031-06-06T16:00:00Z')
+      const late = await book(hana, '2031-06-07T00:00:00Z')
+      expect(await offered('2031-06-06')).toBe(0)
+      await cancelBooking(late, 'guest', now)
+      expect(await offered('2031-06-06')).toBe(15)
+    })
+
+    it('stops guests moving onto a full day, but lets them move within it, and the host go over', async () => {
+      const [a] = await sql`SELECT id, starts_at FROM public.bookings WHERE booking_page_id = ${hana.page} AND starts_at BETWEEN '2031-06-04T12:00Z' AND '2031-06-05T06:00Z' AND status = 'confirmed' ORDER BY starts_at LIMIT 1`
+      const other = await book(hana, '2031-06-09T16:00:00Z')
+      expect(await rescheduleBooking(other, new Date('2031-06-04T22:00:00Z'), now)).toEqual({ ok: false, reason: 'taken' })
+      expect(await rescheduleBooking(a.id, new Date('2031-06-04T22:00:00Z'), now)).toEqual({ ok: true })
+      expect(await rescheduleBooking(other, new Date('2031-06-04T23:00:00Z'), now, { userId: hana.id })).toEqual({ ok: true })
     })
   })
 })
