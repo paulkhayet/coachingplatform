@@ -288,6 +288,13 @@
       "when": 1798153192354,
       "tag": "0040_guest_calendar_files",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798153543950,
+      "tag": "0041_hours_for_one_date",
+      "breakpoints": true
     }
   ]
 }

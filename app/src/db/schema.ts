@@ -535,6 +535,29 @@ export const availabilityTimeOff = pgTable(
   ],
 )
 
+export type TimeRange = { start: number; end: number }
+
+/**
+ * A person's hours on one date (D-089), used instead of their weekly hours for every business they work with.
+ * Wall-clock minutes in their own time zone, like weekly hours. Private to them.
+ */
+export const availabilityDateHours = pgTable(
+  'availability_date_hours',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    date: date('date').notNull(),
+    hours: jsonb('hours').$type<TimeRange[]>().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.date] }),
+    // Nested, because Postgres may check the length first and that fails on anything but an array.
+    check('availability_date_hours_ranges', sql`case when jsonb_typeof(${t.hours}) = 'array' then jsonb_array_length(${t.hours}) between 1 and 10 else false end`),
+  ],
+)
+
 /**
  * A person's arrangement with one business (D-057, D-059): their own weekly hours for that business
  * (null means their default hours), and which of their calendars its bookings go into (null = default).

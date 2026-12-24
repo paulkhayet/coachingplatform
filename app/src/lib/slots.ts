@@ -4,7 +4,7 @@
 // 9:00 start stays 9:00 local across daylight-saving changes. Everything else here is in UTC instants.
 
 import { z } from 'zod'
-import type { WeeklyWindow } from '@/db/schema'
+import type { TimeRange, WeeklyWindow } from '@/db/schema'
 
 export const MINUTES_PER_DAY = 24 * 60
 const MS_PER_MINUTE = 60_000
@@ -47,20 +47,24 @@ export function parseWeeklyHours(value: unknown): WeeklyWindow[] {
   return parsed.success ? parsed.data : []
 }
 
-/** "Mon 9:00 AM–5:00 PM, Fri 9:00 AM–12:00 PM" for showing a weekly schedule in a sentence. */
 /** Until someone saves their own weekly hours they work weekdays 9 to 5, in their business's time zone. */
 export const DEFAULT_WEEKLY_HOURS: WeeklyWindow[] = [1, 2, 3, 4, 5].map((day) => ({ day, start: 9 * 60, end: 17 * 60 }))
 
+const clockLabel = (m: number) => {
+  const h = Math.floor(m / 60) % 24
+  return `${((h + 11) % 12) + 1}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+/** "9:00 AM–12:00 PM and 1:00 PM–5:00 PM": one day's hours. */
+export const describeRanges = (ranges: TimeRange[]) => [...ranges].sort((a, b) => a.start - b.start).map((r) => `${clockLabel(r.start)}–${clockLabel(r.end)}`).join(' and ')
+
+/** "Mon 9:00 AM–5:00 PM, Fri 9:00 AM–12:00 PM" for showing a weekly schedule in a sentence. */
 export function describeHours(weekly: WeeklyWindow[]) {
   const short = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-  const t = (m: number) => {
-    const h = Math.floor(m / 60) % 24
-    return `${((h + 11) % 12) + 1}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
-  }
   const order = [1, 2, 3, 4, 5, 6, 0]
   // Each day's hours as text, then consecutive days with the same hours joined: "Mon–Fri 9:00 AM–5:00 PM".
   const days = order
-    .map((day) => ({ day, text: weekly.filter((w) => w.day === day).sort((a, b) => a.start - b.start).map((w) => `${t(w.start)}–${w.end === MINUTES_PER_DAY ? '12:00 AM' : t(w.end)}`).join(' and ') }))
+    .map((day) => ({ day, text: describeRanges(weekly.filter((w) => w.day === day)) }))
   const runs: { from: number; to: number; text: string }[] = []
   days.forEach(({ day, text }, i) => {
     if (!text) return
@@ -147,12 +151,30 @@ function localDates(from: Date, to: Date, timeZone: string) {
 
 // ── Availability ─────────────────────────────────────────────────────────────────────────────────────
 
-/** The coach's open intervals between `from` and `to`: weekly hours minus time off, merged and clipped. */
-export function openIntervals(weekly: WeeklyWindow[], timeZone: string, from: Date, to: Date, timeOff: Interval[] = []): Interval[] {
+/** Hours on particular dates (D-089), as "2026-12-24" → that day's hours. */
+export type DateHours = Map<string, TimeRange[]>
+
+/** Which weekday a date like "2026-12-24" falls on, or null if there's no such date. */
+export function weekdayOf(date: string): number | null {
+  const [y, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)?.slice(1).map(Number) ?? []
+  const at = new Date(Date.UTC(y, m - 1, d))
+  return at.getUTCMonth() === m - 1 && at.getUTCDate() === d ? at.getUTCDay() : null
+}
+
+/** Saved hours for dates. A date whose hours can't be read has none, rather than its usual ones: unknown isn't free. */
+export function parseDateHours(rows: { date: string; hours: unknown }[]): DateHours {
+  return new Map(rows.map((r) => [r.date, parseWeeklyHours(Array.isArray(r.hours) ? r.hours.map((h) => ({ ...h, day: 0 })) : r.hours).map(({ start, end }) => ({ start, end }))]))
+}
+
+/**
+ * The coach's open intervals between `from` and `to`: weekly hours (or a date's own, where it has them) minus
+ * time off, merged and clipped.
+ */
+export function openIntervals(weekly: WeeklyWindow[], timeZone: string, from: Date, to: Date, timeOff: Interval[] = [], dateHours?: DateHours): Interval[] {
   const raw: Interval[] = []
   for (const d of localDates(from, to, timeZone)) {
-    for (const w of weekly) {
-      if (w.day !== d.weekday) continue
+    const own = dateHours?.get(`${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`)
+    for (const w of own ?? weekly.filter((x) => x.day === d.weekday)) {
       const start = zonedTime(d.year, d.month, d.day, w.start, timeZone)
       const end = w.end === MINUTES_PER_DAY ? zonedTime(d.year, d.month, d.day + 1, 0, timeZone) : zonedTime(d.year, d.month, d.day, w.end, timeZone)
       const s = Math.max(start.getTime(), from.getTime())
@@ -165,8 +187,8 @@ export function openIntervals(weekly: WeeklyWindow[], timeZone: string, from: Da
 
 /**
  * The hours one business can book a person (D-059): their own hours for that business, or their default
- * hours if they haven't set any, kept inside the business's opening hours, minus their time off. Each
- * schedule is wall-clock time in its own zone (the person's, the business's).
+ * hours if they haven't set any, kept inside the business's opening hours, minus their time off. Hours they
+ * set for a date (D-089) replace either of theirs that day. Each schedule is wall-clock time in its own zone (the person's, the business's).
  */
 export function hoursForBusiness(opts: {
   personTimezone: string
@@ -179,8 +201,9 @@ export function hoursForBusiness(opts: {
   from: Date
   to: Date
   timeOff?: Interval[]
+  dateHours?: DateHours
 }): Interval[] {
-  const mine = openIntervals(opts.businessHours ?? opts.defaultHours, opts.personTimezone, opts.from, opts.to, opts.timeOff ?? [])
+  const mine = openIntervals(opts.businessHours ?? opts.defaultHours, opts.personTimezone, opts.from, opts.to, opts.timeOff ?? [], opts.dateHours)
   return opts.openingHours ? intersect(mine, openIntervals(opts.openingHours, opts.businessTimezone, opts.from, opts.to)) : mine
 }
 

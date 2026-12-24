@@ -4,12 +4,12 @@ import { cache } from 'react'
 import { and, eq, gt, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
 import {
-  availabilitySchedules, availabilityTimeOff, bookings, businesses, clientCreditPayments, coachPayRates, coachingClients, googleCalendarConnections,
+  availabilityDateHours, availabilitySchedules, availabilityTimeOff, bookings, businesses, clientCreditPayments, coachPayRates, coachingClients, googleCalendarConnections,
   inquiries, membershipAvailability, memberships, profiles, type MemberRole,
 } from '@/db/schema'
 import { workspacePlan } from '@/lib/billing/server'
 import { canSeeFinances, canUseDashboard } from '@/lib/roles'
-import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, parseWeeklyHours, type Interval } from '@/lib/slots'
+import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, parseDateHours, parseWeeklyHours, type Interval } from '@/lib/slots'
 import { requireCoaching } from '@/lib/workspace'
 import type { AttentionFacts } from './attention'
 import { localDay, type FinanceFacts, type PeriodFact } from './finance'
@@ -80,12 +80,14 @@ export const loadCoachLoads = cache(async (businessId: string): Promise<CoachLoa
   if (!coaches.length) return []
   const userIds = coaches.map((c) => c.userId)
   const ids = coaches.map((c) => c.id)
-  const [[business], offered, schedules, timeOff, booked, clients, recent, calendars] = await Promise.all([
+  const [[business], offered, schedules, timeOff, dates, booked, clients, recent, calendars] = await Promise.all([
     db.select({ timezone: businesses.timezone, openingHours: businesses.openingHours }).from(businesses).where(eq(businesses.id, businessId)),
     db.select({ membershipId: membershipAvailability.membershipId, hours: membershipAvailability.offeredHours }).from(membershipAvailability).where(inArray(membershipAvailability.membershipId, ids)),
     db.select().from(availabilitySchedules).where(inArray(availabilitySchedules.userId, userIds)),
     db.select({ userId: availabilityTimeOff.userId, start: availabilityTimeOff.startsAt, end: availabilityTimeOff.endsAt }).from(availabilityTimeOff)
       .where(and(inArray(availabilityTimeOff.userId, userIds), lt(availabilityTimeOff.startsAt, to), gt(availabilityTimeOff.endsAt, now))),
+    db.select({ userId: availabilityDateHours.userId, date: availabilityDateHours.date, hours: availabilityDateHours.hours }).from(availabilityDateHours)
+      .where(and(inArray(availabilityDateHours.userId, userIds), gte(availabilityDateHours.date, new Date(now.getTime() - DAY_MS).toISOString().slice(0, 10)))),
     db.select({ userId: bookings.hostUserId, membershipId: bookings.hostMembershipId, start: bookings.startsAt, end: bookings.endsAt }).from(bookings)
       .where(and(inArray(bookings.hostUserId, userIds), lt(bookings.startsAt, to), gt(bookings.endsAt, now),
         or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now))))),
@@ -107,6 +109,7 @@ export const loadCoachLoads = cache(async (businessId: string): Promise<CoachLoa
       businessTimezone: business.timezone,
       from: now, to,
       timeOff: timeOff.filter((t) => t.userId === c.userId),
+      dateHours: parseDateHours(dates.filter((d) => d.userId === c.userId)),
     })
     const busy = booked.filter((b) => b.userId === c.userId)
     const openMinutes = Math.round(minutes(open))

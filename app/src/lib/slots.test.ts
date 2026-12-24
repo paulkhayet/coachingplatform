@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookableStarts, formatClock, merge, openIntervals, parseClock, subtract, weeklyHoursSchema, zonedTime } from './slots'
+import { bookableStarts, formatClock, hoursForBusiness, merge, openIntervals, parseClock, parseDateHours, subtract, weekdayOf, weeklyHoursSchema, zonedTime } from './slots'
 
 const iso = (d: Date) => d.toISOString()
 const at = (s: string) => new Date(s)
@@ -156,5 +156,55 @@ describe('default hours', () => {
     const open = hoursForBusiness({ personTimezone: 'America/New_York', defaultHours: DEFAULT_WEEKLY_HOURS, businessHours: null, openingHours: null, businessTimezone: 'America/New_York', from: new Date('2026-11-16T05:00:00Z'), to: new Date('2026-11-23T05:00:00Z') })
     expect(open).toHaveLength(5)
     expect(open[0]).toEqual({ start: new Date('2026-11-16T14:00:00Z'), end: new Date('2026-11-16T22:00:00Z') })
+  })
+})
+
+describe('hours for one date (D-089)', () => {
+  const weekdays9to5 = [1, 2, 3, 4, 5].map((day) => ({ day, start: 9 * 60, end: 17 * 60 }))
+  const on = (date: string, ...hours: [number, number][]) => parseDateHours([{ date, hours: hours.map(([start, end]) => ({ start: start * 60, end: end * 60 })) }])
+  const show = (open: { start: Date; end: Date }[]) => open.map((i) => [iso(i.start), iso(i.end)])
+
+  it('replaces the usual hours that day only, and opens days that are usually closed', () => {
+    const from = at('2026-11-06T05:00:00Z') // Fri 0:00 EST
+    const to = at('2026-11-10T05:00:00Z')
+    const dates = new Map([...on('2026-11-06', [10, 12], [18, 20]), ...on('2026-11-07', [10, 11])])
+    expect(show(openIntervals(weekdays9to5, NY, from, to, [], dates))).toEqual([
+      ['2026-11-06T15:00:00.000Z', '2026-11-06T17:00:00.000Z'],
+      ['2026-11-06T23:00:00.000Z', '2026-11-07T01:00:00.000Z'],
+      ['2026-11-07T15:00:00.000Z', '2026-11-07T16:00:00.000Z'], // Saturday
+      ['2026-11-09T14:00:00.000Z', '2026-11-09T22:00:00.000Z'], // Monday as usual
+    ])
+  })
+
+  it('keeps clock times when the clocks change that day', () => {
+    // 2027-03-14 loses 2:00 to 3:00 a.m., so 1:00 to 4:00 is only two hours long.
+    const spring = openIntervals([], NY, at('2027-03-13T00:00:00Z'), at('2027-03-16T00:00:00Z'), [], on('2027-03-14', [1, 4]))
+    expect(show(spring)).toEqual([['2027-03-14T06:00:00.000Z', '2027-03-14T08:00:00.000Z']])
+    expect(bookableStarts(spring, { durationMinutes: 60, now: at('2027-03-01T00:00:00Z') }).map(iso)).toEqual(['2027-03-14T06:00:00.000Z', '2027-03-14T06:30:00.000Z', '2027-03-14T07:00:00.000Z'])
+    // 2026-11-01 repeats 1:00 to 2:00 a.m., so midnight to 3:00 is four hours long.
+    expect(show(openIntervals([], NY, at('2026-10-31T00:00:00Z'), at('2026-11-03T00:00:00Z'), [], on('2026-11-01', [0, 3])))).toEqual([['2026-11-01T04:00:00.000Z', '2026-11-01T08:00:00.000Z']])
+    // Afternoon hours on both of those days read as set.
+    expect(show(openIntervals([], NY, at('2027-03-13T00:00:00Z'), at('2027-03-16T00:00:00Z'), [], on('2027-03-14', [13, 24])))).toEqual([['2027-03-14T17:00:00.000Z', '2027-03-15T04:00:00.000Z']])
+  })
+
+  it('reads the date in the person’s time zone, not in UTC', () => {
+    const open = (zone: string) => show(openIntervals([], zone, at('2027-01-08T00:00:00Z'), at('2027-01-13T00:00:00Z'), [], on('2027-01-10', [8, 9])))
+    expect(open('Pacific/Kiritimati')).toEqual([['2027-01-09T18:00:00.000Z', '2027-01-09T19:00:00.000Z']])
+    expect(open('Pacific/Pago_Pago')).toEqual([['2027-01-10T19:00:00.000Z', '2027-01-10T20:00:00.000Z']])
+  })
+
+  it('still minds time off and the business’s opening hours', () => {
+    const open = hoursForBusiness({
+      personTimezone: LA, defaultHours: weekdays9to5, businessHours: null, openingHours: weekdays9to5, businessTimezone: NY,
+      from: at('2026-11-09T05:00:00Z'), to: at('2026-11-10T05:00:00Z'), dateHours: on('2026-11-09', [6, 12]),
+      timeOff: [{ start: at('2026-11-09T15:00:00Z'), end: at('2026-11-09T16:00:00Z') }],
+    })
+    // 6:00 to 12:00 Pacific is 9:00 to 15:00 Eastern, less an hour off.
+    expect(show(open)).toEqual([['2026-11-09T14:00:00.000Z', '2026-11-09T15:00:00.000Z'], ['2026-11-09T16:00:00.000Z', '2026-11-09T20:00:00.000Z']])
+  })
+
+  it('closes a date whose hours can’t be read, and knows real dates', () => {
+    expect(openIntervals(weekdays9to5, NY, at('2026-11-09T05:00:00Z'), at('2026-11-10T05:00:00Z'), [], parseDateHours([{ date: '2026-11-09', hours: 'broken' }]))).toEqual([])
+    expect(['2026-12-24', '2028-02-29', '2027-02-29', '2026-13-01', '', 'soon'].map(weekdayOf)).toEqual([4, 2, null, null, null, null])
   })
 })

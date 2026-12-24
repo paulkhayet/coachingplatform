@@ -1,8 +1,9 @@
 import 'server-only'
 import { cache } from 'react'
-import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
+import { and, between, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import {
+  availabilityDateHours,
   availabilitySchedules,
   availabilityTimeOff,
   bookingPageHosts,
@@ -24,7 +25,7 @@ import { onPaidPlan, workspacePlan } from '@/lib/billing/server'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { isTimeZone } from '@/lib/time-zones'
 import { SLUG_PATTERN } from '@/lib/validation'
-import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, parseWeeklyHours, subtract, zonedTime, type Interval } from '@/lib/slots'
+import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, parseDateHours, parseWeeklyHours, subtract, zonedTime, type Interval } from '@/lib/slots'
 import { unpaidDeadline } from '@/lib/clients/credits'
 import { cancelCoachingForDepartedHost, cancelUnpaidReservation } from '@/lib/clients/sessions'
 import { busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
@@ -185,9 +186,12 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
   const host = await hostContext(membershipId)
   if (!host) return null
   const holding = or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now)))
-  const [[saved], timeOff, booked, connection] = await Promise.all([
+  // Their date may be a day either side of ours, so look a little wider.
+  const dateNear = (at: Date, days: number) => new Date(at.getTime() + days * DAY_MS).toISOString().slice(0, 10)
+  const [[saved], timeOff, dates, booked, connection] = await Promise.all([
     db.select().from(availabilitySchedules).where(eq(availabilitySchedules.userId, host.userId)).limit(1),
     db.select({ start: availabilityTimeOff.startsAt, end: availabilityTimeOff.endsAt }).from(availabilityTimeOff).where(and(eq(availabilityTimeOff.userId, host.userId), lt(availabilityTimeOff.startsAt, open.to), gt(availabilityTimeOff.endsAt, open.from))),
+    db.select({ date: availabilityDateHours.date, hours: availabilityDateHours.hours }).from(availabilityDateHours).where(and(eq(availabilityDateHours.userId, host.userId), between(availabilityDateHours.date, dateNear(open.from, -1), dateNear(open.to, 1)))),
     db
       .select({ start: bookings.startsAt, end: bookings.endsAt })
       .from(bookings)
@@ -225,6 +229,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
     from: open.from,
     to: open.to,
     timeOff,
+    dateHours: parseDateHours(dates),
   })
   return { open: openHours, busy }
 }

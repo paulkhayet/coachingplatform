@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, cancelBooking, guestCalendarFile, rescheduleBooking, timesToMoveTo } from '@/lib/booking/server'
+import { afterConfirmed, availableStarts, cancelBooking, findPublicPage, guestCalendarFile, rescheduleBooking, timesToMoveTo } from '@/lib/booking/server'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 // The scheduler's server functions against a real database (D-087 on). Row-level security is in rls.test.ts.
@@ -166,6 +166,35 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       await cancelBooking(id, 'guest', now)
       expect(await move('2031-06-06T10:00:00Z')).toEqual({ ok: false, reason: 'closed' })
       expect(outside.sendEmail.mock.calls.filter((c) => (c[1] as EmailMessage).subject.startsWith('New time'))).toHaveLength(1)
+    })
+  })
+
+  describe('hours for one date (D-089)', () => {
+    let dana: Person
+    let eve: Person
+    beforeAll(async () => {
+      dana = await person('Dana Ito', 'Asia/Tokyo')
+      eve = await person('Eve Roy')
+    })
+
+    it('offers guests that date’s hours in place of the usual ones', async () => {
+      // Saturday the 7th, 20:00 to 21:00 in Tokyo.
+      await as(sql, dana.id, (tx) => tx`INSERT INTO public.availability_date_hours (user_id, date, hours) VALUES (${dana.id}, '2031-06-07', ${tx.json([{ start: 1200, end: 1260 }])})`)
+      const { page } = (await findPublicPage(dana.slug, dana.pageSlug))!
+      const on = async (from: string, to: string) => (await availableStarts(page, new Date(from), new Date(to), now)).starts.map((s) => s.toISOString())
+      expect(await on('2031-06-07T00:00:00Z', '2031-06-08T00:00:00Z')).toEqual(['2031-06-07T11:00:00.000Z', '2031-06-07T11:30:00.000Z'])
+      // Asking about the moment itself, as booking does, finds it too.
+      expect(await on('2031-06-07T11:30:00Z', '2031-06-07T11:30:00Z')).toHaveLength(1)
+      expect(await on('2031-06-09T00:00:00Z', '2031-06-09T08:00:00Z')).toHaveLength(16)
+    })
+
+    it('keeps them private, and refuses nonsense', async () => {
+      expect(await as(sql, eve.id, (tx) => tx`SELECT date FROM public.availability_date_hours`)).toEqual([])
+      expect(await as(sql, null, (tx) => tx`SELECT date FROM public.availability_date_hours`)).toEqual([])
+      await expect(as(sql, eve.id, (tx) => tx`INSERT INTO public.availability_date_hours (user_id, date, hours) VALUES (${dana.id}, '2031-06-08', '[{"start":0,"end":60}]')`)).rejects.toThrow(/row-level security/)
+      for (const hours of ['[]', '{}', '"x"']) {
+        await expect(as(sql, eve.id, (tx) => tx`INSERT INTO public.availability_date_hours (user_id, date, hours) VALUES (${eve.id}, '2031-06-08', ${hours}::text::jsonb)`)).rejects.toThrow(/availability_date_hours_ranges/)
+      }
     })
   })
 })

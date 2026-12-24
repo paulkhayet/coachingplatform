@@ -6,16 +6,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { timeZoneLabel } from '@/lib/time-zones'
-import { parseWeeklyHours, subtract, zonedParts, zonedTime, type Interval } from '@/lib/slots'
+import { describeRanges, parseDateHours, parseWeeklyHours, subtract, zonedParts, zonedTime, type Interval } from '@/lib/slots'
 import { busyTimes } from '@/lib/google/calendar'
 import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
-import { BusinessOfferForm, TimeOffForm, WeeklyHoursForm } from './forms'
+import { BusinessOfferForm, DateHoursForm, TimeOffForm, WeeklyHoursForm } from './forms'
 import { listCalendars, type CalendarSummary } from '@/lib/google/calendar'
 import { DEFAULT_WEEKLY_HOURS, describeHours, hoursForBusiness } from '@/lib/slots'
 import { adminDb } from '@/db/server'
 import { bookings } from '@/db/schema'
 import { and, eq, gt, inArray, lt } from 'drizzle-orm'
-import { removeTimeOff } from './actions'
+import { removeDateHours, removeTimeOff } from './actions'
 
 export const metadata: Metadata = { title: 'Availability' }
 
@@ -26,7 +26,7 @@ export default async function AvailabilityPage() {
   const supabase = await createClient()
   const now = new Date()
   // Hours, time off and calendar belong to the person, across all their businesses (D-057).
-  const [{ data: schedule }, { data: timeOff }, { data: offer }, { data: biz }] = await Promise.all([
+  const [{ data: schedule }, { data: timeOff }, { data: savedDates }, { data: offer }, { data: biz }] = await Promise.all([
     supabase.from('availability_schedules').select('timezone, weekly_hours').eq('user_id', user.id).maybeSingle<{ timezone: string; weekly_hours: unknown }>(),
     supabase.from('availability_time_off')
       .select('id, starts_at, ends_at, note')
@@ -34,6 +34,12 @@ export default async function AvailabilityPage() {
       .gt('ends_at', now.toISOString())
       .order('starts_at')
       .returns<{ id: string; starts_at: string; ends_at: string; note: string | null }[]>(),
+    supabase.from('availability_date_hours')
+      .select('date, hours')
+      .eq('user_id', user.id)
+      .gte('date', new Date(now.getTime() - 24 * 3600_000).toISOString().slice(0, 10))
+      .order('date')
+      .returns<{ date: string; hours: unknown }[]>(),
     supabase.from('membership_availability').select('offered_hours, destination_calendar_id').eq('membership_id', membership.id).maybeSingle<{ offered_hours: unknown; destination_calendar_id: string | null }>(),
     supabase.from('businesses').select('opening_hours').eq('id', business.id).maybeSingle<{ opening_hours: unknown }>(),
   ])
@@ -51,6 +57,8 @@ export default async function AvailabilityPage() {
 
   // Preview: what's open from now to the end of the 7th day, after time off.
   const today = zonedParts(now, timezone)
+  const todayDate = [today.year, String(today.month).padStart(2, '0'), String(today.day).padStart(2, '0')].join('-')
+  const dateHours = parseDateHours((savedDates ?? []).filter((d) => d.date >= todayDate))
   const until = zonedTime(today.year, today.month, today.day + PREVIEW_DAYS, 0, timezone)
   // (The preview shows open ranges, not start times, so clipping at "now" is right here.)
   // D-059: your hours for this business (or your default hours), inside its opening hours, minus time off.
@@ -63,6 +71,7 @@ export default async function AvailabilityPage() {
     from: now,
     to: until,
     timeOff: (timeOff ?? []).map((t) => ({ start: new Date(t.starts_at), end: new Date(t.ends_at) })),
+    dateHours,
   })
   // Busy times from Google Calendar, when connected. If Google can't be read, say so rather than guess.
   let calendarBusy: 'none' | 'applied' | 'failed' = 'none'
@@ -94,6 +103,8 @@ export default async function AvailabilityPage() {
   const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric' })
   const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' })
   const dateTimeFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  // A date has no time zone, so read it as UTC and show it as UTC.
+  const dateFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
   const byDay = new Map<string, string[]>()
   for (const iv of open) {
     const key = dayFmt.format(iv.start)
@@ -142,7 +153,33 @@ export default async function AvailabilityPage() {
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Hours for one date</CardTitle>
+            <CardDescription>Open up an evening, or work a shorter day. These replace your usual hours on that date{multiBusiness ? ', for every business' : ''}{openingHours ? `, within the hours ${business.name} is open` : ''}. Times are {zoneLabel}.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-5">
+            {dateHours.size > 0 && (
+              <ul className="divide-y rounded-lg border text-sm">
+                {[...dateHours].map(([date, hours]) => (
+                  <li key={date} className="flex items-center gap-3 px-3 py-2">
+                    <div className="grid flex-1">
+                      <span>{dateFmt.format(new Date(`${date}T00:00:00Z`))}</span>
+                      <span className="text-muted-foreground text-xs">{describeRanges(hours) || 'No hours'}</span>
+                    </div>
+                    <form action={removeDateHours}>
+                      <input type="hidden" name="date" value={date} />
+                      <Button type="submit" variant="ghost" size="icon-sm" aria-label={`Go back to usual hours on ${dateFmt.format(new Date(`${date}T00:00:00Z`))}`}><Trash2 /></Button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <DateHoursForm timezone={timezone} weekly={offered ?? weekly} saved={Object.fromEntries(dateHours)} min={todayDate} />
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader>
             <CardTitle>Time off</CardTitle>

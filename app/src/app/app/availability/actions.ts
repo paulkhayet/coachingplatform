@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { isTimeZone } from '@/lib/time-zones'
-import { weeklyHoursSchema, zonedTime } from '@/lib/slots'
+import { weekdayOf, weeklyHoursSchema, zonedParts, zonedTime } from '@/lib/slots'
 
 // Every write goes through the signed-in user's Supabase client, so row-level security decides what can
 // be changed. A person's hours, time off and calendar belong to them across all their businesses (D-057);
@@ -15,6 +15,8 @@ import { weeklyHoursSchema, zonedTime } from '@/lib/slots'
 export interface AvailabilityState {
   ok?: boolean
   message?: string
+  /** The date that was just saved (D-089). */
+  date?: string
 }
 
 const timezoneSchema = z.string().refine(isTimeZone, 'Choose a time zone')
@@ -86,6 +88,57 @@ export async function removeTimeOff(formData: FormData) {
   if (!id.success) return
   const supabase = await createClient()
   await supabase.from('availability_time_off').delete().eq('id', id.data).eq('user_id', user.id)
+  revalidatePath(PATH)
+}
+
+/**
+ * Hours for one date (D-089), used instead of the weekly hours that day. Saving a date again replaces it.
+ * The date is one in the person's own time zone.
+ */
+export async function saveDateHours(_prev: AvailabilityState, formData: FormData): Promise<AvailabilityState> {
+  const { user } = await requireWorkspace()
+  const tz = timezoneSchema.safeParse(formData.get('timezone'))
+  const date = String(formData.get('date') ?? '')
+  const day = weekdayOf(date)
+  if (!tz.success || day === null) return { message: 'Choose a date.' }
+  const today = zonedParts(new Date(), tz.data)
+  const [y, m, d] = date.split('-').map(Number)
+  const away = Date.UTC(y, m - 1, d) - Date.UTC(today.year, today.month - 1, today.day)
+  if (away < 0) return { message: 'That date has passed. Choose another.' }
+  if (away > 366 * 24 * 3600_000) return { message: 'Choose a date within the next year.' }
+  let raw: unknown
+  try {
+    raw = JSON.parse(String(formData.get('hours') ?? '[]'))
+  } catch {
+    return { message: 'Something went wrong reading the hours. Try again.' }
+  }
+  const hours = weeklyHoursSchema.safeParse(Array.isArray(raw) ? raw.map((h) => ({ ...h, day })) : raw)
+  if (!hours.success) return { message: hours.error.issues[0]?.message ?? 'Check the hours.' }
+  if (hours.data.length === 0) return { message: 'Add at least one block of time. To take the day off, use Time off.' }
+  if (hours.data.length > 10) return { message: 'Use 10 blocks of time or fewer.' }
+
+  const supabase = await createClient()
+  const { error } = await supabase.from('availability_date_hours').upsert({
+    user_id: user.id,
+    date,
+    hours: hours.data.map(({ start, end }) => ({ start, end })).sort((a, b) => a.start - b.start),
+    updated_at: new Date().toISOString(),
+  })
+  if (error) return { message: 'We couldn’t save those hours. Try again in a moment.' }
+  // Time off still wins, which is easy to forget when opening up a day in the middle of it.
+  const { data: off } = await supabase.from('availability_time_off').select('id').eq('user_id', user.id)
+    .lt('starts_at', zonedTime(y, m, d, Math.max(...hours.data.map((h) => h.end)), tz.data).toISOString())
+    .gt('ends_at', zonedTime(y, m, d, Math.min(...hours.data.map((h) => h.start)), tz.data).toISOString()).limit(1)
+  revalidatePath(PATH)
+  return { ok: true, date, message: off?.length ? 'Saved, but you also have time off that day, and that still blocks you out.' : 'Hours saved for that date.' }
+}
+
+export async function removeDateHours(formData: FormData) {
+  const { user } = await requireWorkspace()
+  const date = String(formData.get('date') ?? '')
+  if (weekdayOf(date) === null) return
+  const supabase = await createClient()
+  await supabase.from('availability_date_hours').delete().eq('user_id', user.id).eq('date', date)
   revalidatePath(PATH)
 }
 

@@ -1,15 +1,15 @@
 'use client'
 
-import { useActionState, useState } from 'react'
+import { useActionState, useEffect, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TimeZoneSelect } from '@/components/time-zone-select'
-import { MINUTES_PER_DAY, WEEKDAYS, formatClock, parseClock } from '@/lib/slots'
-import type { WeeklyWindow } from '@/db/schema'
-import { addTimeOff, saveAvailability, saveBusinessOffer, type AvailabilityState } from './actions'
+import { MINUTES_PER_DAY, WEEKDAYS, formatClock, parseClock, weekdayOf } from '@/lib/slots'
+import type { TimeRange, WeeklyWindow } from '@/db/schema'
+import { addTimeOff, saveAvailability, saveBusinessOffer, saveDateHours, type AvailabilityState } from './actions'
 
 const selectClass =
   'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
@@ -18,18 +18,40 @@ const selectClass =
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 
 type Row = { start: string; end: string }
+const toRow = (r: TimeRange): Row => ({ start: formatClock(r.start), end: r.end === MINUTES_PER_DAY ? '24:00' : formatClock(r.end) })
+const fromRow = (r: Row): TimeRange => ({ start: parseClock(r.start) ?? -1, end: parseClock(r.end === '00:00' ? '24:00' : r.end) ?? -1 })
 
 export function useDays(initial: WeeklyWindow[]) {
   const [days, setDays] = useState<Record<number, Row[]>>(() => {
     const out: Record<number, Row[]> = {}
-    for (const w of initial) (out[w.day] ??= []).push({ start: formatClock(w.start), end: w.end === MINUTES_PER_DAY ? '24:00' : formatClock(w.end) })
+    for (const w of initial) (out[w.day] ??= []).push(toRow(w))
     return out
   })
   const update = (day: number, rows: Row[]) => setDays((d) => ({ ...d, [day]: rows }))
   const weekly: WeeklyWindow[] = DAY_ORDER.flatMap((day) =>
-    (days[day] ?? []).map((r) => ({ day, start: parseClock(r.start) ?? -1, end: parseClock(r.end === '00:00' ? '24:00' : r.end) ?? -1 })),
+    (days[day] ?? []).map((r) => ({ day, ...fromRow(r) })),
   )
   return { days, update, weekly }
+}
+
+/** From and until, as many times as needed, for one day. */
+function TimeRanges({ rows, label, onChange }: { rows: Row[]; label: string; onChange: (rows: Row[]) => void }) {
+  const change = (i: number, part: Partial<Row>) => onChange(rows.map((x, j) => (j === i ? { ...x, ...part } : x)))
+  return (
+    <>
+      {rows.map((r, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <Input type="time" step={900} value={r.start} aria-label={`${label} start`} className="w-32" onChange={(e) => change(i, { start: e.target.value })} />
+          <span className="text-muted-foreground text-sm">to</span>
+          <Input type="time" step={900} value={r.end === '24:00' ? '00:00' : r.end} aria-label={`${label} end`} className="w-32" onChange={(e) => change(i, { end: e.target.value })} />
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove these hours" onClick={() => onChange(rows.filter((_, j) => j !== i))}><X /></Button>
+        </div>
+      ))}
+      <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => onChange([...rows, { start: '13:00', end: '17:00' }])}>
+        <Plus /> Add hours
+      </Button>
+    </>
+  )
 }
 
 /** One row per weekday with any number of time ranges. */
@@ -46,20 +68,7 @@ export function DayRows({ days, update, offLabel = 'Unavailable' }: { days: Reco
               {WEEKDAYS[day]}
             </label>
             <div className="grid flex-1 gap-2">
-              {!on && <span className="text-muted-foreground pt-1.5 text-sm">{offLabel}</span>}
-              {rows.map((r, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <Input type="time" step={900} value={r.start} aria-label={`${WEEKDAYS[day]} start`} className="w-32" onChange={(e) => update(day, rows.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} />
-                  <span className="text-muted-foreground text-sm">to</span>
-                  <Input type="time" step={900} value={r.end === '24:00' ? '00:00' : r.end} aria-label={`${WEEKDAYS[day]} end`} className="w-32" onChange={(e) => update(day, rows.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} />
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove these hours" onClick={() => update(day, rows.filter((_, j) => j !== i))}><X /></Button>
-                </div>
-              ))}
-              {on && (
-                <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => update(day, [...rows, { start: '13:00', end: '17:00' }])}>
-                  <Plus /> Add hours
-                </Button>
-              )}
+              {on ? <TimeRanges rows={rows} label={WEEKDAYS[day]} onChange={(next) => update(day, next)} /> : <span className="text-muted-foreground pt-1.5 text-sm">{offLabel}</span>}
             </div>
           </div>
         )
@@ -121,6 +130,40 @@ export function BusinessOfferForm({ businessName, offered, personal, calendars, 
         </div>
       )}
       <Button type="submit" variant="outline" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>
+    </form>
+  )
+}
+
+/** Hours for one date (D-089). Picking a date starts from what applies that day, so adding an extra hour is quick. */
+export function DateHoursForm({ timezone, weekly, saved, min }: { timezone: string; weekly: WeeklyWindow[]; saved: Record<string, TimeRange[]>; min: string }) {
+  const [state, action, pending] = useActionState<AvailabilityState, FormData>(saveDateHours, {})
+  const [date, setDate] = useState('')
+  const [rows, setRows] = useState<Row[]>([])
+  const day = weekdayOf(date)
+  // Ready for the next one.
+  useEffect(() => { if (state.ok) setDate('') }, [state])
+  const pick = (next: string) => {
+    setDate(next)
+    const usual = saved[next] ?? weekly.filter((w) => w.day === weekdayOf(next))
+    setRows(usual.length ? usual.map(toRow) : [{ start: '09:00', end: '12:00' }])
+  }
+  return (
+    <form action={action} className="grid gap-3">
+      <input type="hidden" name="timezone" value={timezone} />
+      <input type="hidden" name="hours" value={JSON.stringify(rows.map(fromRow))} />
+      {/* "Saved" goes away once that date is removed again. */}
+      {state.message && (!state.date || saved[state.date]) && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
+      <div className="grid gap-1.5 justify-self-start">
+        <Label htmlFor="date">Date</Label>
+        <Input id="date" name="date" type="date" min={min} required value={date} onChange={(e) => pick(e.target.value)} />
+      </div>
+      {day !== null && (
+        <div className="grid gap-2">
+          <p className="text-muted-foreground text-sm">Hours on this {WEEKDAYS[day]}</p>
+          <TimeRanges rows={rows} label={WEEKDAYS[day]} onChange={setRows} />
+        </div>
+      )}
+      <Button type="submit" variant="outline" className="justify-self-start" disabled={pending || day === null}>{pending ? 'Saving…' : 'Save for this date'}</Button>
     </form>
   )
 }
