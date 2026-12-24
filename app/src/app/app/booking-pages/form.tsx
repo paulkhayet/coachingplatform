@@ -11,7 +11,7 @@ import { bookingPath } from '@/lib/booking/links'
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
 import { MAX_QUESTIONS, QUESTION_TYPES, newQuestionId } from '@/lib/booking/questions'
-import { keepSelects } from '@/lib/forms'
+import { keepChoices } from '@/lib/forms'
 import { PLAN_PATH } from '@/lib/settings-paths'
 import type { BookingQuestion } from '@/db/schema'
 import type { BookingPageState } from './actions'
@@ -36,19 +36,32 @@ function Field({ id, label, error, hint, ...props }: { id: string; label: string
   )
 }
 
-/** Who takes the page's calls (D-061): shown to owners and administrators only. */
+type HostMode = 'one' | 'shared' | 'everyone'
+
+/** Who takes the page's calls (D-061, D-095): shown to owners and administrators only. */
 export interface HostChoice {
   options: { id: string; name: string }[]
-  mode: 'one' | 'shared'
+  mode: HostMode
   hostId: string
   pool: string[]
   businessName: string
 }
 
 function HostPicker({ choice, values, error }: { choice: HostChoice; values?: Record<string, string>; error?: string }) {
-  const [mode, setMode] = useState<'one' | 'shared'>((values?.hostMode as 'one' | 'shared' | undefined) ?? choice.mode)
+  const [mode, setMode] = useState<HostMode>((values?.hostMode as HostMode | undefined) ?? choice.mode)
   const [pool, setPool] = useState<string[]>(values?.poolHost !== undefined ? values.poolHost.split(',').filter(Boolean) : choice.pool)
   const hostId = values?.hostMembershipId || choice.hostId || choice.options[0]?.id || ''
+  const people = (explanation: string) => (
+    <div className="ml-6 grid gap-2">
+      <p className="text-muted-foreground text-xs">{explanation}</p>
+      {choice.options.map((o) => (
+        <label key={o.id} className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="poolHost" value={o.id} checked={pool.includes(o.id)} onChange={(ev) => setPool(ev.target.checked ? [...pool, o.id] : pool.filter((x) => x !== o.id))} className="accent-primary size-4" />
+          {o.name}
+        </label>
+      ))}
+    </div>
+  )
   return (
     <fieldset className="grid gap-3 rounded-lg border p-4">
       <legend className="px-1 text-sm font-medium">Who hosts?</legend>
@@ -66,17 +79,12 @@ function HostPicker({ choice, values, error }: { choice: HostChoice; values?: Re
         <input type="radio" checked={mode === 'shared'} onChange={() => setMode('shared')} className="accent-primary size-4" />
         Whoever’s free from a group
       </label>
-      {mode === 'shared' && (
-        <div className="ml-6 grid gap-2">
-          <p className="text-muted-foreground text-xs">Guests see every time at least one of these people is free. Each booking goes to someone who is, shared out evenly, and stays with them if it’s moved.</p>
-          {choice.options.map((o) => (
-            <label key={o.id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="poolHost" value={o.id} checked={pool.includes(o.id)} onChange={(ev) => setPool(ev.target.checked ? [...pool, o.id] : pool.filter((x) => x !== o.id))} className="accent-primary size-4" />
-              {o.name}
-            </label>
-          ))}
-        </div>
-      )}
+      {mode === 'shared' && people('Guests see every time at least one of these people is free. Each booking goes to someone who is, shared out evenly, and stays with them if it’s moved.')}
+      <label className="flex items-center gap-2 text-sm">
+        <input type="radio" checked={mode === 'everyone'} onChange={() => setMode('everyone')} className="accent-primary size-4" />
+        Several people together
+      </label>
+      {mode === 'everyone' && people('Guests only see times when all of these people are free. Each booking goes on everyone’s schedule.')}
       {choice.options.length <= 1 && <p className="text-muted-foreground text-xs">Only people who take bookings can host. Invite others from Team.</p>}
       {error && <p className="text-destructive text-xs">{error}</p>}
     </fieldset>
@@ -103,7 +111,7 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
   const offered = (type: string) => type === defaults.locationType || (type === 'zoom' ? zoomAvailable : type === 'google_meet' ? meetAvailable : true)
 
   return (
-    <form action={formAction} onReset={keepSelects} className="grid gap-5" noValidate>
+    <form action={formAction} onReset={keepChoices} className="grid gap-5" noValidate>
       <Field id="title" label="Name" value={title} onChange={(ev) => setTitle(ev.target.value)} placeholder="30-minute meeting" error={e.title} autoFocus={!defaults.title} />
       <div className="grid gap-1.5">
         <Label htmlFor="slug">Link</Label>

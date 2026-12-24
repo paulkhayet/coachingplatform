@@ -608,8 +608,10 @@ export const bookingPages = pgTable(
     businessId: uuid('business_id')
       .notNull()
       .references(() => businesses.id, { onDelete: 'cascade' }),
-    // The one coach who takes these calls. Null = any available coach from booking_page_hosts (D-061).
+    // The one coach who takes these calls. Null = the people in booking_page_hosts: any of them who's free (D-061)…
     hostMembershipId: uuid('host_membership_id').references(() => memberships.id, { onDelete: 'cascade' }),
+    // …or all of them together, at times they're all free (D-095).
+    needsEveryone: boolean('needs_everyone').notNull().default(false),
     slug: text('slug').notNull(),
     title: text('title').notNull(),
     description: text('description'),
@@ -637,6 +639,7 @@ export const bookingPages = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check('booking_pages_needs_everyone', sql`not ${t.needsEveryone} or ${t.hostMembershipId} is null`),
     check('booking_pages_archived_off', sql`${t.archivedAt} is null or not ${t.active}`),
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
@@ -666,6 +669,10 @@ export const bookings = pgTable(
     hostMembershipId: uuid('host_membership_id')
       .notNull()
       .references(() => memberships.id, { onDelete: 'cascade' }),
+    // Meetings with several hosts (D-095) have one main row, which the guest, payment and emails belong to, and
+    // a row like this for each other host, pointing at it. It holds that person's time and their calendar event.
+    // A trigger keeps its time, status and link the same as the main row's (see migration).
+    mainBookingId: uuid('main_booking_id').references((): AnyPgColumn => bookings.id, { onDelete: 'cascade' }),
     // The person hosting, across all their businesses (D-057). The double-booking guard uses this.
     hostUserId: uuid('host_user_id')
       .notNull()
@@ -730,6 +737,8 @@ export const bookings = pgTable(
   },
   (t) => [
     index('bookings_inquiry_idx').on(t.inquiryId),
+    index('bookings_main_idx').on(t.mainBookingId).where(sql`${t.mainBookingId} is not null`),
+    check('bookings_extra_host', sql`${t.mainBookingId} is null or (${t.mainBookingId} <> ${t.id} and ${t.coachingClientId} is null and ${t.priceCents} is null and ${t.paymentStatus} = 'not_required')`),
     check('bookings_stripe_fee', sql`${t.stripeFeeCents} is null or ${t.stripeFeeCents} >= 0`),
     foreignKey({ columns: [t.businessId, t.coachingClientId, t.creditPeriodId], foreignColumns: [clientCreditPeriods.businessId, clientCreditPeriods.clientId, clientCreditPeriods.id], name: 'bookings_credit_period_fk' }).onDelete('restrict'),
     uniqueIndex('bookings_checkout_session_key').on(t.stripeCheckoutSessionId),

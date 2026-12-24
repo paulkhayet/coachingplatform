@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, availableStarts, bookCall, cancelBooking, findPublicPage, guestCalendarFile, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { afterConfirmed, availableStarts, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, guestCalendarFile, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { bookingEventId } from '@/lib/google/calendar'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
@@ -376,7 +376,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       // Outside everyone's hours.
       expect(await hostOf(early)).toBe('cancelled')
       expect(await hostOf(past)).toBe('Lea')
-      expect(result).toEqual({ cancelled: 1, handed: new Map([[member.Gia.id, 1], [member.Finn.id, 1]]), total: 3 })
+      expect(result).toEqual({ cancelled: 1, withoutThem: 0, handed: new Map([[member.Gia.id, 1], [member.Finn.id, 1]]), total: 3 })
       // The guest didn't choose the new host, so they can always cancel for a full refund.
       expect((await saved(grouped)).refund_cutoff_hours).toBe(0)
 
@@ -408,6 +408,158 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       const id = await team('Lea', '2031-06-06T10:00:00Z')
       expect(await releaseMember(member.Lea.id, now)).toMatchObject({ cancelled: 1, handed: new Map() })
       expect(await hostOf(id)).toBe('cancelled')
+    })
+  })
+
+  describe('meetings that need everyone (D-095)', () => {
+    let owner: Person
+    let biz: string
+    let page: string
+    type Member = { id: string; user: string; email: string; person: Person }
+    const team: Member[] = []
+    const pub = async () => (await findPublicPage('trio', 'panel'))!
+    const rows = async (id: string) => (await sql`SELECT b.*, p.full_name AS host FROM public.bookings b JOIN public.profiles p ON p.id = b.host_user_id WHERE b.id = ${id} OR b.main_booking_id = ${id} ORDER BY b.main_booking_id NULLS FIRST, p.full_name`) as unknown as (Record<string, unknown> & { host: string; status: string; starts_at: Date; location_detail: string; google_event_id: string; main_booking_id: string | null })[]
+    const input = (start: string, email = 'gus@example.com') => ({ start, name: 'Gus', email, phone: '', notes: '', timezone: 'UTC' }) as Parameters<typeof bookCall>[1]
+    const bookPanel = async (start: string, email?: string) => bookCall(await pub(), input(start, email), { answers: [] }, now)
+    const booked = async (start: string, email?: string) => { const r = await bookPanel(start, email); if (!r.ok) throw new Error(r.reason); return r.bookingId }
+    const times = async (from: string, to: string) => (await availableStarts((await pub()).page, new Date(from), new Date(to), now)).starts.map((d) => d.toISOString().slice(11, 16))
+    const subjects = () => outside.sendEmail.mock.calls.map((c) => [c[0], (c[1] as EmailMessage).subject.split(':')[0]]).sort()
+
+    beforeAll(async () => {
+      owner = await person('Ora Quinn')
+      biz = await as(sql, owner.id, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_business('Trio', 'trio') AS id`)[0].id)
+      await sql`UPDATE public.businesses SET timezone = 'UTC' WHERE id = ${biz}`
+      page = (await sql`INSERT INTO public.booking_pages (business_id, slug, title, duration_minutes, location_type, needs_everyone, min_notice_minutes, window_days) VALUES (${biz}, 'panel', 'Panel', 30, 'google_meet', true, 0, 60) RETURNING id`)[0].id
+      for (const name of ['Ann Able', 'Ben Bold', 'Cat Cole']) {
+        const p = await person(name)
+        const [m] = await sql`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${biz}, ${p.id}, 'coach', true) RETURNING id`
+        await sql`INSERT INTO public.booking_page_hosts (booking_page_id, business_id, membership_id) VALUES (${page}, ${biz}, ${m.id})`
+        team.push({ id: m.id, user: p.id, email: p.email, person: p })
+      }
+    })
+    afterEach(async () => {
+      await sql`DELETE FROM public.bookings WHERE business_id = ${biz}`
+      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ANY(${team.map((t) => t.user)})`
+      outside.createBookingEvent.mockReset()
+      outside.busyTimes.mockReset().mockResolvedValue([])
+    })
+
+    it('names everyone, and offers only the times they’re all free', async () => {
+      expect((await pub()).hostName).toBe('Ann Able, Ben Bold, and Cat Cole')
+      // Ben starts at a quarter past on Wednesdays, and Cat is busy elsewhere from 12:00 to 12:30.
+      await sql`INSERT INTO public.availability_schedules (user_id, timezone, weekly_hours) VALUES (${team[1].user}, 'UTC', ${sql.json([{ day: 3, start: 675, end: 840 }])})`
+      await book(team[2].person, '2031-06-04T12:00:00Z', { guest: 'other@example.com' })
+      expect(await times('2031-06-04T00:00:00Z', '2031-06-04T23:00:00Z')).toEqual(['11:15', '12:45', '13:15'])
+      // If one calendar can't be read, nobody knows whether that person is free.
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      await connectGoogle(team[0].person)
+      outside.busyTimes.mockRejectedValueOnce(new Error('Google is down'))
+      expect(await availableStarts((await pub()).page, new Date('2031-06-04T00:00:00Z'), new Date('2031-06-05T00:00:00Z'), now)).toMatchObject({ starts: [], calendarUnavailable: true })
+      vi.mocked(console.error).mockRestore()
+      await sql`DELETE FROM public.availability_schedules WHERE user_id = ${team[1].user}`
+      await sql`DELETE FROM public.bookings WHERE host_user_id = ${team[2].user}`
+    })
+
+    it('takes everyone’s time, tells each of them, and gives them all the same link', async () => {
+      // Ann isn't connected, so Ben's calendar makes the link and invites the guest.
+      await connectGoogle(team[1].person)
+      await connectGoogle(team[2].person)
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-ben', meetUrl: 'https://meet.google.com/pan-el' }).mockResolvedValueOnce({ id: 'ev-cat', meetUrl: null })
+      const id = await booked('2031-06-04T10:00:00Z')
+      const all = await rows(id)
+      expect(all.map((r) => [r.host, r.main_booking_id === null, r.google_event_id, r.location_detail])).toEqual([
+        ['Ben Bold', true, 'ev-ben', 'https://meet.google.com/pan-el'],
+        ['Ann Able', false, null, 'https://meet.google.com/pan-el'],
+        ['Cat Cole', false, 'ev-cat', 'https://meet.google.com/pan-el'],
+      ])
+      const [main, cat] = outside.createBookingEvent.mock.calls.map((c) => c[2])
+      expect(main).toMatchObject({ meet: true, attendees: [{ email: 'gus@example.com' }], location: undefined })
+      expect(main.description).toContain('Hosts: Ben Bold, Ann Able, and Cat Cole')
+      expect(cat).toMatchObject({ meet: false, attendees: [], location: 'https://meet.google.com/pan-el' })
+      expect(subjects()).toEqual([['ann-able@example.com', 'New booking'], ['ben-bold@example.com', 'New booking'], ['cat-cole@example.com', 'New booking'], ['gus@example.com', 'Booked']])
+      expect(emailTo('gus@example.com')!.text).toContain('With: Ben Bold, Ann Able, and Cat Cole')
+      // Ann has no Google Calendar here, so she gets a file.
+      expect(emailTo(team[0].email)!.attachments).toHaveLength(1)
+      expect(emailTo(team[2].email)!.attachments).toBeUndefined()
+
+      expect(await bookPanel('2031-06-04T10:00:00Z', 'ivy@example.com')).toEqual({ ok: false, reason: 'taken' })
+      expect(await times('2031-06-04T09:30:00Z', '2031-06-04T10:30:00Z')).toEqual(['09:30', '10:30'])
+      // The database refuses anything else at that time for each of them.
+      for (const t of team) await expect(book(t.person, '2031-06-04T10:15:00Z')).rejects.toThrow('bookings_no_overlap')
+    })
+
+    it('is all or nobody, even when two guests book at once', async () => {
+      const results = await Promise.all(['a', 'b', 'c'].map((g) => bookPanel('2031-06-04T10:00:00Z', `${g}@example.com`)))
+      expect(results.filter((r) => r.ok)).toHaveLength(1)
+      expect((await sql`SELECT count(*)::int AS n FROM public.bookings WHERE business_id = ${biz}`)[0].n).toBe(3)
+    })
+
+    it('moves for everyone, or not at all', async () => {
+      const id = await booked('2031-06-04T10:00:00Z')
+      await book(team[2].person, '2031-06-05T10:00:00Z', { guest: 'other@example.com' })
+      expect(await rescheduleBooking(id, new Date('2031-06-05T10:00:00Z'), now)).toEqual({ ok: false, reason: 'taken' })
+      // Its own time isn't in the way, whoever's row it is.
+      outside.sendEmail.mockClear()
+      expect(await rescheduleBooking(id, new Date('2031-06-04T10:30:00Z'), now)).toEqual({ ok: true })
+      expect((await rows(id)).map((r) => r.starts_at.toISOString())).toEqual(Array(3).fill('2031-06-04T10:30:00.000Z'))
+      expect(subjects().map(([to]) => to)).toEqual(['ann-able@example.com', 'ben-bold@example.com', 'cat-cole@example.com', 'gus@example.com'])
+      // A host moving it sees times that suit everyone, and doesn't move just their own part.
+      const b = (await adminDb().query.bookings.findFirst({ where: (t, { eq }) => eq(t.id, id) }))!
+      expect((await timesToMoveTo(b, now)).starts.map((d) => d.toISOString())).not.toContain('2031-06-05T10:00:00.000Z')
+      const other = (await rows(id))[1].id as string
+      expect(await rescheduleBooking(other, new Date('2031-06-06T10:00:00Z'), now)).toEqual({ ok: false, reason: 'closed' })
+      expect(await cancelBooking(other, 'business', now)).toEqual({ ok: false })
+      await sql`DELETE FROM public.bookings WHERE host_user_id = ${team[2].user}`
+    })
+
+    it('cancels for everyone, and tells the hosts who didn’t cancel it', async () => {
+      const id = await booked('2031-06-04T10:00:00Z')
+      const main = (await rows(id))[0]
+      outside.sendEmail.mockClear()
+      expect(await cancelBooking(id, 'business', now, 'Sorry', team[2].user)).toMatchObject({ ok: true })
+      expect((await rows(id)).map((r) => [r.status, r.cancelled_by, r.cancellation_note])).toEqual(Array(3).fill(['cancelled', 'business', 'Sorry']))
+      expect(main.host).toBe('Ann Able')
+      expect(subjects()).toEqual([['ann-able@example.com', 'Cancelled'], ['ben-bold@example.com', 'Cancelled'], ['gus@example.com', 'Cancelled']])
+      expect(emailTo(team[1].email)!.text).toContain('Someone at Trio cancelled this booking')
+      expect(await times('2031-06-04T10:00:00Z', '2031-06-04T10:00:00Z')).toEqual(['10:00'])
+    })
+
+    it('holds everyone’s time while the guest pays, and lets it all go if they don’t', async () => {
+      const id = await booked('2031-06-04T10:00:00Z')
+      const status = async () => [...new Set((await rows(id)).map((r) => r.status))]
+      await sql`UPDATE public.bookings SET status = 'pending_payment', hold_expires_at = '2031-06-02T08:32:00Z', payment_status = 'pending', price_cents = 5000, stripe_checkout_session_id = 'cs_panel' WHERE id = ${id}`
+      expect(await status()).toEqual(['pending_payment'])
+      expect(await times('2031-06-04T10:00:00Z', '2031-06-04T10:00:00Z')).toEqual([])
+      expect(await confirmPaidCheckout('cs_panel', 'pi_panel')).toEqual({ confirmed: id })
+      expect(await status()).toEqual(['confirmed'])
+      // Money is only on the main one.
+      expect((await rows(id)).map((r) => r.price_cents)).toEqual([5000, null, null])
+      await sql`UPDATE public.bookings SET status = 'pending_payment' WHERE id = ${id}`
+      await releaseHold(id)
+      expect(await status()).toEqual(['expired'])
+    })
+
+    it('goes ahead without someone who leaves the team', async () => {
+      await connectGoogle(team[0].person)
+      await connectGoogle(team[1].person)
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-ann', meetUrl: 'https://meet.google.com/ann' }).mockResolvedValueOnce({ id: 'ev-ben', meetUrl: null })
+      const id = await booked('2031-06-04T10:00:00Z')
+      expect(await upcomingByMember(biz, now)).toEqual(new Map())
+
+      outside.sendEmail.mockClear()
+      expect(await releaseMember(team[2].id, now, [team[1].id])).toMatchObject({ cancelled: 0, withoutThem: 1, handed: new Map() })
+      expect((await rows(id)).map((r) => r.host)).toEqual(['Ann Able', 'Ben Bold'])
+      expect(emailTo('gus@example.com')!.text).toContain('Cat Cole can’t make your Panel with Trio, but Ann Able and Ben Bold will still meet you.')
+      expect(subjects().map(([to]) => to)).toEqual(['ann-able@example.com', 'ben-bold@example.com', 'gus@example.com'])
+
+      // Ann's calendar made the link, so Ben's makes a new one. The guest's booking and link to it stay the same.
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-new', meetUrl: 'https://meet.google.com/ben' })
+      expect(await releaseMember(team[0].id, now)).toMatchObject({ cancelled: 0, withoutThem: 1 })
+      const [left, ...none] = await rows(id)
+      expect(none).toEqual([])
+      expect(left).toMatchObject({ id, host: 'Ben Bold', status: 'confirmed', google_event_id: 'ev-new', location_detail: 'https://meet.google.com/ben' })
+      expect(outside.deleteBookingEvent.mock.calls.map((c) => [c[0], c[2]])).toEqual([[team[0].user, 'ev-ann'], [team[1].user, 'ev-ben']])
+      expect(emailTo('gus@example.com')!.text).toContain('https://meet.google.com/ben')
     })
   })
 })

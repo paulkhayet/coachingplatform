@@ -23,7 +23,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done (D-093). Checked with unit tests and on dev with upcoming, past and cancelled bookings, including names with quotes, commas, accents, % and _. Both widths.
 - [x] 8. **Handing bookings over.** When someone leaves a team, the owner can give their upcoming bookings to someone who is free, instead of cancelling them. Guests are told.
   - Done (D-094). Checked with database tests (its own group first, busy people skipped, nobody free, calendar event and Meet link moved, nobody chosen) and by removing someone from a throwaway team on dev: two bookings moved, one outside everyone's hours was cancelled, and each guest was told. Both widths.
-- [ ] 9. **Meetings that need everyone.** A team event type that offers only times when all its hosts are free, and blocks all of them. Update the landing page FAQ, which says this isn't possible yet.
+- [x] 9. **Meetings that need everyone.** A team event type that offers only times when all its hosts are free, and blocks all of them. Update the landing page FAQ, which says this isn't possible yet.
+  - Done (D-095). Checked with database tests (common hours, busy people, an unreadable calendar, three guests booking at once, moving, cancelling, unpaid holds, someone leaving, calendar events and links) and on dev with a throwaway team of three: a time one host had taken wasn't offered, the booking showed up once with all three hosts, and cancelling told the other two. Both widths. The landing page FAQ is updated. Not tried against real Google accounts.
 - [ ] 10. **Website embed.** A snippet that shows a booking page on another site. Only booking pages may be framed; the rest of the app stays protected.
 - [ ] 11. **Search and sharing basics.** Sitemap, robots file and a share image for the home page. Booking pages stay out of search results unless they already appear there on purpose.
 
@@ -71,9 +72,13 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - **8. Who decides.** Only the owner can hand bookings over, when removing someone. If a person leaves by themselves, their bookings are still cancelled, and the leave screen now says to ask the owner to remove them instead.
 - **8. Giving to whoever's free is the default** in the remove screen. Cancelling is still there.
 - **8. Coaching sessions** aren't handed over. They're released as before.
+- **9. Up to 10 hosts together**, because every one of their calendars is checked each time a guest looks.
+- **9. One link.** The first host with Google Calendar (or Zoom) connected makes the meeting link, and everyone gets the same one.
+- **9. Someone leaves the team.** Their joint bookings go ahead with the other hosts. The guest is told, and can cancel for a full refund.
 
 ## Noticed
 
 - When an owner or administrator cancels a booking hosted by someone else, the host isn't emailed. They only see it in the app and in Google Calendar.
 - Zoom changes that fail aren't tried again yet, only Google Calendar ones. Zoom isn't open to everyone until Zoom approves the app.
 - Event types that only the removed person hosted are turned off, not handed over. The owner can turn them back on by picking another host.
+- Fixed along the way: after an error in the event type form, ticked hosts looked unticked and would have been lost on the next save. Menus were already protected from this.

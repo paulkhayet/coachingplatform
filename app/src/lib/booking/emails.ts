@@ -148,13 +148,16 @@ export function hostNewBooking(d: CallDetails & { guestEmail: string | null; sta
   return { subject, ...render(d.staffBooked ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
 }
 
-/** Someone else is taking the booking, at the same time (D-094). `googleInvited`: Google will cancel the old host's invitation. */
-export function guestNewHost(d: CallDetails, was: { host: string; paid: boolean; googleInvited: boolean }): EmailMessage {
-  const subject = `New host: ${d.title} with ${d.businessName}`
-  const lines = [`${was.host} can’t make your ${d.title} with ${d.businessName}, so ${d.hostName} will meet you instead. The time hasn’t changed.`]
+/**
+ * Someone else is taking the booking, at the same time (D-094). `googleInvited`: Google will cancel the old
+ * host's invitation. `together`: they were one of several hosts, and the others are still coming (D-095).
+ */
+export function guestNewHost(d: CallDetails, was: { host: string; paid: boolean; googleInvited: boolean; together?: boolean }): EmailMessage {
+  const subject = `${was.together ? 'Change of hosts' : 'New host'}: ${d.title} with ${d.businessName}`
+  const lines = [`${was.host} can’t make your ${d.title} with ${d.businessName}, ${was.together ? `but ${d.hostName} will still meet you` : `so ${d.hostName} will meet you instead`}. The time hasn’t changed.`]
   if (was.googleInvited) lines.push(`Google Calendar may tell you that ${was.host}’s invitation is cancelled. Your booking is still on.`)
   lines.push(`If this doesn’t suit you, use the button below to pick another time or cancel${was.paid ? ' for a full refund' : ''}.`)
-  return { subject, ...render('Your booking has a new host', lines, detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
+  return { subject, ...render(was.together ? 'A change to who you’re meeting' : 'Your booking has a new host', lines, detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
 export function hostHandedOver(d: CallDetails & { guestEmail: string | null; extras: [string, string][] }, was: { host: string; checkLocation: boolean }): EmailMessage {
@@ -164,9 +167,15 @@ export function hostHandedOver(d: CallDetails & { guestEmail: string | null; ext
   return { subject, ...render(`${d.title} with ${d.guestName} is now yours`, lines, [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
 }
 
-export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: 'session' | 'booking' }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
+/** To the people still hosting a booking after one of them left (D-095). */
+export function hostLeftBooking(d: CallDetails, was: { host: string }): EmailMessage {
+  const subject = `Change of hosts: ${d.title} with ${d.guestName}`
+  return { subject, ...render(subject, [`${was.host} has left ${d.businessName}. This booking goes ahead without them, and we’ve told ${d.guestName}.`], detailRows(d), undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
+}
+
+export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: 'session' | 'booking'; /** One of several people hosting it, or an owner, cancelled it (D-095). */ cancelledByTeam?: boolean }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
   const subject = `${change === 'cancelled' ? 'Cancelled' : 'Rescheduled'}: ${d.title} with ${d.guestName}`
-  const lines = [change === 'cancelled' ? `${d.guestName} cancelled their ${d.title}.` : d.staffMoved === 'session' ? 'This coaching session was moved to a new time.' : d.staffMoved ? 'This booking was moved to a new time.' : `${d.guestName} moved their ${d.title} to a new time.`]
+  const lines = [change === 'cancelled' && d.cancelledByTeam ? `Someone at ${d.businessName} cancelled this booking, and we’ve told ${d.guestName}.` : change === 'cancelled' ? `${d.guestName} cancelled their ${d.title}.` : d.staffMoved === 'session' ? 'This coaching session was moved to a new time.' : d.staffMoved ? 'This booking was moved to a new time.' : `${d.guestName} moved their ${d.title} to a new time.`]
   if (refund === 'full') lines.push('They were refunded in full automatically.')
   if (refund === 'none') lines.push('It was after the refund cutoff, so no refund was made.')
   return { subject, ...render(subject, lines, [...detailRows(change === 'cancelled' ? { ...d, location: undefined } : d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName]]) }

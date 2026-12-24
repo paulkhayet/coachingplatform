@@ -21,7 +21,7 @@ export function RemoveMemberButton({ membershipId, name, businessName, active, u
   return (
     <form action={action} className="grid w-64 gap-2 whitespace-normal">
       <input type="hidden" name="membershipId" value={membershipId} />
-      <p className="text-xs">Remove {name} from {businessName}? Event types only they host are turned off.</p>
+      <p className="text-xs">Remove {name} from {businessName}? Event types only they host are turned off, and bookings they host with others go ahead without them.</p>
       {upcoming > 0 && others.length > 0 ? (
         <>
           <Label htmlFor={`hand-to-${membershipId}`} className="text-xs">Their {upcoming === 1 ? 'upcoming booking' : `${upcoming} upcoming bookings`}</Label>
@@ -50,7 +50,7 @@ export function LeaveBusiness({ businessName }: { businessName: string }) {
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       {confirming ? (
         <form action={action} className="grid gap-2">
-          <p className="text-sm">Leave {businessName}? Your upcoming bookings with {businessName} are cancelled (paid guests refunded). To have them given to someone else, ask the owner to remove you instead. Your hours, calendar and other businesses aren’t affected.</p>
+          <p className="text-sm">Leave {businessName}? Your upcoming bookings with {businessName} are cancelled (paid guests refunded), unless others host them with you. To have them given to someone else, ask the owner to remove you instead. Your hours, calendar and other businesses aren’t affected.</p>
           <div className="flex gap-2">
             <Button type="submit" variant="destructive" disabled={pending}>{pending ? 'Leaving…' : `Leave ${businessName}`}</Button>
             <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>Stay</Button>

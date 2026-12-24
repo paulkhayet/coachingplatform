@@ -15,7 +15,7 @@ export async function GET() {
   const all: ExportRow[] = []
   for (let batch: ExportRow[] | null = null; !batch || batch.length === BATCH; all.push(...batch)) {
     const { data, error } = await supabase.from('bookings').select(COLUMNS)
-      .eq('business_id', business.id).in('status', ['confirmed', 'cancelled'])
+      .eq('business_id', business.id).is('main_booking_id', null).in('status', ['confirmed', 'cancelled'])
       .order('starts_at').order('id').range(all.length, all.length + BATCH - 1).returns<ExportRow[]>()
     if (error) {
       console.error('Exporting bookings failed', error)

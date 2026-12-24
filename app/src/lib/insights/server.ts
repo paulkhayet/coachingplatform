@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { cache } from 'react'
-import { and, eq, gt, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm'
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
 import {
   availabilityDateHours, availabilitySchedules, availabilityTimeOff, bookings, businesses, clientCreditPayments, coachPayRates, coachingClients, googleCalendarConnections,
@@ -162,7 +162,7 @@ export async function loadAttentionFacts(business: { id: string; timezone: strin
     db.select({ id: bookings.id, clientId: bookings.coachingClientId, who: bookings.guestName, title: bookings.title, startsAt: bookings.startsAt, endsAt: bookings.endsAt,
       status: bookings.status, attendedAt: bookings.attendedAt, creditCoveredAt: bookings.creditCoveredAt, unpaidCancellationHours: bookings.unpaidCancellationHours,
       calendarSyncError: bookings.calendarSyncError, meetingError: bookings.meetingError, paymentStatus: bookings.paymentStatus, cancelledAt: bookings.cancelledAt })
-      .from(bookings).where(and(eq(bookings.businessId, business.id),
+      .from(bookings).where(and(eq(bookings.businessId, business.id), isNull(bookings.mainBookingId),
         or(and(inArray(bookings.status, ['confirmed', 'cancelled']), gte(bookings.startsAt, new Date(now.getTime() - 45 * DAY_MS))), eq(bookings.paymentStatus, 'refund_failed')))),
     loadCoachLoads(business.id),
   ])

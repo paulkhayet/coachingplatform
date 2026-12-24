@@ -58,6 +58,9 @@ function read(formData: FormData) {
   return { values, errors: {} as FieldErrors, data: { ...base.data, ...extra.data, askNotes } }
 }
 
+/** Every one of their calendars is checked for each guest who looks. */
+const MAX_TOGETHER = 10
+
 function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSchema> & { askNotes: boolean }) {
   return {
     ask_notes: d.askNotes,
@@ -81,11 +84,12 @@ function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSche
 }
 
 /**
- * Who takes the page's calls (D-061). Owners and administrators choose one coach or a group ("shared");
- * everyone else always hosts their own pages, and `null` means "leave the host as it is".
+ * Who takes the page's calls (D-061). Owners and administrators choose one coach, a group ("shared"), or
+ * several people together ("everyone", D-095); everyone else always hosts their own pages, and `null` means "leave the host as it is".
  */
-async function readHosts(formData: FormData, isManager: boolean, businessId: string): Promise<{ values: Record<string, string>; error?: string; host?: { id: string | null; pool: string[] } }> {
-  const mode = formData.get('hostMode') === 'shared' ? 'shared' : 'one'
+async function readHosts(formData: FormData, isManager: boolean, businessId: string): Promise<{ values: Record<string, string>; error?: string; host?: { id: string | null; pool: string[]; everyone: boolean } }> {
+  const asked = formData.get('hostMode')
+  const mode = asked === 'shared' || asked === 'everyone' ? asked : 'one'
   const hostId = String(formData.get('hostMembershipId') ?? '')
   const pool = formData.getAll('poolHost').map(String)
   const values = { hostMode: mode, hostMembershipId: hostId, poolHost: pool.join(',') }
@@ -93,11 +97,12 @@ async function readHosts(formData: FormData, isManager: boolean, businessId: str
   const allowed = new Set((await coachOptions(businessId)).map((c) => c.id))
   if (mode === 'one') {
     if (!allowed.has(hostId)) return { values, error: 'Choose who hosts.' }
-    return { values, host: { id: hostId, pool: [] } }
+    return { values, host: { id: hostId, pool: [], everyone: false } }
   }
   const chosen = [...new Set(pool)].filter((id) => allowed.has(id))
   if (chosen.length === 0) return { values, error: 'Choose at least one person for the group.' }
-  return { values, host: { id: null, pool: chosen } }
+  if (mode === 'everyone' && (chosen.length < 2 || chosen.length > MAX_TOGETHER)) return { values, error: `Choose 2 to ${MAX_TOGETHER} people to host together.` }
+  return { values, host: { id: null, pool: chosen, everyone: mode === 'everyone' } }
 }
 
 /** Makes the page's group of coaches match `pool` (empty for a single-host page). */
@@ -143,11 +148,11 @@ export async function createBookingPage(_prev: BookingPageState, formData: FormD
   if (!parsed || hosts.error) return { errors, values: raw }
   const limited = await planErrors(business.id, parsed)
   if (limited.message || Object.keys(limited.errors).length) return { errors: limited.errors, message: limited.message, values: raw }
-  const host = hosts.host ?? { id: membership.id, pool: [] }
+  const host = hosts.host ?? { id: membership.id, pool: [], everyone: false }
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('booking_pages')
-    .insert({ ...columns(parsed), business_id: business.id, host_membership_id: host.id })
+    .insert({ ...columns(parsed), business_id: business.id, host_membership_id: host.id, needs_everyone: host.everyone })
     .select('id')
     .single<{ id: string }>()
   if (error || !data) return dbError(error?.code, raw)
@@ -172,7 +177,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('booking_pages')
-    .update({ ...columns(parsed), ...(hosts.host ? { host_membership_id: hosts.host.id } : {}), updated_at: new Date().toISOString() })
+    .update({ ...columns(parsed), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone } : {}), updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('business_id', business.id)
     .is('archived_at', null)
@@ -191,7 +196,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
 const notAllowed = { message: 'Only its host, an owner or an administrator can change this.' }
 const failed = { message: 'That didn’t work. Try again in a moment.' }
 
-const COPIED = ['host_membership_id', 'title', 'slug', 'description', 'duration_minutes', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes'] as const
+const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes'] as const
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {

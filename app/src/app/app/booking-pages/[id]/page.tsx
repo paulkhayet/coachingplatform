@@ -44,6 +44,7 @@ type Row = {
   questions: unknown
   ask_notes: boolean
   host_membership_id: string | null
+  needs_everyone: boolean
   archived_at: string | null
 }
 
@@ -94,16 +95,19 @@ export default async function EditBookingPage({ params, searchParams }: { params
   // A personal account has one host: its owner.
   const manager = canAssignHosts(membership.role) && business.kind !== 'personal'
   const hostChoice = manager
-    ? { options: await coachOptions(business.id), mode: p.host_membership_id ? ('one' as const) : ('shared' as const), hostId: p.host_membership_id ?? '', pool: (await sharedHosts(business.id)).get(p.id) ?? [], businessName: business.name }
+    ? { options: await coachOptions(business.id), mode: p.host_membership_id ? ('one' as const) : p.needs_everyone ? ('everyone' as const) : ('shared' as const), hostId: p.host_membership_id ?? '', pool: (await sharedHosts(business.id)).get(p.id) ?? [], businessName: business.name }
     : undefined
+  const pageHostIds = await pageHosts({ id: p.id, hostMembershipId: p.host_membership_id })
+  // When several people host together, one of them being connected is enough to make the link (D-095).
+  const matters = (missing: string[]) => (p.needs_everyone && missing.length < pageHostIds.length ? [] : missing)
   // Zoom pages need every host to have Zoom connected, or their bookings get no link.
-  const missingZoom = p.location_type === 'zoom' ? await withoutZoom(await pageHosts({ id: p.id, hostMembershipId: p.host_membership_id })) : []
+  const missingZoom = p.location_type === 'zoom' ? matters(await withoutZoom(pageHostIds)) : []
   // Google Meet links come from the host's Google Calendar.
   const [meet, zoom, plan, missingGoogle] = await Promise.all([
     meetForHost(user),
     zoomForHost(user.id),
     workspacePlan(business.id),
-    p.location_type === 'google_meet' ? pageHosts({ id: p.id, hostMembershipId: p.host_membership_id }).then(withoutGoogleCalendar) : [],
+    p.location_type === 'google_meet' ? withoutGoogleCalendar(pageHostIds).then(matters) : [],
   ])
   const publicPath = bookingPath(business.slug, p.slug)
   const personal = business.kind === 'personal'

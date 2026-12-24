@@ -90,7 +90,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const listable = `coaching_client_id.is.null${withCoaching.length ? `,business_id.in.(${withCoaching.join(',')})` : ''}`
   const query = () => mine
     ? supabase.from('bookings').select(`${COLUMNS}, business:businesses(name)`).eq('host_user_id', user.id).or(listable)
-    : supabase.from('bookings').select(COLUMNS).eq('business_id', business.id).or(listable)
+    // A meeting several people host has a row for each of them; the main one stands for it here (D-095).
+    : supabase.from('bookings').select(COLUMNS).eq('business_id', business.id).is('main_booking_id', null).or(listable)
 
   // Your own calls are shown in your own time zone; one business's calls in its time zone.
   const { data: schedule } = mine ? await supabase.from('availability_schedules').select('timezone').eq('user_id', user.id).maybeSingle<{ timezone: string }>() : { data: null }

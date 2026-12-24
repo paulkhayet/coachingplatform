@@ -1,6 +1,7 @@
 import 'server-only'
+import { randomUUID } from 'node:crypto'
 import { cache } from 'react'
-import { and, between, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
+import { and, between, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, not, or, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import {
   availabilityDateHours,
@@ -26,20 +27,20 @@ import { onPaidPlan, workspacePlan } from '@/lib/billing/server'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { isTimeZone } from '@/lib/time-zones'
 import { SLUG_PATTERN } from '@/lib/validation'
-import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, localDay, parseDateHours, parseWeeklyHours, subtract, zonedTime, type Interval } from '@/lib/slots'
+import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, intersect, localDay, parseDateHours, parseWeeklyHours, subtract, zonedTime, type Interval } from '@/lib/slots'
 import { unpaidDeadline } from '@/lib/clients/credits'
 import { cancelCoachingForDepartedHost, cancelUnpaidReservation } from '@/lib/clients/sessions'
 import { bookingEventId, busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
 import { getConnection } from '@/lib/google/server'
 import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
-import { createZoomMeeting, deleteZoomMeeting, updateZoomMeeting } from '@/lib/zoom/server'
+import { createZoomMeeting, deleteZoomMeeting, getZoomConnection, updateZoomMeeting } from '@/lib/zoom/server'
 import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
 import { bookingPath } from './links'
 import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
 import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, refundOnCancel, verifyManageToken } from './policy'
-import { familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestReminder, guestRescheduled, hostGuestChange, hostHandedOver, hostMeetingLink, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails, type EmailMessage } from './emails'
+import { familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestReminder, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails, type EmailMessage } from './emails'
 import type { GuestBookingInput } from './schemas'
 
 // Public booking (D-049, D-056). Guests have no account, so these run with the server's own database
@@ -89,7 +90,7 @@ export interface PublicPage {
   /** The host's name, or for a shared page (D-061) a description of who takes the call. */
   hostName: string
   hostEmail: string | null
-  /** Any available coach from a group takes the call (D-061). */
+  /** A group takes the call: whoever's free (D-061), or all of them (D-095). */
   shared: boolean
 }
 
@@ -105,6 +106,10 @@ export const findPublicPage = cache(async (businessSlug: string, pageSlug: strin
     .limit(1)
   const r = rows[0]
   if (!r) return null
+  if (r.page.needsEveryone) {
+    const names = await memberNames(await pageHosts(r.page))
+    return names.length ? { page: r.page, business: r.business, photoPath: null, hostName: listNames(names), hostEmail: null, shared: true } : null
+  }
   if (!r.page.hostMembershipId) return { page: r.page, business: r.business, photoPath: null, hostName: r.coaching ? `a ${r.business.name} coach` : `someone from ${r.business.name}`, hostEmail: null, shared: true }
   // A single-host page whose host has left isn't bookable.
   if (!r.hostActive) return null
@@ -197,7 +202,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
     db
       .select({ start: bookings.startsAt, end: bookings.endsAt })
       .from(bookings)
-      .where(and(eq(bookings.hostUserId, host.userId), holding(now), lt(bookings.startsAt, busyRange.to), gt(bookings.endsAt, busyRange.from), ignoreBookingId ? ne(bookings.id, ignoreBookingId) : undefined)),
+      .where(and(eq(bookings.hostUserId, host.userId), holding(now), lt(bookings.startsAt, busyRange.to), gt(bookings.endsAt, busyRange.from), notPartOf(ignoreBookingId))),
     getConnection(host.userId),
   ])
   // Nobody needs to save hours before they can be booked: until they do, weekdays 9 to 5 in this business's time zone.
@@ -236,6 +241,9 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
   return { open: openHours, busy, timezone: host.timezone }
 }
 
+/** Leaves out a booking, and its rows for any other hosts (D-095). */
+const notPartOf = (bookingId?: string) => (bookingId ? and(ne(bookings.id, bookingId), or(isNull(bookings.mainBookingId), ne(bookings.mainBookingId, bookingId))) : undefined)
+
 /** The coaches who take a page's calls: its host, or for a shared page every active coach on it (D-061). */
 export async function pageHosts(page: Pick<BookingPage, 'id' | 'hostMembershipId'>): Promise<string[]> {
   if (page.hostMembershipId) return [page.hostMembershipId]
@@ -244,8 +252,17 @@ export async function pageHosts(page: Pick<BookingPage, 'id' | 'hostMembershipId
     .from(bookingPageHosts)
     .innerJoin(memberships, and(eq(memberships.id, bookingPageHosts.membershipId), eq(memberships.status, 'active')))
     .where(eq(bookingPageHosts.bookingPageId, page.id))
+    .orderBy(bookingPageHosts.createdAt, bookingPageHosts.membershipId)
   return rows.map((r) => r.id)
 }
+
+/** Everyone hosting a booking, its main host first. Usually that's one person (D-095). */
+export async function bookingHosts(b: Pick<Booking, 'id' | 'hostMembershipId'>): Promise<string[]> {
+  return [b.hostMembershipId, ...(await extraHosts(b.id)).map((r) => r.hostMembershipId)]
+}
+
+/** The rows for a booking's other hosts (D-095). */
+const extraHosts = (bookingId: string, db: Exec = adminDb()) => db.select().from(bookings).where(eq(bookings.mainBookingId, bookingId)).orderBy(bookings.id)
 
 export type HostSlots = SlotsResult & { byHost: Map<string, Date[]> }
 
@@ -253,13 +270,19 @@ export type HostSlots = SlotsResult & { byHost: Map<string, Date[]> }
  * Bookable start times for a page between `from` and `to`. One host: their time for this business (see
  * memberTime) with the page's length, buffers and notice. A shared page (D-061): every time at least one
  * of its coaches is free. A coach whose calendar can't be read offers nothing (an unknown time isn't a
- * free one); `calendarUnavailable` says so when that leaves no times at all. `hostMembershipId` limits
- * it to one coach, e.g. when a guest moves a call that's already theirs. `recent` is for showing times,
- * never for accepting one (see memberTime).
+ * free one); `calendarUnavailable` says so when that leaves no times at all. A page that needs everyone
+ * (D-095): only times all of them are free. `hosts` is who already has the booking, when a guest moves one:
+ * it stays with them, so they all have to be free. `recent` is for showing times, never for accepting one
+ * (see memberTime).
  */
-export async function availableStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: { ignoreBookingId?: string; hostMembershipId?: string; recent?: boolean } = {}): Promise<HostSlots> {
-  const hosts = opts.hostMembershipId ? [opts.hostMembershipId] : await pageHosts(page)
-  const results = await Promise.all(hosts.map(async (h) => [h, await hostStarts(page, h, from, to, now, { ...opts, limit: page })] as const))
+export async function availableStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: { ignoreBookingId?: string; hosts?: string[]; recent?: boolean } = {}): Promise<HostSlots> {
+  const hosts = opts.hosts ?? await pageHosts(page)
+  const look = (who: string | string[]) => hostStarts(page, who, from, to, now, { ...opts, limit: page })
+  if (opts.hosts || page.needsEveryone) {
+    const result = await look(hosts)
+    return { ...result, byHost: new Map(hosts.map((h) => [h, result.starts])) }
+  }
+  const results = await Promise.all(hosts.map(async (h) => [h, await look(h)] as const))
   const byHost = new Map(results.map(([h, r]) => [h, r.starts]))
   const seen = new Map<number, Date>()
   for (const [, r] of results) for (const d of r.starts) seen.set(d.getTime(), d)
@@ -282,48 +305,55 @@ async function fullDays(limit: StartOptions['limit'], hostMembershipId: string, 
     .select({ start: bookings.startsAt })
     .from(bookings)
     // Two days either side covers the whole of the first and last day, wherever the host is.
-    .where(and(eq(bookings.bookingPageId, limit.id), eq(bookings.hostMembershipId, hostMembershipId), holding(now), between(bookings.startsAt, new Date(from.getTime() - 2 * DAY_MS), new Date(to.getTime() + 2 * DAY_MS)), ignoreBookingId ? ne(bookings.id, ignoreBookingId) : undefined))
+    .where(and(eq(bookings.bookingPageId, limit.id), eq(bookings.hostMembershipId, hostMembershipId), holding(now), between(bookings.startsAt, new Date(from.getTime() - 2 * DAY_MS), new Date(to.getTime() + 2 * DAY_MS)), notPartOf(ignoreBookingId)))
   const taken = new Map<string, number>()
   for (const r of rows) taken.set(localDay(r.start, timezone), (taken.get(localDay(r.start, timezone)) ?? 0) + 1)
   return new Set([...taken].filter(([, n]) => n >= limit.maxPerDay!).map(([day]) => day))
 }
 
 /**
- * Runs `save` unless that day is full for this host (D-090). Locking the event type first makes people who
+ * Runs `save` unless that day is full for any of these hosts (D-090). Locking the event type first makes people who
  * book at the same moment go one at a time, so the day's last place can't be taken twice.
  */
-async function withinDailyLimit<T>(limit: StartOptions['limit'], host: { membershipId: string; timezone: string }, start: Date, now: Date, save: (db: Exec) => Promise<T>, ignoreBookingId?: string): Promise<T | 'full'> {
+async function withinDailyLimit<T>(limit: StartOptions['limit'], hosts: { membershipId: string; timezone: string }[], start: Date, now: Date, save: (db: Exec) => Promise<T>, ignoreBookingId?: string): Promise<T | 'full'> {
   if (!limit?.maxPerDay) return save(adminDb())
   return adminDb().transaction(async (tx) => {
     await tx.select({ id: bookingPages.id }).from(bookingPages).where(eq(bookingPages.id, limit.id)).for('no key update')
-    const full = await fullDays(limit, host.membershipId, host.timezone, start, start, now, ignoreBookingId, tx)
-    return full.has(localDay(start, host.timezone)) ? 'full' : save(tx)
+    for (const host of hosts) {
+      const full = await fullDays(limit, host.membershipId, host.timezone, start, start, now, ignoreBookingId, tx)
+      if (full.has(localDay(start, host.timezone))) return 'full'
+    }
+    return save(tx)
   })
 }
 
-async function hostStarts(page: SlotRules, hostMembershipId: string, from: Date, to: Date, now: Date, opts: StartOptions = {}): Promise<SlotsResult> {
+/** When one person can start, or several people together (D-095). */
+async function hostStarts(page: SlotRules, hostMembershipIds: string | string[], from: Date, to: Date, now: Date, opts: StartOptions = {}): Promise<SlotsResult> {
   // A day either side: open hours start from the coach's day (so starts line up 9:00, 9:30 … not
   // 11:02, 11:32 …), and slots near the edges still get their full length, buffers and time off checked.
   const pad = (page.bufferBeforeMinutes + page.bufferAfterMinutes + page.durationMinutes) * 60_000
-  const time = await memberTime(
-    hostMembershipId,
-    { from: new Date(from.getTime() - DAY_MS), to: new Date(to.getTime() + DAY_MS) },
-    { from: new Date(from.getTime() - pad), to: new Date(to.getTime() + pad) },
-    now,
-    opts,
-  )
-  if (time === 'unknown') return { starts: [], calendarUnavailable: true }
-  if (!time) return { starts: [], calendarUnavailable: false }
-  const all = bookableStarts(time.open, {
+  const hosts = [hostMembershipIds].flat()
+  const times = await Promise.all(hosts.map(async (id) => {
+    const time = await memberTime(
+      id,
+      { from: new Date(from.getTime() - DAY_MS), to: new Date(to.getTime() + DAY_MS) },
+      { from: new Date(from.getTime() - pad), to: new Date(to.getTime() + pad) },
+      now,
+      opts,
+    )
+    return time && (time === 'unknown' ? time : { ...time, full: await fullDays(opts.limit, id, time.timezone, from, to, now, opts.ignoreBookingId) })
+  }))
+  const known = times.filter((t) => t !== null && t !== 'unknown')
+  if (!known.length || known.length < times.length) return { starts: [], calendarUnavailable: times.includes('unknown') }
+  const all = bookableStarts(known.map((t) => t.open).reduce((a, b) => intersect(a, b)), {
     durationMinutes: page.durationMinutes,
     bufferBeforeMinutes: page.bufferBeforeMinutes,
     bufferAfterMinutes: page.bufferAfterMinutes,
     minNoticeMinutes: page.minNoticeMinutes,
     now,
-    busy: time.busy,
+    busy: known.flatMap((t) => t.busy),
   })
-  const full = await fullDays(opts.limit, hostMembershipId, time.timezone, from, to, now, opts.ignoreBookingId)
-  return { starts: all.filter((s) => s >= from && s <= to && !(full.size && full.has(localDay(s, time.timezone)))), calendarUnavailable: false }
+  return { starts: all.filter((s) => s >= from && s <= to && !known.some((t) => t.full.size && t.full.has(localDay(s, t.timezone)))), calendarUnavailable: false }
 }
 
 type CoachingSlotInput = { clientId: string; coachId: string; durationMinutes: number; ignoreBookingId?: string }
@@ -393,9 +423,24 @@ async function pageLoad(pageId: string, hosts: string[], now: Date) {
   return new Map(rows.map((r) => [r.host, r.n]))
 }
 
-async function memberName(membershipId: string, fallback: string) {
-  const [r] = await adminDb().select({ name: profiles.fullName }).from(memberships).innerJoin(profiles, eq(profiles.id, memberships.userId)).where(eq(memberships.id, membershipId)).limit(1)
-  return r?.name ?? fallback
+/** People's names, in the order given. */
+async function memberNames(membershipIds: string[]) {
+  if (!membershipIds.length) return []
+  const rows = await adminDb().select({ id: memberships.id, name: profiles.fullName }).from(memberships).innerJoin(profiles, eq(profiles.id, memberships.userId)).where(inArray(memberships.id, membershipIds))
+  return membershipIds.flatMap((id) => rows.find((r) => r.id === id)?.name ?? [])
+}
+
+const listNames = (names: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(names)
+
+/** Of several people hosting together, the one whose calendar or Zoom account should make the meeting link (D-095). */
+async function leadHost(hosts: { userId: string }[], locationType: BookingPage['locationType']) {
+  if (locationType === 'zoom') {
+    for (const [i, h] of hosts.entries()) if ((await getZoomConnection(h.userId))?.status === 'active') return i
+    return 0
+  }
+  // Also when there's no link to make: Google can then invite the guest.
+  for (const [i, h] of hosts.entries()) if ((await getConnection(h.userId))?.status === 'active') return i
+  return 0
 }
 
 // ── Booking ──────────────────────────────────────────────────────────────────────────────────────────
@@ -409,7 +454,8 @@ export interface GuestExtras {
 /** The admin connection, or a transaction on it (so callers inside a transaction don't need a second connection). */
 type Exec = AdminDb | Parameters<Parameters<AdminDb['transaction']>[0]>[0]
 
-const isOverlap = (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === '23P01' || (error as { code?: string }).code === '23P01'
+/** Someone else has the time. Two people going for the same several hosts at once can also show up as a deadlock (40P01). */
+const isOverlap = (error: unknown) => ['23P01', '40P01'].includes((error as { cause?: { code?: string } }).cause?.code ?? (error as { code?: string }).code ?? '')
 
 /**
  * Books a call if the time is still open. Free calls are confirmed at once. Paid calls hold the time
@@ -438,45 +484,48 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   if (count >= MAX_UPCOMING_PER_GUEST) return { ok: false, reason: 'limit' }
 
   // A shared page gives the call to the free coach with the fewest recent calls from it (D-061). If the
-  // database says that coach was just booked by someone else, try the next one.
-  const order = free.length > 1 ? fairestFirst(free, await pageLoad(page.id, free, now)) : free
+  // database says that coach was just booked by someone else, try the next one. A page that needs everyone
+  // has only one group to try: all of them (D-095).
+  const order = page.needsEveryone ? [free] : (free.length > 1 ? fairestFirst(free, await pageLoad(page.id, free, now)) : free).map((h) => [h])
   let bookingId: string | null = null
-  let hostMembershipId = order[0]
-  for (const candidate of order) {
-    const host = await hostContext(candidate)
-    if (!host) continue
+  let hostMembershipId = order[0][0]
+  for (const group of order) {
+    const hosts = (await Promise.all(group.map(async (membershipId) => ({ membershipId, ...(await hostContext(membershipId))! })))).filter((h) => h.userId)
+    if (hosts.length < group.length) continue
     // Free up times held by guests who never finished paying, so they don't block this booking.
-    await db.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, host.userId), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now)))
+    await db.update(bookings).set({ status: 'expired' }).where(and(inArray(bookings.hostUserId, hosts.map((h) => h.userId)), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now)))
+    const id = randomUUID()
+    const lead = hosts.length > 1 ? await leadHost(hosts, page.locationType) : 0
+    const rows = hosts.map((host, i) => ({
+      businessId: pub.business.id,
+      bookingPageId: page.id,
+      hostMembershipId: host.membershipId,
+      hostUserId: host.userId,
+      title: page.title,
+      startsAt: start,
+      endsAt: end,
+      status: paid ? 'pending_payment' as const : 'confirmed' as const,
+      holdExpiresAt: paid ? new Date(now.getTime() + HOLD_MINUTES * 60_000) : null,
+      refundCutoffHours: page.refundCutoffHours,
+      guestName: input.name,
+      guestEmail: input.email,
+      guestPhone: input.phone || null,
+      guestNotes: input.notes || null,
+      guestTimezone: input.timezone || null,
+      answers: extras.answers,
+      locationType: page.locationType,
+      locationDetail: page.locationDetail,
+      // The guest pays, and is invited, once. The other hosts get a calendar file unless Google has it.
+      ...(i === lead
+        ? { id, paymentStatus: paid ? 'pending' as const : 'not_required' as const, priceCents: page.priceCents, stripeAccountId: account }
+        : { mainBookingId: id, guestInvite: 'file' as const }),
+    }))
     try {
-      const result = await withinDailyLimit(page, { membershipId: candidate, timezone: host.timezone }, start, now, (tx) => tx
-        .insert(bookings)
-        .values({
-          businessId: pub.business.id,
-          bookingPageId: page.id,
-          hostMembershipId: candidate,
-          hostUserId: host.userId,
-          title: page.title,
-          startsAt: start,
-          endsAt: end,
-          status: paid ? 'pending_payment' : 'confirmed',
-          holdExpiresAt: paid ? new Date(now.getTime() + HOLD_MINUTES * 60_000) : null,
-          paymentStatus: paid ? 'pending' : 'not_required',
-          priceCents: page.priceCents,
-          stripeAccountId: account,
-          refundCutoffHours: page.refundCutoffHours,
-          guestName: input.name,
-          guestEmail: input.email,
-          guestPhone: input.phone || null,
-          guestNotes: input.notes || null,
-          guestTimezone: input.timezone || null,
-          answers: extras.answers,
-          locationType: page.locationType,
-          locationDetail: page.locationDetail,
-        })
-        .returning({ id: bookings.id }))
+      // One statement, so it's everyone or nobody, and always in the same order, so two guests can't block each other.
+      const result = await withinDailyLimit(page, hosts, start, now, (tx) => tx.insert(bookings).values(rows.sort((a, b) => (a.hostUserId < b.hostUserId ? -1 : 1))).returning({ id: bookings.id }))
       if (result === 'full') continue
-      bookingId = result[0].id
-      hostMembershipId = candidate
+      bookingId = id
+      hostMembershipId = hosts[lead].membershipId
       break
     } catch (error) {
       if (isOverlap(error)) continue
@@ -496,7 +545,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
       {
         mode: 'payment',
         customer_email: input.email,
-        line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: page.priceCents!, product_data: { name: `${page.title} with ${pub.shared ? await memberName(hostMembershipId, pub.business.name) : pub.hostName}`, description: `${pub.business.name} · ${page.durationMinutes} minutes` } } }],
+        line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: page.priceCents!, product_data: { name: `${page.title} with ${pub.shared && !page.needsEveryone ? (await memberNames([hostMembershipId]))[0] ?? pub.business.name : pub.hostName}`, description: `${pub.business.name} · ${page.durationMinutes} minutes` } } }],
         metadata: { booking_id: bookingId },
         payment_intent_data: { metadata: { booking_id: bookingId } },
         success_url: `${siteUrl}${pagePath}/booked/${bookingId}?session_id={CHECKOUT_SESSION_ID}`,
@@ -600,14 +649,24 @@ export async function syncCheckout(bookingId: string, sessionId: string) {
 
 async function context(bookingId: string) {
   const [row] = await adminDb()
-    .select({ booking: bookings, business: { name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath }, hostName: profiles.fullName, hostEmail: profiles.email })
+    .select({
+      booking: bookings,
+      business: { name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath },
+      hostName: profiles.fullName,
+      hostEmail: profiles.email,
+      // Several people can host together (D-095). The main host comes first.
+      hostNames: sql<(string | null)[] | null>`(
+        select array_agg(p.full_name order by b.main_booking_id nulls first, p.full_name)
+        from public.bookings b join public.memberships m on m.id = b.host_membership_id join public.profiles p on p.id = m.user_id
+        where coalesce(${bookings.mainBookingId}, ${bookings.id}) in (b.id, b.main_booking_id))`,
+    })
     .from(bookings)
     .innerJoin(businesses, eq(businesses.id, bookings.businessId))
     .innerJoin(memberships, eq(memberships.id, bookings.hostMembershipId))
     .leftJoin(profiles, eq(profiles.id, memberships.userId))
     .where(eq(bookings.id, bookingId))
     .limit(1)
-  return row && { ...row, hideBranding: (await workspacePlan(row.booking.businessId)).limits.hideBranding }
+  return row && { ...row, hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: (await workspacePlan(row.booking.businessId)).limits.hideBranding }
 }
 
 type Ctx = NonNullable<Awaited<ReturnType<typeof context>>>
@@ -620,12 +679,12 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
   return {
     businessName: c.business.name,
     title: b.title,
-    hostName: c.hostName ?? c.business.name,
+    hostName: c.hosts,
     guestName: b.guestName,
     start: b.startsAt,
     end: b.endsAt,
     timeZone: (forGuest ? guestZone(b) : null) ?? c.business.timezone,
-    location: forGuest ? guestMeetingDetail(b, c.hostName ?? c.business.name) : (b.locationDetail ?? b.meetingError),
+    location: forGuest ? guestMeetingDetail(b, c.hosts) : (b.locationDetail ?? b.meetingError),
     manageUrl: forGuest && !b.coachingClientId ? manageUrl(b.id) : undefined,
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
     logoUrl: businessLogoUrl(c.business.logoPath),
@@ -643,17 +702,16 @@ const hostGetsFile = (b: Booking) => b.guestInvite === 'file' && !b.googleEventI
 
 function calendarEntry(c: Ctx, forGuest: boolean): CalendarEntry {
   const b = c.booking
-  const host = c.hostName ?? c.business.name
   const manage = forGuest && !b.coachingClientId ? manageUrl(b.id) : undefined
   return {
     bookingId: b.id,
     createdAt: b.createdAt,
     start: b.startsAt,
     end: b.endsAt,
-    summary: `${b.title} with ${forGuest ? host : b.guestName}`,
+    summary: `${b.title} with ${forGuest ? c.hosts : b.guestName}`,
     description: forGuest ? [`Booked with ${c.business.name}.`, ...(manage ? [`Reschedule or cancel: ${manage}`] : [])].join('\n') : eventDescription(c),
-    location: forGuest ? guestMeetingDetail(b, host) : b.locationDetail,
-    organizer: { name: host, email: c.hostEmail, sentBy: EMAIL_SENDER },
+    location: forGuest ? guestMeetingDetail(b, c.hosts) : b.locationDetail,
+    organizer: { name: c.hostName ?? c.business.name, email: c.hostEmail, sentBy: EMAIL_SENDER },
     attendee: forGuest && b.guestEmail ? { name: b.guestName, email: b.guestEmail } : null,
   }
 }
@@ -709,12 +767,16 @@ async function emailFamily(c: Ctx, kind: Parameters<typeof familySessionEmail>[1
   return count
 }
 
+/** With several hosts, only the main host's event makes the link (D-095). */
+const makesMeetLink = (b: Booking) => b.locationType === 'google_meet' && !b.mainBookingId
+
 function eventDescription(c: Ctx) {
   const b = c.booking
   const lines = [`Booked through schedulefa.st (${c.business.name}).`, `Guest: ${b.guestName}${b.guestEmail ? ` <${b.guestEmail}>` : ''}`]
   if (b.guestPhone) lines.push(`Phone: ${b.guestPhone}`)
+  if ((c.hostNames?.length ?? 0) > 1) lines.push(`Hosts: ${c.hosts}`)
   // Google shows an event's own Meet link by itself.
-  if (b.locationDetail && b.locationType !== 'google_meet') lines.push(`Where: ${b.locationDetail}`)
+  if (b.locationDetail && !makesMeetLink(b)) lines.push(`Where: ${b.locationDetail}`)
   for (const a of b.answers) lines.push(`${a.label}: ${formatAnswer(a.value)}`)
   if (b.guestNotes) lines.push('', `Note from ${b.guestName}:`, b.guestNotes)
   if (b.paymentStatus === 'paid' && b.priceCents) lines.push('', `Paid ${formatCents(b.priceCents)} by card.`)
@@ -729,7 +791,7 @@ const meetingFor = (b: Booking, timeZone: string) => ({ topic: `${b.title} with 
  */
 async function addZoomMeeting(c: Ctx) {
   const b = c.booking
-  if (b.locationType !== 'zoom' || b.zoomMeetingId) return
+  if (b.locationType !== 'zoom' || b.zoomMeetingId || b.mainBookingId) return
   try {
     const meeting = await createZoomMeeting(b.hostUserId, { ...meetingFor(b, c.business.timezone), agenda: `Booked through schedulefa.st (${c.business.name}).` })
     await adminDb().update(bookings).set({ zoomMeetingId: meeting.id, locationDetail: meeting.joinUrl, meetingError: null }).where(eq(bookings.id, b.id))
@@ -787,7 +849,7 @@ export async function retryCalendarChanges(now = new Date()) {
     const after = await context(id)
     if (after?.booking.calendarRetryAt) result.failed++
     else result.fixed++
-    if (after && !c.booking.locationDetail && after.booking.locationType === 'google_meet' && after.booking.locationDetail) await emailLateLink(after)
+    if (after && !c.booking.locationDetail && makesMeetLink(after.booking) && after.booking.locationDetail) await emailLateLink(after)
   }
   return result
 }
@@ -797,13 +859,32 @@ async function emailLateLink(c: Ctx) {
   const b = c.booking
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestMeetingLink(details(c, true)), guestFile(c, 'request', new Date())), { replyTo: c.hostEmail, idempotencyKey: `link:${b.id}` })
   if (c.hostEmail) await sendEmail(c.hostEmail, hostMeetingLink(details(c, false)), { replyTo: b.guestEmail, idempotencyKey: `host-link:${b.id}` })
+  await forExtraHosts(b.id, async (other) => {
+    await moveInGoogleCalendar(other)
+    if (other.hostEmail) await sendEmail(other.hostEmail, hostMeetingLink(details(other, false)), { replyTo: b.guestEmail, idempotencyKey: `host-link:${other.booking.id}` })
+  })
+}
+
+/** Does something for each of a booking's other hosts (D-095), a few at a time. One that fails doesn't stop the rest. */
+async function forExtraHosts(bookingId: string, run: (c: Ctx) => Promise<void>) {
+  const others = await extraHosts(bookingId)
+  for (let i = 0; i < others.length; i += 3) {
+    await Promise.all(others.slice(i, i + 3).map(async ({ id }) => {
+      try {
+        const c = await context(id)
+        if (c) await run(c)
+      } catch (error) {
+        console.error(`Updating a host of booking ${bookingId} failed`, error)
+      }
+    }))
+  }
 }
 
 /** The booking as an event on the host's Google Calendar. */
 const eventFor = (c: Ctx) => ({
   summary: `${c.booking.title} with ${c.booking.guestName}`,
   description: eventDescription(c),
-  location: c.booking.locationType === 'google_meet' ? undefined : (c.booking.locationDetail ?? undefined),
+  location: makesMeetLink(c.booking) ? undefined : (c.booking.locationDetail ?? undefined),
   start: c.booking.startsAt,
   end: c.booking.endsAt,
   timeZone: guestZone(c.booking) ?? c.business.timezone,
@@ -820,7 +901,7 @@ const eventFor = (c: Ctx) => ({
  */
 async function addToGoogleCalendar(c: Ctx, now = new Date()) {
   const b = c.booking
-  const meet = b.locationType === 'google_meet'
+  const meet = makesMeetLink(b)
   let destination: string | null | undefined
   try {
     const connection = await getConnection(b.hostUserId)
@@ -899,9 +980,12 @@ export async function afterConfirmed(bookingId: string) {
   const b = c.booking
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
   await emailFamily(c, 'booked', `confirm:${b.id}`)
-  if (c.hostEmail) {
-    await sendEmail(c.hostEmail, attach(hostNewBooking({ ...details(c, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), extras: guestAnswers(b) }), hostFile(c, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}` })
+  const tellHost = async (h: Ctx) => {
+    if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(h, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), extras: guestAnswers(b) }), hostFile(h, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${h.booking.id}` })
   }
+  await tellHost(c)
+  // Their rows have the meeting link by now, so their calendars and emails do too.
+  if (!b.coachingClientId) await forExtraHosts(b.id, async (other) => tellHost(await setUpMeeting(other)))
 }
 
 export async function syncCoachingConfirmations(ids: string[]) {
@@ -929,24 +1013,24 @@ export type CancelResult = { ok: true; refund: 'full' | 'none' | 'not_paid'; ref
 
 /**
  * Cancels a confirmed call, refunds per the policy (D-056), removes the calendar event and emails people.
- * `note` is the host's message to the guest (D-082).
+ * `note` is the host's message to the guest (D-082). `userId` is who on the business's side cancelled it.
  */
-export async function cancelBooking(bookingId: string, by: 'guest' | 'business', now = new Date(), note?: string): Promise<CancelResult> {
+export async function cancelBooking(bookingId: string, by: 'guest' | 'business', now = new Date(), note?: string, userId?: string): Promise<CancelResult> {
   const [b] = await adminDb()
     .update(bookings)
     .set({ status: 'cancelled', cancelledAt: sql`now()`, cancelledBy: by, cancellationNote: note || null })
-    .where(and(eq(bookings.id, bookingId), eq(bookings.status, 'confirmed'), isNull(bookings.coachingClientId)))
+    .where(and(eq(bookings.id, bookingId), eq(bookings.status, 'confirmed'), isNull(bookings.coachingClientId), isNull(bookings.mainBookingId)))
     .returning()
   if (!b) return { ok: false }
 
   const decision = refundOnCancel({ paid: b.paymentStatus === 'paid', cancelledBy: by, startsAt: b.startsAt, cutoffHours: b.refundCutoffHours, now })
   let refundFailed = false
   if (decision === 'full' && b.stripePaymentIntentId && b.stripeAccountId) refundFailed = !(await refund(b.id, b.stripePaymentIntentId, b.stripeAccountId))
-  await afterBookingCancelled(b, decision)
+  await afterBookingCancelled(b, decision, userId)
   return { ok: true, refund: decision, refundFailed }
 }
 
-export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid' = 'not_paid') {
+export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid' = 'not_paid', userId?: string) {
   const by = b.cancelledBy ?? 'business'
   await removeFromGoogleCalendar(b)
   if (b.zoomMeetingId) {
@@ -965,7 +1049,16 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
     }
     // Guardians only heard about sessions that were covered and confirmed, so only those get a cancellation.
     if (b.creditCoveredAt && !b.unpaidCancelled) await emailFamily(c, 'cancelled', `cancel:${b.id}`)
-    if (by === 'guest' && c.hostEmail) await sendEmail(c.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail }, 'cancelled', decision), hostFile(c, 'cancel', b.cancelledAt ?? new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${b.id}` })
+    const tellHost = async (h: Ctx) => {
+      if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: b.guestEmail, cancelledByTeam: by === 'business' }, 'cancelled', decision), hostFile(h, 'cancel', b.cancelledAt ?? new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${h.booking.id}` })
+    }
+    // Several people hosting together also hear about it when one of them cancels (D-095).
+    const together = (c.hostNames?.length ?? 0) > 1
+    if (by === 'guest' || (together && userId !== b.hostUserId)) await tellHost(c)
+    if (together) await forExtraHosts(b.id, async (other) => {
+      await removeFromGoogleCalendar(other.booking)
+      if (by === 'guest' || userId !== other.booking.hostUserId) await tellHost(other)
+    })
   }
 }
 
@@ -983,7 +1076,7 @@ export async function timesToMoveTo(b: Pick<Booking, 'id' | 'startsAt' | 'endsAt
   const last = new Date(now.getTime() + MAX_LOOKAHEAD_DAYS * DAY_MS)
   if (only && (only <= now || only > last)) return { starts: [], calendarUnavailable: false }
   const result = await hostStarts({ durationMinutes: minutesOf(b), bufferBeforeMinutes: page?.bufferBeforeMinutes ?? 0, bufferAfterMinutes: page?.bufferAfterMinutes ?? 0, minNoticeMinutes: 0 },
-    b.hostMembershipId, only ?? now, only ?? last, now, { ignoreBookingId: b.id, recent: !only })
+    await bookingHosts(b), only ?? now, only ?? last, now, { ignoreBookingId: b.id, recent: !only })
   return { ...result, starts: result.starts.filter((s) => s > now && s.getTime() !== b.startsAt.getTime()) }
 }
 
@@ -1000,8 +1093,9 @@ export interface HostMove {
 export async function rescheduleBooking(bookingId: string, newStart: Date, now = new Date(), host?: HostMove): Promise<{ ok: true } | { ok: false; reason: 'taken' | 'calendar' | 'closed' }> {
   const db = adminDb()
   const [b] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1)
-  if (!b || b.coachingClientId || !b.guestEmail || b.status !== 'confirmed' || !guestCanChange(b.startsAt, now)) return { ok: false, reason: 'closed' }
+  if (!b || b.coachingClientId || b.mainBookingId || !b.guestEmail || b.status !== 'confirmed' || !guestCanChange(b.startsAt, now)) return { ok: false, reason: 'closed' }
 
+  const hosts = await bookingHosts(b)
   let check: SlotsResult
   // The host may go over their own daily limit; guests can't move onto a day that's full (D-090).
   let limit: StartOptions['limit']
@@ -1013,7 +1107,7 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
     const window = bookingWindow(page, now)
     if (newStart < window.from || newStart > window.to) return { ok: false, reason: 'taken' }
     // The call stays with its coach, also on a shared page (D-061).
-    check = await availableStarts(pageForMoving(page, b), newStart, newStart, now, { ignoreBookingId: b.id, hostMembershipId: b.hostMembershipId })
+    check = await availableStarts(pageForMoving(page, b), newStart, newStart, now, { ignoreBookingId: b.id, hosts })
   }
   if (check.calendarUnavailable) return { ok: false, reason: 'calendar' }
   if (!check.starts.some((s) => s.getTime() === newStart.getTime())) return { ok: false, reason: 'taken' }
@@ -1021,7 +1115,7 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
   const newEnd = new Date(newStart.getTime() + (b.endsAt.getTime() - b.startsAt.getTime()))
   let moved: Booking
   try {
-    const at = { membershipId: b.hostMembershipId, timezone: (await hostContext(b.hostMembershipId))?.timezone ?? 'UTC' }
+    const at = await Promise.all(hosts.map(async (membershipId) => ({ membershipId, timezone: (await hostContext(membershipId))?.timezone ?? 'UTC' })))
     const result = await withinDailyLimit(limit, at, newStart, now, (tx) => tx
       .update(bookings)
       // The guest didn't choose this time, so they can always cancel it for a full refund.
@@ -1070,8 +1164,32 @@ export async function afterBookingMoved(moved: Booking, host?: HostMove) {
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestRescheduled(details(c, true), host && { note: host.note, paid: b.paymentStatus === 'paid' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}` })
   await emailFamily(c, 'moved', `moved:${b.id}:${stamp}`)
   // A host who moved it themselves only needs an email when it brings their calendar up to date.
-  if (c.hostEmail && (host?.userId !== b.hostUserId || hostGetsFile(b))) await sendEmail(c.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail, staffMoved: b.coachingClientId ? 'session' : host && 'booking' }, 'rescheduled'), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `host-moved:${b.id}:${stamp}` })
+  const tellHost = async (h: Ctx) => {
+    if (h.hostEmail && (host?.userId !== h.booking.hostUserId || hostGetsFile(h.booking))) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: b.guestEmail, staffMoved: b.coachingClientId ? 'session' : host && 'booking' }, 'rescheduled'), hostFile(h, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `host-moved:${h.booking.id}:${stamp}` })
+  }
+  await tellHost(c)
+  if (!b.coachingClientId) await forExtraHosts(b.id, async (other) => {
+    if (other.booking.googleEventId) await moveInGoogleCalendar(other)
+    else await addToGoogleCalendar(other)
+    await tellHost((await context(other.booking.id)) ?? other)
+  })
 }
+
+/** What changes when someone else becomes a booking's host. */
+const underNewHost = (b: Booking, membershipId: string, userId: string) => ({
+  hostMembershipId: membershipId,
+  hostUserId: userId,
+  locationDetail: makesOwnLink(b.locationType) ? null : b.locationDetail,
+  zoomMeetingId: null,
+  meetingError: null,
+  googleCalendarId: null,
+  googleEventId: null,
+  ...CALENDAR_SETTLED,
+  // The new host's calendar invites them if it can. Someone with a file keeps getting files.
+  guestInvite: b.guestInvite === 'google' ? null : b.guestInvite,
+  // They didn't choose this host, so they can always cancel for a full refund.
+  refundCutoffHours: 0,
+})
 
 /**
  * Gives a booking to the first of `candidates` who's free at that time, in their hours (D-094). It keeps its
@@ -1088,20 +1206,7 @@ async function handOver(b: Booking, candidates: string[], now: Date): Promise<st
     if (!host) continue
     let taken: Booking | undefined
     try {
-      [taken] = await db.update(bookings).set({
-        hostMembershipId: membershipId,
-        hostUserId: host.userId,
-        locationDetail: makesOwnLink(b.locationType) ? null : b.locationDetail,
-        zoomMeetingId: null,
-        meetingError: null,
-        googleCalendarId: null,
-        googleEventId: null,
-        ...CALENDAR_SETTLED,
-        // The new host's calendar invites them if it can. Someone with a file keeps getting files.
-        guestInvite: b.guestInvite === 'google' ? null : b.guestInvite,
-        // They didn't choose this host, so they can always cancel for a full refund.
-        refundCutoffHours: 0,
-      }).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.hostMembershipId, b.hostMembershipId))).returning()
+      [taken] = await db.update(bookings).set(underNewHost(b, membershipId, host.userId)).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.hostMembershipId, b.hostMembershipId))).returning()
     } catch (error) {
       if (isOverlap(error)) continue
       throw error
@@ -1115,9 +1220,8 @@ async function handOver(b: Booking, candidates: string[], now: Date): Promise<st
   return null
 }
 
-/** Moves the meeting and calendar event to the new host, and tells them and the guest. `before` is how it was. */
-async function afterHandedOver(before: Ctx) {
-  const old = before.booking
+/** Clears up after a host whose place in a booking someone else has taken: their calendar event and Zoom meeting. */
+async function clearOldMeeting(old: Booking) {
   // One we never heard back about may still be there (D-092).
   const eventId = old.googleEventId ?? (old.calendarRetryAt ? bookingEventId(old.id) : null)
   if (eventId && old.googleCalendarId) {
@@ -1134,6 +1238,12 @@ async function afterHandedOver(before: Ctx) {
       console.error('Deleting the old host’s Zoom meeting failed', error)
     }
   }
+}
+
+/** Moves the meeting and calendar event to the new host, and tells them and the guest. `before` is how it was. */
+async function afterHandedOver(before: Ctx) {
+  const old = before.booking
+  await clearOldMeeting(old)
   const now = await context(old.id)
   if (!now) return
   const c = await setUpMeeting(now)
@@ -1145,10 +1255,65 @@ async function afterHandedOver(before: Ctx) {
   if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostHandedOver({ ...details(c, false), guestEmail: b.guestEmail, extras: guestAnswers(b) }, { host, checkLocation: !makesOwnLink(b.locationType) && b.locationType !== 'phone' }), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `handed-over:${key}` })
 }
 
-/** Upcoming bookings each member hosts for this business, not counting coaching sessions. */
+/**
+ * One of several people hosting a booking has left (D-095): it goes ahead with the others. `b` is the leaving
+ * host's row. If that's the main one, another host's takes its place, because the guest's link, payment and
+ * emails belong to it. Returns whether it was still on.
+ */
+async function leaveTogether(b: Booking): Promise<boolean> {
+  const db = adminDb()
+  const mainId = b.mainBookingId ?? b.id
+  const before = await context(b.id)
+  if (!before) return false
+  let replaced: Booking | undefined
+  if (b.mainBookingId) {
+    const [gone] = await db.delete(bookings).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'))).returning({ id: bookings.id })
+    if (!gone) return false
+    await db.update(bookings).set({ refundCutoffHours: 0 }).where(eq(bookings.id, mainId))
+  } else {
+    const others = await extraHosts(b.id)
+    const next = others[await leadHost(others.map((o) => ({ userId: o.hostUserId })), b.locationType)]
+    const moved = await db.transaction(async (tx) => {
+      const [current] = await tx.select({ status: bookings.status }).from(bookings).where(eq(bookings.id, b.id)).for('update')
+      if (current?.status !== 'confirmed') return false
+      await tx.delete(bookings).where(eq(bookings.id, next.id))
+      await tx.update(bookings).set(underNewHost(b, next.hostMembershipId, next.hostUserId)).where(eq(bookings.id, b.id))
+      return true
+    })
+    if (!moved) return false
+    replaced = next
+  }
+  try {
+    await clearOldMeeting(b)
+    if (replaced) await clearOldMeeting(replaced)
+    const now = await context(mainId)
+    if (!now) return true
+    const c = replaced ? await setUpMeeting(now) : now
+    const host = before.hostName ?? 'One of your hosts'
+    const at = new Date()
+    if (c.booking.guestEmail) await sendEmail(c.booking.guestEmail, attach(guestNewHost(details(c, true), { host, paid: c.booking.paymentStatus === 'paid', googleInvited: Boolean(replaced) && b.guestInvite === 'google', together: true }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `hosts:${b.id}:${b.hostMembershipId}` })
+    const tellHost = async (h: Ctx) => {
+      if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostLeftBooking(details(h, false), { host }), hostFile(h, 'publish', at)), { replyTo: c.booking.guestEmail, idempotencyKey: `host-left:${h.booking.id}:${b.hostMembershipId}` })
+    }
+    await tellHost(c)
+    await forExtraHosts(mainId, async (other) => {
+      // The meeting may have a new link.
+      await moveInGoogleCalendar(other)
+      await tellHost(other)
+    })
+  } catch (error) {
+    console.error(`Finishing the change of hosts for booking ${mainId} failed`, error)
+  }
+  return true
+}
+
+/** Whether a booking has other hosts (D-095). */
+const hasOtherHosts = sql`exists (select 1 from public.bookings other where other.main_booking_id = ${bookings.id})`
+
+/** Upcoming bookings each member hosts by themselves for this business, not counting coaching sessions. */
 export async function upcomingByMember(businessId: string, now = new Date()) {
   const rows = await adminDb().select({ host: bookings.hostMembershipId, n: sql<number>`count(*)::int` }).from(bookings)
-    .where(and(eq(bookings.businessId, businessId), eq(bookings.status, 'confirmed'), gt(bookings.startsAt, now), isNull(bookings.coachingClientId)))
+    .where(and(eq(bookings.businessId, businessId), eq(bookings.status, 'confirmed'), gt(bookings.startsAt, now), isNull(bookings.coachingClientId), isNull(bookings.mainBookingId), not(hasOtherHosts)))
     .groupBy(bookings.hostMembershipId)
   return new Map(rows.map((r) => [r.host, r.n]))
 }
@@ -1157,21 +1322,29 @@ export async function upcomingByMember(businessId: string, now = new Date()) {
  * Someone was removed from a business or left it (D-058): release any payment holds, stop their booking
  * pages there, and deal with their upcoming bookings. Each goes to one of `takers` who's free, if any were
  * given (D-094): first the others from its own group, then whoever has the fewest coming up. The rest are
- * business cancellations, and paid guests are refunded in full. Their other businesses are untouched.
+ * business cancellations, and paid guests are refunded in full. Meetings they host with others go ahead
+ * without them (D-095). Their other businesses are untouched.
  */
 export async function releaseMember(membershipId: string, now = new Date(), takers: string[] = []) {
   const db = adminDb()
   await db.update(bookingPages).set({ active: false, updatedAt: sql`now()` }).where(eq(bookingPages.hostMembershipId, membershipId))
   // Shared pages carry on with the other coaches (D-061).
   await db.delete(bookingPageHosts).where(eq(bookingPageHosts.membershipId, membershipId))
-  await db.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'pending_payment')))
+  // A guest paying for a meeting that needs everyone was promised everyone, so that hold goes too.
+  const held = db.select({ id: bookings.mainBookingId }).from(bookings).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'pending_payment'), isNotNull(bookings.mainBookingId)))
+  await db.update(bookings).set({ status: 'expired' }).where(and(or(eq(bookings.hostMembershipId, membershipId), inArray(bookings.id, held)), eq(bookings.status, 'pending_payment')))
   const upcoming = await db.select().from(bookings).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'confirmed'), gt(bookings.endsAt, now))).orderBy(bookings.startsAt)
   let cancelled = 0
+  let withoutThem = 0
   const handed = new Map<string, number>()
   const load = takers.length && upcoming.length ? await upcomingByMember(upcoming[0].businessId, now) : new Map<string, number>()
   for (const b of upcoming) {
     const { id, coachingClientId } = b
     try {
+      if (b.mainBookingId || (!coachingClientId && (await extraHosts(id)).length)) {
+        if (await leaveTogether(b)) withoutThem++
+        continue
+      }
       if (takers.length && !coachingClientId && b.startsAt > now) {
         const group = b.bookingPageId ? await pageHosts({ id: b.bookingPageId, hostMembershipId: null }) : []
         const order = fairestFirst(takers, load).sort((x, y) => Number(group.includes(y)) - Number(group.includes(x)))
@@ -1196,7 +1369,7 @@ export async function releaseMember(membershipId: string, now = new Date(), take
       console.error(`Cancelling booking ${id} for a removed member failed`, error)
     }
   }
-  return { cancelled, handed, total: upcoming.length }
+  return { cancelled, handed, withoutThem, total: upcoming.length }
 }
 
 // ── Guest views ──────────────────────────────────────────────────────────────────────────────────────
@@ -1206,7 +1379,7 @@ export async function bookingView(bookingId: string) {
   const c = await context(bookingId)
   if (!c || c.booking.coachingClientId) return null
   const page = c.booking.bookingPageId ? (await adminDb().select().from(bookingPages).where(eq(bookingPages.id, c.booking.bookingPageId)).limit(1))[0] : undefined
-  return { booking: c.booking as Booking, business: c.business, hostName: c.hostName ?? c.business.name, page }
+  return { booking: c.booking as Booking, business: c.business, hostName: c.hosts, page }
 }
 
 /**
@@ -1244,6 +1417,7 @@ export async function sendDueReminders(now = new Date()) {
     // A coaching session may have no contact but still have guardians following it in the portal.
     or(isNotNull(bookings.guestEmail), isNotNull(bookings.coachingClientId)),
     isNull(bookings.reminderSentAt),
+    isNull(bookings.mainBookingId),
     or(isNull(bookings.coachingClientId), isNotNull(bookings.creditCoveredAt)),
     gt(bookings.startsAt, now),
     lte(bookings.startsAt, new Date(now.getTime() + DAY_MS)),

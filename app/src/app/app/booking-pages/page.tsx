@@ -29,6 +29,7 @@ type Row = {
   price_cents: number | null
   active: boolean
   host_membership_id: string | null
+  needs_everyone: boolean
   archived_at: string | null
 }
 
@@ -93,7 +94,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const supabase = await createClient()
   const [{ data: all, error }, coaches, shared, { archived: justArchived }] = await Promise.all([
     supabase.from('booking_pages')
-      .select('id, title, slug, description, duration_minutes, location_type, price_cents, active, host_membership_id, archived_at')
+      .select('id, title, slug, description, duration_minutes, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at')
       .eq('business_id', business.id)
       .order('created_at')
       .returns<Row[]>(),
@@ -111,7 +112,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
     const hosts = shared.get(p.id) ?? []
     if (hosts.length === 0) return 'Nobody chosen'
     if (hosts.length === 1) return hosts[0] === membership.id ? 'You' : nameOf.get(hosts[0]) ?? '1 selected person'
-    return `Any of ${hosts.length} people`
+    return p.needs_everyone ? `${hosts.length} people together` : `Any of ${hosts.length} people`
   }
 
   return (

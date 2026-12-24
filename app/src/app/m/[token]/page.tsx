@@ -6,7 +6,7 @@ import { AddToCalendar } from '@/components/booking/add-to-calendar'
 import { MeetingDetail } from '@/components/booking/meeting-detail'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { availableStarts, bookingIdFromToken, bookingView, bookingWindow, pageForMoving } from '@/lib/booking/server'
+import { availableStarts, bookingHosts, bookingIdFromToken, bookingView, bookingWindow, pageForMoving } from '@/lib/booking/server'
 import { bookingPath } from '@/lib/booking/links'
 import { guestMeetingDetail } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange, refundOnCancel } from '@/lib/booking/policy'
@@ -30,7 +30,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   let starts: string[] = []
   if (changeable && page) {
     const { from, to } = bookingWindow(page, now)
-    const result = await availableStarts(pageForMoving(page, booking), from, to, now, { ignoreBookingId: booking.id, hostMembershipId: booking.hostMembershipId, recent: true })
+    const result = await availableStarts(pageForMoving(page, booking), from, to, now, { ignoreBookingId: booking.id, hosts: await bookingHosts(booking), recent: true })
     starts = result.calendarUnavailable ? [] : result.starts.filter((s) => s.getTime() !== booking.startsAt.getTime()).map((s) => s.toISOString())
   }
 

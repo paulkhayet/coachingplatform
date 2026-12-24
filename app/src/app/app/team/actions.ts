@@ -48,11 +48,11 @@ export async function removeMember(_prev: TeamState, formData: FormData): Promis
     .select('id')
   if (error || !data?.length) return { message: 'We couldn’t remove that person. Try again in a moment.' }
 
-  const { cancelled, handed } = await releaseMember(id.data, new Date(), takers.map((c) => c.id))
+  const { cancelled, handed, withoutThem } = await releaseMember(id.data, new Date(), takers.map((c) => c.id))
   revalidatePath('/app/team')
   const bookings = (n: number) => `${n} ${n === 1 ? 'booking' : 'bookings'}`
   const given = takers.flatMap((c) => (handed.get(c.id) ? [`${c.name} now has ${bookings(handed.get(c.id)!)} of theirs.`] : []))
-  return { ok: true, message: ['Removed.', ...given, ...(cancelled ? [`${bookings(cancelled)} ${cancelled === 1 ? 'was' : 'were'} cancelled${takers.length ? ' because nobody you chose was free' : ''}.`] : []), ...(given.length || cancelled ? ['The guests have been told.'] : [])].join(' ') }
+  return { ok: true, message: ['Removed.', ...given, ...(cancelled ? [`${bookings(cancelled)} ${cancelled === 1 ? 'was' : 'were'} cancelled${takers.length ? ' because nobody you chose was free' : ''}.`] : []), ...(withoutThem ? [`${bookings(withoutThem)} they hosted with others ${withoutThem === 1 ? 'goes' : 'go'} ahead without them.`] : []), ...(given.length || cancelled || withoutThem ? ['The guests have been told.'] : [])].join(' ') }
 }
 
 /** A member leaves this business. Owners can't leave (ownership transfer isn't available yet). */

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { eq } from 'drizzle-orm'
+import { eq, or } from 'drizzle-orm'
 import { z } from 'zod'
 import { adminDb } from '@/db/server'
 import { bookings } from '@/db/schema'
@@ -20,8 +20,9 @@ export interface HostChangeState {
 async function bookingToChange(id: string) {
   const { user, workspaces } = await requireWorkspace()
   if (!z.uuid().safeParse(id).success) return null
-  const [b] = await adminDb().select({ businessId: bookings.businessId, hostUserId: bookings.hostUserId, endsAt: bookings.endsAt }).from(bookings).where(eq(bookings.id, id)).limit(1)
-  return b ? { user, allowed: canChangeBooking(user, workspaces, b), over: b.endsAt <= new Date() } : null
+  // Any of the people hosting it can (D-095).
+  const rows = await adminDb().select({ businessId: bookings.businessId, hostUserId: bookings.hostUserId, endsAt: bookings.endsAt }).from(bookings).where(or(eq(bookings.id, id), eq(bookings.mainBookingId, id)))
+  return rows.length ? { user, allowed: rows.some((b) => canChangeBooking(user, workspaces, b)), over: rows[0].endsAt <= new Date() } : null
 }
 
 const noteFrom = (formData: FormData) => String(formData.get('note') ?? '').trim()
@@ -40,7 +41,7 @@ export async function cancelAsHost(id: string, _prev: HostChangeState, formData:
   if (!b.allowed) return { message: 'Only its host, an owner or an administrator can cancel this.', note }
   // Cancelling something that already took place would refund it and tell the guest it's off.
   if (b.over) return cannot
-  const result = await cancelBooking(id, 'business', new Date(), note)
+  const result = await cancelBooking(id, 'business', new Date(), note, b.user.id)
   if (!result.ok) return cannot
   revalidatePath('/app/bookings')
   redirect(`/app/bookings/${id}?done=cancelled`)

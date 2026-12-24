@@ -54,10 +54,11 @@ type Row = {
   cancellation_note: string | null
   created_at: string
   coaching_client_id: string | null
+  main_booking_id: string | null
   business: { name: string; timezone: string; kind: 'personal' | 'business' } | null
 }
 
-const COLUMNS = 'id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, business:businesses(name, timezone, kind)'
+const COLUMNS = 'id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, main_booking_id, business:businesses(name, timezone, kind)'
 
 function Detail({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
   return (
@@ -79,6 +80,10 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   if (error) return <Alert variant="destructive"><AlertDescription>Couldn’t load this booking. Refresh the page to try again.</AlertDescription></Alert>
   if (!b?.business) notFound()
   if (b.coaching_client_id) redirect(`/app/bookings/coaching/${b.id}`)
+  // One of several hosts' own row (D-095). Everything about the booking is on the main one.
+  if (b.main_booking_id) redirect(`/app/bookings/${b.main_booking_id}`)
+  const { data: others } = await supabase.from('bookings').select('host_membership_id, host_user_id, calendar_sync_error').eq('main_booking_id', b.id).order('id').returns<Pick<Row, 'host_membership_id' | 'host_user_id' | 'calendar_sync_error'>[]>()
+  const hosting = [b, ...(others ?? [])]
 
   const now = new Date()
   const start = new Date(b.starts_at)
@@ -86,11 +91,13 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const cancelled = b.status === 'cancelled'
   const past = !cancelled && end <= now
   const upcoming = !cancelled && !past
-  const canChange = canChangeBooking(user, workspaces, { businessId: b.business_id, hostUserId: b.host_user_id })
+  const canChange = hosting.some((h) => canChangeBooking(user, workspaces, { businessId: b.business_id, hostUserId: h.host_user_id }))
   const elsewhere = b.business_id !== business.id
   const personal = b.business.kind === 'personal'
-  const hosts = personal ? [] : await coachOptions(b.business_id)
-  const host = b.host_user_id === user.id ? 'You' : hosts.find((h) => h.id === b.host_membership_id)?.name ?? 'Former member'
+  const people = personal ? [] : await coachOptions(b.business_id)
+  const hosts = hosting.map((h) => (h.host_user_id === user.id ? 'You' : people.find((p) => p.id === h.host_membership_id)?.name ?? 'Former member')).sort((x, y) => Number(y === 'You') - Number(x === 'You'))
+  // Your own calendar is the one you can do something about.
+  const syncError = hosting.find((h) => h.host_user_id === user.id)?.calendar_sync_error ?? b.calendar_sync_error
 
   const when = (timeZone: string) => {
     const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(start)
@@ -134,7 +141,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       )}
       {done === 'moved' && upcoming && <Alert variant="success"><AlertDescription>This booking has a new time, and we’ve emailed {b.guest_name}.</AlertDescription></Alert>}
       {upcoming && b.meeting_error && <Alert variant="warning"><AlertDescription>{b.meeting_error}</AlertDescription></Alert>}
-      {(upcoming || (cancelled && end > now)) && b.calendar_sync_error && <Alert variant="warning"><AlertDescription>{b.calendar_sync_error}</AlertDescription></Alert>}
+      {(upcoming || (cancelled && end > now)) && syncError && <Alert variant="warning"><AlertDescription>{syncError}</AlertDescription></Alert>}
 
       <Card>
         <CardContent className="grid gap-5">
@@ -146,7 +153,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               {b.guest_email && <><br /><a href={`mailto:${b.guest_email}`} className="text-primary break-all hover:underline">{b.guest_email}</a></>}
               {b.guest_phone && <><br /><PhoneLink number={b.guest_phone} /></>}
             </Detail>
-            {!personal && <Detail label="Host">{host}</Detail>}
+            {!personal && <Detail label={hosts.length > 1 ? 'Hosts' : 'Host'}>{new Intl.ListFormat('en').format(hosts)}</Detail>}
             {/* A cancelled booking's meeting is gone, so its link leads nowhere. */}
             {cancelled && joinUrl ? <Detail label="Where">{locationLabel}</Detail> : (
               <Detail label={locationLabel}>
