@@ -134,7 +134,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       )}
       {done === 'moved' && upcoming && <Alert variant="success"><AlertDescription>This booking has a new time, and we’ve emailed {b.guest_name}.</AlertDescription></Alert>}
       {upcoming && b.meeting_error && <Alert variant="warning"><AlertDescription>{b.meeting_error}</AlertDescription></Alert>}
-      {upcoming && b.calendar_sync_error && <Alert variant="warning"><AlertDescription>{b.calendar_sync_error}</AlertDescription></Alert>}
+      {(upcoming || (cancelled && end > now)) && b.calendar_sync_error && <Alert variant="warning"><AlertDescription>{b.calendar_sync_error}</AlertDescription></Alert>}
 
       <Card>
         <CardContent className="grid gap-5">

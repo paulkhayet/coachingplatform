@@ -17,7 +17,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done (D-090). Checked with database tests (five people booking the same day at the same moment, days in the host's own time zone, cancelling, moving) and on dev: set a limit of 1 and saw the day with a booking close for guests. Both widths.
 - [x] 5. **Guest phone number.** Phone-call event types ask for it. It shows on the booking, in the host's email and in the CSV.
   - Done (D-091). Checked with unit and database tests, and on dev: a bad number was refused, then a real booking showed the number in the list, on the booking page and in the CSV. Both widths. The host's email and calendar text are covered by a test, because dev can't send email.
-- [ ] 6. **Repairs in the background.** Retry calendar updates that failed, clear unpaid holds that ran out, and email the host once when Google needs reconnecting.
+- [x] 6. **Repairs in the background.** Retry calendar updates that failed, clear unpaid holds that ran out, and email the host once when Google needs reconnecting.
+  - Done (D-092). Clearing unpaid holds and the one reconnect email already existed (D-079) and still pass their tests. New: failed calendar changes are tried again. Checked with unit and database tests (adding, moving, removing, a lost answer, cancelling while it's being added, waiting for a reconnect) and by looking at the messages on dev at both widths. Not tried against a real Google account, because dev has none connected.
 - [ ] 7. **Search bookings** by guest name or email, across upcoming, past and cancelled.
 - [ ] 8. **Handing bookings over.** When someone leaves a team, the owner can give their upcoming bookings to someone who is free, instead of cancelling them. Guests are told.
 - [ ] 9. **Meetings that need everyone.** A team event type that offers only times when all its hosts are free, and blocks all of them. Update the landing page FAQ, which says this isn't possible yet.
@@ -62,7 +63,10 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - **5. Always asked.** Every phone-call event type needs the guest's number, even when the host's details say “call me at…”.
 - **5. In the CSV,** numbers starting with + have an apostrophe in front, like other cells that a spreadsheet could read as a sum.
 - **5. Privacy Policy.** It now says we collect a phone number for phone-call bookings.
+- **6. Late Meet links** are emailed to the guest automatically, and the host is told they don't need to send their own.
+- **6. Deleted events.** If a host deletes a booking's event in Google Calendar and the booking is later moved, it's added again, since the booking is still on.
 
 ## Noticed
 
 - When an owner or administrator cancels a booking hosted by someone else, the host isn't emailed. They only see it in the app and in Google Calendar.
+- Zoom changes that fail aren't tried again yet, only Google Calendar ones. Zoom isn't open to everyone until Zoom approves the app.

@@ -283,8 +283,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                     {tab === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? 'Cancelled by the guest' : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
                     {b.payment_status === 'refunded' && <Badge variant="outline">Refunded</Badge>}
                     {b.payment_status === 'refund_failed' && <Badge variant="outline" className="text-warning"><TriangleAlert /> Refund failed</Badge>}
-                    {tab === 'upcoming' && b.google_event_id && <Badge variant="outline">On Google Calendar</Badge>}
-                    {tab === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> Not on Google Calendar</Badge>}
+                    {tab === 'upcoming' && b.google_event_id && !b.calendar_sync_error && <Badge variant="outline">On Google Calendar</Badge>}
+                    {tab === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> {b.google_event_id ? 'Google Calendar is out of date' : 'Not on Google Calendar yet'}</Badge>}
                     {b.coaching_client_id && <Badge variant="outline">Coaching session</Badge>}
                     {b.coaching_client_id && tab !== 'cancelled' && <StatusBadge tone={b.credit_covered_at ? 'success' : 'warning'}>{b.credit_covered_at ? 'Covered' : 'Payment needed'}</StatusBadge>}
                     {tab === 'upcoming' && b.zoom_meeting_id && <Badge variant="outline">{b.guest_email ? 'Zoom link sent' : 'Zoom link ready'}</Badge>}

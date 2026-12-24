@@ -710,7 +710,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       outside.createBookingEvent.mockRejectedValueOnce(new Error('Google is down'))
       const third = await book(3)
       await afterConfirmed(third)
-      expect(await saved(third)).toEqual({ location_detail: null, meeting_error: NO_MEET_LINK.failed, google_event_id: null })
+      expect(await saved(third)).toEqual({ location_detail: null, meeting_error: NO_MEET_LINK.waiting, google_event_id: null })
 
       // Moving a booking keeps its link; one without a link gets another chance, and one invitation.
       const move = async (id: string) => afterBookingMoved((await adminDb().query.bookings.findFirst({ where: (b, { eq }) => eq(b.id, id) }))!)

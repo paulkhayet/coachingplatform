@@ -1,7 +1,7 @@
 import 'server-only'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
-import { googleCalendarConnections, googleCalendarTokens, memberships, profiles } from '@/db/schema'
+import { bookings, googleCalendarConnections, googleCalendarTokens, memberships, profiles } from '@/db/schema'
 import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { reconnectCalendarEmail } from '@/lib/booking/emails'
 import { sendEmail } from '@/lib/email/server'
@@ -100,6 +100,8 @@ export async function saveConnection(input: {
       .values({ userId: input.userId, refreshTokenCiphertext: sealed })
       .onConflictDoUpdate({ target: googleCalendarTokens.userId, set: { refreshTokenCiphertext: sealed, updatedAt: sql`now()` } })
   })
+  // Changes that were waiting for this go through at the next run (D-092).
+  await adminDb().update(bookings).set({ calendarRetryAt: sql`now()` }).where(and(eq(bookings.hostUserId, input.userId), isNotNull(bookings.calendarRetryAt)))
   accessTokens.delete(input.userId)
 }
 
@@ -187,6 +189,8 @@ async function accessTokenFor(userId: string): Promise<string> {
 /** Calls a Google Calendar API endpoint as the coach. */
 export async function calendarApi<T>(userId: string, path: string, init: RequestInit = {}): Promise<T> {
   const call = async () => fetch(`https://www.googleapis.com/calendar/v3${path}`, {
+    // Someone may be waiting for their booking. Changes that time out are tried again later (D-092).
+    signal: AbortSignal.timeout(10_000),
     ...init,
     headers: { authorization: `Bearer ${await accessTokenFor(userId)}`, 'content-type': 'application/json', ...init.headers },
     cache: 'no-store',

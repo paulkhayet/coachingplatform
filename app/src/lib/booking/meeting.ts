@@ -12,6 +12,8 @@ export const READY_MADE_NOTE = 'I’ll email you the meeting link before we meet
 export const NO_MEET_LINK = {
   notConnected: 'No Google Meet link, because Google Calendar isn’t connected. Send the guest a link yourself.',
   failed: 'Google couldn’t create a Meet link. Send the guest a link yourself.',
+  // The booking isn't on their calendar yet, so the link may still come (D-092).
+  waiting: 'Google couldn’t create a Meet link yet. We’ll keep trying and email it to the guest, or you can send one yourself.',
 }
 
 type LocationType = BookingPageInput['locationType']

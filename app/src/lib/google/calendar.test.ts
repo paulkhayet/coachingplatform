@@ -10,7 +10,7 @@ vi.mock('./server', () => ({
   },
 }))
 
-import { createBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from './calendar'
+import { bookingEventId, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from './calendar'
 import { GoogleCalendarError } from './server'
 
 const booking = {
@@ -68,6 +68,44 @@ describe('Google Meet links on booking events (D-078)', () => {
     await updateBookingEvent('u1', 'primary', 'e1', { ...booking, meet: true })
     expect(calendarApi.mock.calls[0][1]).not.toContain('conferenceDataVersion')
     expect(body(0)).not.toHaveProperty('conferenceData')
+  })
+})
+
+describe('asking Google again (D-092)', () => {
+  const id = '0c6f1f0e-93a5-4a0f-9f0e-2f6f3a1b2c3d'
+  const again = { ...booking, bookingId: id, attendees: [] }
+  const there = `/calendars/primary/events/${bookingEventId(id)}`
+  beforeEach(() => { calendarApi.mockReset() })
+
+  it('gives each booking one event, with an ID Google accepts', async () => {
+    calendarApi.mockResolvedValueOnce({ id: bookingEventId(id) })
+    await createBookingEvent('u1', 'primary', again)
+    expect(body(0).id).toBe('0c6f1f0e93a54a0f9f0e2f6f3a1b2c3d')
+    expect(body(0).id).toMatch(/^[a-v0-9]{5,1024}$/)
+  })
+
+  it('takes over the event from an attempt it never heard back from, and keeps the guest on it', async () => {
+    calendarApi.mockRejectedValueOnce(new GoogleCalendarError('exists', 409))
+      .mockResolvedValueOnce({ id: 'e1', status: 'confirmed', attendees: [{ email: 'jo@example.com' }] })
+      .mockResolvedValueOnce({ id: 'e1', hangoutLink: 'https://meet.google.com/abc' })
+    expect(await createBookingEvent('u1', 'primary', { ...again, meet: true })).toEqual({ id: 'e1', meetUrl: 'https://meet.google.com/abc', alreadyInvited: true })
+    expect(calendarApi.mock.calls[2].slice(1)).toMatchObject([`${there}?sendUpdates=all&conferenceDataVersion=1`, { method: 'PUT' }])
+    expect(body(2)).toMatchObject({ status: 'confirmed', attendees: [{ email: 'jo@example.com' }], conferenceData: { createRequest: { requestId: id } } })
+  })
+
+  it('brings back a deleted event without inviting anyone who has a file', async () => {
+    calendarApi.mockRejectedValueOnce(new GoogleCalendarError('exists', 409))
+      .mockResolvedValueOnce({ id: 'e1', status: 'cancelled', attendees: [{ email: 'jo@example.com' }] }).mockResolvedValueOnce({ id: 'e1' })
+    expect(await createBookingEvent('u1', 'primary', again)).toEqual({ id: 'e1', meetUrl: null })
+    expect(body(2)).toMatchObject({ status: 'confirmed', attendees: [] })
+  })
+
+  it('says when an event to move is gone, and is happy when one to remove is', async () => {
+    calendarApi.mockRejectedValueOnce(new GoogleCalendarError('gone', 404)).mockRejectedValueOnce(new GoogleCalendarError('gone', 410)).mockRejectedValue(new GoogleCalendarError('busy', 503))
+    expect(await updateBookingEvent('u1', 'primary', 'e1', again)).toBe(false)
+    await expect(deleteBookingEvent('u1', 'primary', 'e1')).resolves.toBeUndefined()
+    await expect(updateBookingEvent('u1', 'primary', 'e1', again)).rejects.toThrow('busy')
+    await expect(deleteBookingEvent('u1', 'primary', 'e1')).rejects.toThrow('busy')
   })
 })
 

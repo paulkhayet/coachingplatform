@@ -1,8 +1,9 @@
 import postgres from 'postgres'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, availableStarts, bookCall, cancelBooking, findPublicPage, guestCalendarFile, rescheduleBooking, timesToMoveTo } from '@/lib/booking/server'
+import { afterConfirmed, availableStarts, bookCall, cancelBooking, findPublicPage, guestCalendarFile, rescheduleBooking, retryCalendarChanges, timesToMoveTo } from '@/lib/booking/server'
+import { bookingEventId } from '@/lib/google/calendar'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 // The scheduler's server functions against a real database (D-087 on). Row-level security is in rls.test.ts.
@@ -245,5 +246,97 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     expect(result.ok && (await saved(result.bookingId)).guest_phone).toBe('+1 (555) 010-0199')
     expect(emailTo(iris.email)!.text).toContain('Phone: +1 (555) 010-0199')
     expect(JSON.stringify(outside.createBookingEvent.mock.calls[0])).toContain('Phone: +1 (555) 010-0199')
+  })
+
+  describe('repairing Google Calendar in the background (D-092)', () => {
+    let june: Person
+    const down = () => new Error('Google is down')
+    const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000)
+    const repair = async (id: string) => { const b = await saved(id); return { error: b.calendar_sync_error, attempts: b.calendar_attempts, due: b.calendar_retry_at !== null, event: b.google_event_id } }
+    const settled = { error: null, attempts: 0, due: false }
+    beforeAll(async () => {
+      june = await person('June Park')
+      await connectGoogle(june)
+      // Earlier tests may have left some waiting.
+      await sql`UPDATE public.bookings SET calendar_retry_at = NULL`
+    })
+    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined) })
+    afterEach(() => { vi.mocked(console.error).mockRestore() })
+
+    it('adds a booking Google missed, less and less often, and then sends its Meet link', async () => {
+      outside.createBookingEvent.mockRejectedValueOnce(down())
+      const id = await book(june, '2031-06-04T10:00:00Z', { location: 'google_meet' })
+      await afterConfirmed(id)
+      expect(await repair(id)).toEqual({ error: 'We couldn’t add this booking to Google Calendar. We’ll keep trying.', attempts: 1, due: true, event: null })
+
+      outside.createBookingEvent.mockRejectedValueOnce(down())
+      expect(await retryCalendarChanges(now)).toEqual({ fixed: 0, failed: 1 })
+      expect(await repair(id)).toMatchObject({ attempts: 2, due: true })
+      expect((await saved(id)).calendar_retry_at).toEqual(later(30))
+      // Not due yet.
+      expect(await retryCalendarChanges(later(29))).toEqual({ fixed: 0, failed: 0 })
+
+      outside.sendEmail.mockClear()
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-1', meetUrl: 'https://meet.google.com/abc-defg-hij' })
+      expect(await retryCalendarChanges(later(30))).toEqual({ fixed: 1, failed: 0 })
+      expect(await repair(id)).toEqual({ ...settled, event: 'ev-1' })
+      expect(outside.createBookingEvent.mock.lastCall![2]).toMatchObject({ attendees: [] })
+      expect(emailTo('gus@example.com')).toMatchObject({ subject: expect.stringContaining('Your meeting link') })
+      expect(emailTo('gus@example.com')!.text).toContain('https://meet.google.com/abc-defg-hij')
+      expect(emailTo(june.email)!.text).toContain('you don’t need to send one')
+      expect(await retryCalendarChanges(later(600))).toEqual({ fixed: 0, failed: 0 })
+    })
+
+    it('moves and removes events that Google missed, and adds back one the host deleted', async () => {
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-2', meetUrl: null })
+      const id = await book(june, '2031-06-05T10:00:00Z')
+      await afterConfirmed(id)
+
+      outside.updateBookingEvent.mockRejectedValueOnce(down())
+      await rescheduleBooking(id, new Date('2031-06-05T12:00:00Z'), now)
+      expect(await repair(id)).toEqual({ error: 'We couldn’t move this booking in Google Calendar. We’ll keep trying.', attempts: 1, due: true, event: 'ev-2' })
+      expect(await retryCalendarChanges(now)).toEqual({ fixed: 1, failed: 0 })
+      expect(outside.updateBookingEvent.mock.lastCall!.slice(1)).toMatchObject(['primary', 'ev-2', { start: new Date('2031-06-05T12:00:00Z') }])
+      expect(await repair(id)).toEqual({ ...settled, event: 'ev-2' })
+
+      outside.updateBookingEvent.mockResolvedValueOnce(false)
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-3', meetUrl: null })
+      await rescheduleBooking(id, new Date('2031-06-05T13:00:00Z'), now)
+      expect(await repair(id)).toEqual({ ...settled, event: 'ev-3' })
+
+      outside.deleteBookingEvent.mockRejectedValueOnce(down())
+      await cancelBooking(id, 'guest', now)
+      expect(await repair(id)).toMatchObject({ error: 'We couldn’t remove this booking from Google Calendar. We’ll keep trying.', due: true })
+      expect(await retryCalendarChanges(now)).toEqual({ fixed: 1, failed: 0 })
+      expect(outside.deleteBookingEvent.mock.calls.map((call) => call.slice(1, 3))).toEqual([['primary', 'ev-3'], ['primary', 'ev-3']])
+    })
+
+    it('clears up an event that was made without our hearing back, or while the guest was cancelling', async () => {
+      outside.createBookingEvent.mockRejectedValueOnce(new Error('timed out'))
+      const lost = await book(june, '2031-06-06T10:00:00Z')
+      await afterConfirmed(lost)
+      await cancelBooking(lost, 'guest', now)
+      expect(outside.deleteBookingEvent.mock.lastCall!.slice(1, 3)).toEqual(['primary', bookingEventId(lost)])
+      expect(await repair(lost)).toEqual({ ...settled, event: null })
+
+      const quick = await book(june, '2031-06-06T11:00:00Z')
+      outside.createBookingEvent.mockImplementationOnce(async () => { await cancelBooking(quick, 'guest', now); return { id: 'ev-4', meetUrl: null } })
+      await afterConfirmed(quick)
+      expect(await retryCalendarChanges(now)).toEqual({ fixed: 1, failed: 0 })
+      expect(outside.deleteBookingEvent.mock.lastCall!.slice(1, 3)).toEqual(['primary', 'ev-4'])
+    })
+
+    it('waits while the host has to reconnect, and leaves bookings that are over', async () => {
+      const id = await book(june, '2031-06-09T10:00:00Z')
+      await sql`UPDATE public.google_calendar_connections SET status = 'needs_reconnect' WHERE user_id = ${june.id}`
+      await afterConfirmed(id)
+      expect(await repair(id)).toMatchObject({ due: true, event: null })
+      expect(await retryCalendarChanges(now)).toEqual({ fixed: 0, failed: 0 })
+      await sql`UPDATE public.google_calendar_connections SET status = 'active' WHERE user_id = ${june.id}`
+      expect(await retryCalendarChanges(new Date('2031-06-09T10:30:00Z'))).toEqual({ fixed: 0, failed: 0 })
+      expect(outside.createBookingEvent).not.toHaveBeenCalled()
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-5', meetUrl: null })
+      expect(await retryCalendarChanges(now)).toEqual({ fixed: 1, failed: 0 })
+    })
   })
 })

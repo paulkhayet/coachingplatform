@@ -11,6 +11,7 @@ import {
   bookings,
   businesses,
   familyAccess,
+  googleCalendarConnections,
   membershipAvailability,
   memberships,
   profiles,
@@ -28,7 +29,7 @@ import { SLUG_PATTERN } from '@/lib/validation'
 import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, localDay, parseDateHours, parseWeeklyHours, subtract, zonedTime, type Interval } from '@/lib/slots'
 import { unpaidDeadline } from '@/lib/clients/credits'
 import { cancelCoachingForDepartedHost, cancelUnpaidReservation } from '@/lib/clients/sessions'
-import { busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
+import { bookingEventId, busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
 import { getConnection } from '@/lib/google/server'
 import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
@@ -38,7 +39,7 @@ import { bookingPath } from './links'
 import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail } from './meeting'
 import { formatAnswer } from './questions'
 import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, refundOnCancel, verifyManageToken } from './policy'
-import { familySessionEmail, guestCancelled, guestConfirmation, guestReminder, guestRescheduled, hostGuestChange, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails, type EmailMessage } from './emails'
+import { familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestReminder, guestRescheduled, hostGuestChange, hostMeetingLink, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails, type EmailMessage } from './emails'
 import type { GuestBookingInput } from './schemas'
 
 // Public booking (D-049, D-056). Guests have no account, so these run with the server's own database
@@ -738,6 +739,66 @@ async function addZoomMeeting(c: Ctx) {
   }
 }
 
+// ── Google Calendar ──────────────────────────────────────────────────────────────────────────────────
+
+const RETRY_FIRST_MS = 15 * 60_000
+const RETRY_LONGEST_MS = 12 * 3600_000
+const NOT_ADDED = 'We couldn’t add this booking to Google Calendar.'
+const CALENDAR_SETTLED = { calendarSyncError: null, calendarAttempts: 0, calendarRetryAt: null }
+
+/** A change that didn't go through gets another go later, further apart each time (D-092). */
+const tryAgain = (b: Booking, problem: string, now: Date) => ({
+  calendarSyncError: `${problem} We’ll keep trying.`,
+  calendarAttempts: b.calendarAttempts + 1,
+  calendarRetryAt: new Date(now.getTime() + Math.min(RETRY_FIRST_MS * 2 ** b.calendarAttempts, RETRY_LONGEST_MS)),
+})
+
+/** Records how a calendar change went. If the booking was moved or cancelled meanwhile, the calendar is due another go. */
+async function saveCalendar(b: Booking, values: Partial<typeof bookings.$inferInsert> & { calendarRetryAt: Date | null }) {
+  const same = and(eq(bookings.status, b.status), eq(bookings.startsAt, b.startsAt), eq(bookings.hostUserId, b.hostUserId))
+  await adminDb().update(bookings).set({ ...values, calendarRetryAt: sql`case when ${same} then ${values.calendarRetryAt?.toISOString() ?? null}::timestamptz else now() end` }).where(eq(bookings.id, b.id))
+}
+
+const CALENDAR_RETRIES_PER_RUN = 50
+const CALENDAR_RETRY_RUN_MS = 30_000
+
+/**
+ * Has another go at Google Calendar changes that didn't go through (D-092): adding, moving or removing a
+ * booking, whichever it needs now. Bookings that are over are left alone, and so are people who have to
+ * reconnect Google first.
+ */
+export async function retryCalendarChanges(now = new Date()) {
+  const db = adminDb()
+  const due = and(lte(bookings.calendarRetryAt, now), gt(bookings.endsAt, now))
+  const waiting = await db.select({ id: bookings.id }).from(bookings)
+    .innerJoin(googleCalendarConnections, and(eq(googleCalendarConnections.userId, bookings.hostUserId), eq(googleCalendarConnections.status, 'active')))
+    .where(due).orderBy(bookings.calendarRetryAt).limit(CALENDAR_RETRIES_PER_RUN)
+  const result = { fixed: 0, failed: 0 }
+  const stopAt = Date.now() + CALENDAR_RETRY_RUN_MS
+  for (const { id } of waiting) {
+    if (Date.now() > stopAt) break
+    // Claimed, so runs that overlap don't both do it. If this one is cut off, it's due again soon.
+    const [claimed] = await db.update(bookings).set({ calendarRetryAt: new Date(now.getTime() + RETRY_FIRST_MS) }).where(and(eq(bookings.id, id), due)).returning({ id: bookings.id })
+    const c = claimed && await context(id)
+    if (!c) continue
+    if (c.booking.status !== 'confirmed') await removeFromGoogleCalendar(c.booking, now)
+    else if (c.booking.googleEventId) await moveInGoogleCalendar(c, now)
+    else await addToGoogleCalendar(c, now)
+    const after = await context(id)
+    if (after?.booking.calendarRetryAt) result.failed++
+    else result.fixed++
+    if (after && !c.booking.locationDetail && after.booking.locationType === 'google_meet' && after.booking.locationDetail) await emailLateLink(after)
+  }
+  return result
+}
+
+/** The guest was told their link would follow, and the host may be about to send one. */
+async function emailLateLink(c: Ctx) {
+  const b = c.booking
+  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestMeetingLink(details(c, true)), guestFile(c, 'request', new Date())), { replyTo: c.hostEmail, idempotencyKey: `link:${b.id}` })
+  if (c.hostEmail) await sendEmail(c.hostEmail, hostMeetingLink(details(c, false)), { replyTo: b.guestEmail, idempotencyKey: `host-link:${b.id}` })
+}
+
 /** The booking as an event on the host's Google Calendar. */
 const eventFor = (c: Ctx) => ({
   summary: `${c.booking.title} with ${c.booking.guestName}`,
@@ -757,28 +818,56 @@ const eventFor = (c: Ctx) => ({
  * gets its link from that event, and the link becomes the booking's location. If it can't be made the
  * booking still stands, and the host is told to send a link themselves.
  */
-async function addToGoogleCalendar(c: Ctx) {
+async function addToGoogleCalendar(c: Ctx, now = new Date()) {
   const b = c.booking
   const meet = b.locationType === 'google_meet'
-  const save = (values: Partial<typeof bookings.$inferInsert>) => adminDb().update(bookings).set(values).where(eq(bookings.id, b.id))
+  let destination: string | null | undefined
   try {
     const connection = await getConnection(b.hostUserId)
-    const destination = (await hostContext(b.hostMembershipId))?.destinationCalendarId ?? connection?.destinationCalendarId
+    destination = (await hostContext(b.hostMembershipId))?.destinationCalendarId ?? connection?.destinationCalendarId
     if (connection?.status !== 'active' || !destination) {
-      if (meet) await save({ meetingError: NO_MEET_LINK.notConnected })
+      // Once they've reconnected, it's added.
+      const waiting = connection?.status === 'needs_reconnect'
+      await saveCalendar(b, { ...(waiting ? tryAgain(b, NOT_ADDED, now) : CALENDAR_SETTLED), ...(meet ? { meetingError: NO_MEET_LINK.notConnected } : {}) })
       return
     }
     const event = await createBookingEvent(b.hostUserId, destination, { ...eventFor(c), meet })
-    await save({
+    await saveCalendar(b, {
+      ...CALENDAR_SETTLED,
       googleCalendarId: destination,
       googleEventId: event.id,
-      calendarSyncError: null,
-      guestInvite: b.guestInvite ?? (b.guestEmail ? 'google' : null),
+      guestInvite: event.alreadyInvited ? 'google' : (b.guestInvite ?? (b.guestEmail ? 'google' : null)),
       ...(meet ? (event.meetUrl ? { locationDetail: event.meetUrl, meetingError: null } : { meetingError: NO_MEET_LINK.failed }) : {}),
     })
   } catch (error) {
     console.error('Adding the booking to Google Calendar failed', error)
-    await save({ calendarSyncError: 'Couldn’t add this booking to Google Calendar.', ...(meet ? { meetingError: NO_MEET_LINK.failed } : {}) })
+    // Google may have added it without our hearing back, so remember where.
+    await saveCalendar(b, { ...tryAgain(b, NOT_ADDED, now), googleCalendarId: destination, ...(meet ? { meetingError: NO_MEET_LINK.waiting } : {}) })
+  }
+}
+
+/** Brings the booking's event up to date with its new time. */
+async function moveInGoogleCalendar(c: Ctx, now = new Date()) {
+  const b = c.booking
+  if (!b.googleEventId || !b.googleCalendarId) return
+  try {
+    if (await updateBookingEvent(b.hostUserId, b.googleCalendarId, b.googleEventId, eventFor(c)) === false) await addToGoogleCalendar(c, now)
+    else if (b.calendarRetryAt || b.calendarSyncError) await saveCalendar(b, CALENDAR_SETTLED)
+  } catch (error) {
+    console.error('Moving the Google Calendar event failed', error)
+    await saveCalendar(b, tryAgain(b, 'We couldn’t move this booking in Google Calendar.', now))
+  }
+}
+
+/** Takes a cancelled booking off the host's calendar. */
+async function removeFromGoogleCalendar(b: Booking, now = new Date()) {
+  const eventId = b.googleEventId ?? (b.calendarRetryAt ? bookingEventId(b.id) : null)
+  try {
+    if (eventId && b.googleCalendarId) await deleteBookingEvent(b.hostUserId, b.googleCalendarId, eventId, true)
+    if (b.calendarRetryAt || b.calendarSyncError) await saveCalendar(b, CALENDAR_SETTLED)
+  } catch (error) {
+    console.error('Removing the cancelled booking from Google Calendar failed', error)
+    await saveCalendar(b, tryAgain(b, 'We couldn’t remove this booking from Google Calendar.', now))
   }
 }
 
@@ -849,13 +938,7 @@ export async function cancelBooking(bookingId: string, by: 'guest' | 'business',
 
 export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid' = 'not_paid') {
   const by = b.cancelledBy ?? 'business'
-  if (b.googleEventId && b.googleCalendarId) {
-    try {
-      await deleteBookingEvent(b.hostUserId, b.googleCalendarId, b.googleEventId, true)
-    } catch (error) {
-      console.error('Removing the cancelled booking from Google Calendar failed', error)
-    }
-  }
+  await removeFromGoogleCalendar(b)
   if (b.zoomMeetingId) {
     try {
       await deleteZoomMeeting(b.hostUserId, b.zoomMeetingId)
@@ -953,8 +1036,8 @@ export async function afterBookingMoved(moved: Booking, host?: HostMove) {
   if (moved.coachingClientId && !moved.creditCoveredAt) return
   let c = await context(moved.id)
   if (!c || c.booking.status !== 'confirmed' || c.booking.startsAt.getTime() !== moved.startsAt.getTime()) return
-  // Booked before the host connected Google Calendar: this is a chance to get its Meet link.
-  const addNow = c.booking.locationType === 'google_meet' && !c.booking.googleEventId
+  // Booked before the host connected Google Calendar, or it couldn't be added: this is another chance.
+  const addNow = !c.booking.googleEventId && (c.booking.locationType === 'google_meet' || c.booking.calendarRetryAt !== null)
   if (addNow) await addToGoogleCalendar(c)
   if (addNow || !c.booking.guestInvite) {
     await settleGuestInvite(moved.id)
@@ -971,15 +1054,7 @@ export async function afterBookingMoved(moved: Booking, host?: HostMove) {
       await db.update(bookings).set({ meetingError: 'Couldn’t update the time in Zoom.' }).where(eq(bookings.id, b.id))
     }
   }
-  if (!addNow && b.googleEventId && b.googleCalendarId) {
-    try {
-      await updateBookingEvent(b.hostUserId, b.googleCalendarId, b.googleEventId, eventFor(c))
-      if (b.calendarSyncError) await db.update(bookings).set({ calendarSyncError: null }).where(eq(bookings.id, b.id))
-    } catch (error) {
-      console.error('Moving the Google Calendar event failed', error)
-      await db.update(bookings).set({ calendarSyncError: 'Couldn’t move this booking in Google Calendar.' }).where(eq(bookings.id, b.id))
-    }
-  }
+  if (!addNow) await moveInGoogleCalendar(c)
   const at = new Date()
   const stamp = at.getTime()
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestRescheduled(details(c, true), host && { note: host.note, paid: b.paymentStatus === 'paid' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}` })

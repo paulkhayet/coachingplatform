@@ -1,8 +1,8 @@
 import { timingSafeEqual } from 'node:crypto'
-import { expireOldHolds, processUnpaidReservations, sendDueReminders } from '@/lib/booking/server'
+import { expireOldHolds, processUnpaidReservations, retryCalendarChanges, sendDueReminders } from '@/lib/booking/server'
 import { clearOldLimits } from '@/lib/rate-limit'
 
-// Sends booking reminders and tidies up (D-056, D-079). Call it every 15 minutes with "Authorization: Bearer <CRON_SECRET>"
+// Sends booking reminders, repairs calendars and tidies up (D-056, D-079, D-092). Call it every 15 minutes with "Authorization: Bearer <CRON_SECRET>"
 // (Supabase pg_cron + pg_net, or Vercel Cron, which sends that header itself). Safe to call often:
 // each booking is claimed before its reminder is sent.
 
@@ -35,8 +35,9 @@ async function run(request: Request) {
   const reminders = await attempt('reminders', () => sendDueReminders(now))
   const reservations = await attempt('unpaid reservations', () => processUnpaidReservations(now))
   const expiredHolds = await attempt('expired holds', () => expireOldHolds(now))
+  const calendars = await attempt('calendar changes', () => retryCalendarChanges(now))
   await attempt('old limits', () => clearOldLimits())
-  return Response.json({ ok, reminders, reservations, expiredHolds }, { status: ok ? 200 : 500 })
+  return Response.json({ ok, reminders, reservations, expiredHolds, calendars }, { status: ok ? 200 : 500 })
 }
 
 export const GET = run

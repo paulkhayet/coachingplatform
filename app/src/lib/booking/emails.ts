@@ -100,6 +100,17 @@ export function guestRescheduled(d: CallDetails, host?: { note?: string; paid: b
   return { subject, ...render('Your booking has a new time', lines, detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
+/** Their link wasn't ready when they booked (D-092). */
+export function guestMeetingLink(d: CallDetails): EmailMessage {
+  const subject = `Your meeting link: ${d.title} with ${d.businessName}`
+  return { subject, ...render('Here’s your meeting link', [`Use the link below to join your ${d.title} with ${d.businessName}.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
+}
+
+export function hostMeetingLink(d: CallDetails): EmailMessage {
+  const subject = `Meeting link ready: ${d.title} with ${d.guestName}`
+  return { subject, ...render(subject, [`This booking has its Google Meet link now. We’ve emailed it to ${d.guestName}, so you don’t need to send one.`], detailRows(d)) }
+}
+
 export function guestReminder(d: CallDetails): EmailMessage {
   const subject = `Reminder: ${d.title} with ${d.businessName}`
   return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d), brandOf(d)) }

@@ -698,6 +698,9 @@ export const bookings = pgTable(
     googleCalendarId: text('google_calendar_id'),
     googleEventId: text('google_event_id'),
     calendarSyncError: text('calendar_sync_error'),
+    // A Google Calendar change that didn't go through: how often we've tried, and when to try again (D-092).
+    calendarAttempts: integer('calendar_attempts').notNull().default(0),
+    calendarRetryAt: timestamp('calendar_retry_at', { withTimezone: true }),
     // How this reaches the guest's own calendar (D-087): Google invited them, or our emails carry a calendar file.
     guestInvite: text('guest_invite', { enum: ['google', 'file'] }),
     // Zoom pages (D-038): the meeting on the host's Zoom account; its join link is in location_detail.
@@ -740,6 +743,7 @@ export const bookings = pgTable(
     index('bookings_host_starts_idx').on(t.hostMembershipId, t.startsAt),
     index('bookings_host_user_starts_idx').on(t.hostUserId, t.startsAt),
     index('bookings_page_idx').on(t.bookingPageId),
+    index('bookings_calendar_retry_idx').on(t.calendarRetryAt).where(sql`${t.calendarRetryAt} is not null`),
     index('bookings_coaching_client_idx').on(t.businessId, t.coachingClientId, t.creditPeriodId, t.startsAt).where(sql`${t.coachingClientId} is not null`),
     index('bookings_coaching_series_idx').on(t.coachingSeriesId).where(sql`${t.coachingSeriesId} is not null`),
     index('bookings_unpaid_coaching_starts_idx').on(t.startsAt).where(sql`${t.coachingClientId} is not null and ${t.creditCoveredAt} is null and ${t.status} = 'confirmed'`),

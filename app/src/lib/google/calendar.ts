@@ -95,9 +95,20 @@ export interface BookingEvent {
 
 interface GoogleEvent {
   id: string
+  status?: 'confirmed' | 'tentative' | 'cancelled'
+  attendees?: { email: string }[]
   hangoutLink?: string
   conferenceData?: { createRequest?: { status?: { statusCode?: 'pending' | 'success' | 'failure' } }; entryPoints?: { entryPointType: string; uri: string }[] }
 }
+
+/**
+ * A booking always makes the same event, so asking Google again after an answer that never came can't put it
+ * on the calendar twice (D-092). Google takes the digits and letters of a UUID as they are.
+ */
+export const bookingEventId = (bookingId: string) => bookingId.replaceAll('-', '')
+
+/** The event isn't there: the host deleted it, or it was on an account they no longer use. */
+const isGone = (error: unknown) => error instanceof GoogleCalendarError && (error.status === 404 || error.status === 410)
 
 const meetLink = (e: GoogleEvent) => e.hangoutLink ?? e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri ?? null
 
@@ -117,46 +128,80 @@ function eventBody(e: BookingEvent) {
   }
 }
 
+const meetRequest = (e: BookingEvent) => ({ conferenceData: { createRequest: { requestId: e.bookingId, conferenceSolutionKey: { type: 'hangoutsMeet' } } } })
+
 /**
  * calendar.events.owned: add a booking to the host's chosen calendar. Returns Google's event ID, and the
  * Google Meet link if one was asked for. A calendar that can't make Meet links still gets the event.
+ * `alreadyInvited`: an earlier attempt worked without our knowing, so Google has invited the guest.
  */
-export async function createBookingEvent(userId: string, calendarId: string, e: BookingEvent): Promise<{ id: string; meetUrl: string | null }> {
+export async function createBookingEvent(userId: string, calendarId: string, e: BookingEvent): Promise<{ id: string; meetUrl: string | null; alreadyInvited?: boolean }> {
   forgetBusyTimes(userId)
   const events = `/calendars/${encodeURIComponent(calendarId)}/events`
   const updates = `sendUpdates=${e.notify ? 'all' : 'none'}`
-  const plain = async () => ({ id: (await calendarApi<GoogleEvent>(userId, `${events}?${updates}`, { method: 'POST', body: JSON.stringify(eventBody(e)) })).id, meetUrl: null })
-  if (!e.meet) return plain()
+  const insert = (meet: boolean) => calendarApi<GoogleEvent>(userId, `${events}?${updates}${meet ? '&conferenceDataVersion=1' : ''}`, {
+    method: 'POST',
+    body: JSON.stringify({ id: bookingEventId(e.bookingId), ...eventBody(e), ...(meet ? meetRequest(e) : {}) }),
+  })
 
   let event: GoogleEvent
+  let alreadyInvited = false
   try {
-    event = await calendarApi<GoogleEvent>(userId, `${events}?${updates}&conferenceDataVersion=1`, {
-      method: 'POST',
-      body: JSON.stringify({ ...eventBody(e), conferenceData: { createRequest: { requestId: e.bookingId, conferenceSolutionKey: { type: 'hangoutsMeet' } } } }),
-    })
+    event = await insert(Boolean(e.meet))
   } catch (error) {
-    // 400: Meet is turned off for this calendar, e.g. by a Workspace administrator. Nothing was created.
-    if (!(error instanceof GoogleCalendarError) || error.status !== 400) throw error
-    console.error('This calendar can’t create Google Meet links', error)
-    return plain()
+    const status = error instanceof GoogleCalendarError ? error.status : 0
+    if (status === 409) {
+      ({ event, alreadyInvited } = await bringBack(userId, events, updates, e))
+    } else if (status === 400 && e.meet) {
+      // Meet is turned off for this calendar, e.g. by a Workspace administrator. Nothing was created.
+      console.error('This calendar can’t create Google Meet links', error)
+      return { id: (await insert(false)).id, meetUrl: null }
+    } else throw error
   }
-  for (const wait of MEET_WAITS_MS) {
+  for (const wait of e.meet ? MEET_WAITS_MS : []) {
     if (meetLink(event) || event.conferenceData?.createRequest?.status?.statusCode !== 'pending') break
     await new Promise((resolve) => setTimeout(resolve, wait))
     // The event exists whatever happens here, so a failed look must not make it seem otherwise.
     event = await calendarApi<GoogleEvent>(userId, `${events}/${encodeURIComponent(event.id)}`).catch(() => event)
   }
-  return { id: event.id, meetUrl: meetLink(event) }
+  return { id: event.id, meetUrl: e.meet ? meetLink(event) : null, ...(alreadyInvited ? { alreadyInvited } : {}) }
 }
 
-/** calendar.events.owned: change an event schedulefa.st created (reschedules). Its Google Meet link stays the same. */
-export async function updateBookingEvent(userId: string, calendarId: string, eventId: string, e: BookingEvent) {
+/** This booking's event is there already, from an attempt we never heard back from, or it was deleted since. */
+async function bringBack(userId: string, events: string, updates: string, e: BookingEvent) {
+  const path = `${events}/${bookingEventId(e.bookingId)}`
+  const there = await calendarApi<GoogleEvent>(userId, path)
+  // Leaving out people Google has invited would tell them it's cancelled.
+  const invited = there.status !== 'cancelled' && there.attendees?.length ? { attendees: there.attendees } : null
+  const link = e.meet && !meetLink(there)
+  const event = await calendarApi<GoogleEvent>(userId, `${path}?${updates}${link ? '&conferenceDataVersion=1' : ''}`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...eventBody(e), status: 'confirmed', ...invited, ...(link ? meetRequest(e) : {}) }),
+  })
+  return { event, alreadyInvited: Boolean(invited) }
+}
+
+/**
+ * calendar.events.owned: change an event schedulefa.st created (reschedules). Its Google Meet link stays the
+ * same. False if the event isn't there any more.
+ */
+export async function updateBookingEvent(userId: string, calendarId: string, eventId: string, e: BookingEvent): Promise<boolean> {
   forgetBusyTimes(userId)
-  await calendarApi(userId, `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=${e.notify ? 'all' : 'none'}`, { method: 'PUT', body: JSON.stringify(eventBody(e)) })
+  try {
+    await calendarApi(userId, `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=${e.notify ? 'all' : 'none'}`, { method: 'PUT', body: JSON.stringify({ ...eventBody(e), status: 'confirmed' }) })
+    return true
+  } catch (error) {
+    if (isGone(error)) return false
+    throw error
+  }
 }
 
-/** calendar.events.owned: remove an event schedulefa.st created (cancellations). */
+/** calendar.events.owned: remove an event schedulefa.st created (cancellations). One that's gone already is fine. */
 export async function deleteBookingEvent(userId: string, calendarId: string, eventId: string, notify = false) {
   forgetBusyTimes(userId)
-  await calendarApi(userId, `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=${notify ? 'all' : 'none'}`, { method: 'DELETE' })
+  try {
+    await calendarApi(userId, `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}?sendUpdates=${notify ? 'all' : 'none'}`, { method: 'DELETE' })
+  } catch (error) {
+    if (!isGone(error)) throw error
+  }
 }
