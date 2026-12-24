@@ -16,7 +16,8 @@ import { PageMenu, RestoreButton } from '../page-actions'
 import { pageHosts, paymentAccount } from '@/lib/booking/server'
 import { meetForHost, withoutGoogleCalendar } from '@/lib/google/server'
 import { withoutZoom, zoomForHost } from '@/lib/zoom/server'
-import { bookingPath } from '@/lib/booking/links'
+import { bookingPath, embedCode } from '@/lib/booking/links'
+import { EmbedCode } from './embed-code'
 import { parseQuestions } from '@/lib/booking/questions'
 import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
@@ -134,10 +135,13 @@ export default async function EditBookingPage({ params, searchParams }: { params
       )}
       {hosts === 'failed' && <Alert variant="destructive"><AlertDescription>The event type was created but its group of hosts couldn’t be saved, so it’s turned off. Choose them again and save.</AlertDescription></Alert>}
       <Card className="py-4">
-        <CardContent className="flex flex-wrap items-center gap-3">
-          <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs">schedulefa.st{publicPath}</span>
-          <CopyButton text={`${siteUrl}${publicPath}`} />
-          {p.active && <Button asChild variant="outline" size="sm"><a href={publicPath} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>}
+        <CardContent className="grid gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs">schedulefa.st{publicPath}</span>
+            <CopyButton text={`${siteUrl}${publicPath}`} />
+            {p.active && <Button asChild variant="outline" size="sm"><a href={publicPath} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>}
+          </div>
+          {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} />}
         </CardContent>
       </Card>
       <Card>

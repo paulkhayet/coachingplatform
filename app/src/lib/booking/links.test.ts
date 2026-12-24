@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RESERVED_SLUGS, bookingPath, isReservedSlug } from './links'
+import { RESERVED_SLUGS, bookingPath, embedCode, isReservedSlug } from './links'
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
 
@@ -20,5 +20,9 @@ describe('booking links (D-077)', () => {
   it('lists each reserved word once, as a possible slug', () => {
     expect(new Set(RESERVED_SLUGS).size).toBe(RESERVED_SLUGS.length)
     for (const slug of RESERVED_SLUGS) expect(slug, slug).toMatch(/^[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])$/)
+  })
+  it('makes a snippet for other websites that a title can’t break out of (D-096)', () => {
+    expect(embedCode('https://x.test', 'ada', 'intro', 'Intro call')).toBe('<iframe src="https://x.test/embed/ada/intro" title="Intro call" loading="lazy" style="width:100%;height:700px;border:0"></iframe>')
+    expect(embedCode('https://x.test', 'ada', 'intro', '"><script>alert(1)</script> & co')).toContain('title="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt; &amp; co"')
   })
 })

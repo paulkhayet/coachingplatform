@@ -8,6 +8,7 @@ import { useLayoutEffect } from 'react'
  */
 export function ThemeSync() {
   useLayoutEffect(() => {
+    if (location.pathname.startsWith('/embed/')) return
     try {
       const saved = localStorage.getItem('sf-theme')
       document.documentElement.classList.toggle('dark', saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)

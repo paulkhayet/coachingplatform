@@ -5,7 +5,8 @@ import { redirect } from 'next/navigation'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { guestBookingSchema } from '@/lib/booking/schemas'
 import { parseQuestions, readAnswers } from '@/lib/booking/questions'
-import { BOOKED_COOKIE, bookCall, findPublicPage, guestToken } from '@/lib/booking/server'
+import { BOOKED_COOKIE, bookCall, bookingView, findPublicPage, guestToken, manageUrl } from '@/lib/booking/server'
+import type { BookedInfo } from '@/components/booking/booked-details'
 import { bookingPath } from '@/lib/booking/links'
 import { allow, visitorAddress } from '@/lib/rate-limit'
 
@@ -16,6 +17,10 @@ export interface GuestBookingState {
   taken?: boolean
   /** What the guest typed, so the form can refill itself after an error (React resets forms on submit). */
   values?: Record<string, string | string[]>
+  /** Set once they're booked on a page inside another website (D-096), which shows the confirmation itself. */
+  booked?: { booking: BookedInfo; email: string; hostName: string; token: string; manageUrl?: string }
+  /** The same, when they still have to pay: Stripe's page only opens on its own. */
+  payUrl?: string
 }
 
 const reasons = {
@@ -40,7 +45,7 @@ async function overLimit(email: string, pageId: string): Promise<keyof typeof to
   return null
 }
 
-export async function bookAction(businessSlug: string, pageSlug: string, _prev: GuestBookingState, formData: FormData): Promise<GuestBookingState> {
+export async function bookAction(businessSlug: string, pageSlug: string, embedded: boolean, _prev: GuestBookingState, formData: FormData): Promise<GuestBookingState> {
   const pub = await findPublicPage(businessSlug, pageSlug)
   if (!pub) return { message: 'This booking page isn’t available any more.' }
   // Phone calls need a number to call (D-091).
@@ -80,6 +85,15 @@ export async function bookAction(businessSlug: string, pageSlug: string, _prev: 
   const confirmation = `${bookingPath(businessSlug, pageSlug)}/booked/${result.bookingId}`
   // Only this browser gets to see the details there (D-079). Everyone else has to have the email.
   const token = guestToken(result.bookingId)
+  // Inside another website, browsers drop our cookies and only the embedded page itself may be shown (D-096).
+  if (embedded) {
+    if (result.checkoutUrl) return { payUrl: result.checkoutUrl }
+    const view = await bookingView(result.bookingId)
+    if (view && token) {
+      const { title, startsAt, endsAt, guestTimezone, locationType, locationDetail, guestInvite } = view.booking
+      return { booked: { booking: { title, startsAt, endsAt, guestTimezone, locationType, locationDetail, guestInvite }, email: parsed.data.email, hostName: view.hostName, token, manageUrl: manageUrl(result.bookingId) } }
+    }
+  }
   if (token) (await cookies()).set(BOOKED_COOKIE, token, { path: confirmation, httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 24 * 3600 })
   // Paid calls go to Stripe Checkout; free calls straight to the confirmation.
   redirect(result.checkoutUrl ?? confirmation)

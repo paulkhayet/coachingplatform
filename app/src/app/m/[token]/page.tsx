@@ -10,7 +10,7 @@ import { availableStarts, bookingHosts, bookingIdFromToken, bookingView, booking
 import { bookingPath } from '@/lib/booking/links'
 import { guestMeetingDetail } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange, refundOnCancel } from '@/lib/booking/policy'
-import { LocalTime } from '@/app/b/[business]/[page]/booked/[id]/local-time'
+import { LocalTime } from '@/components/booking/local-time'
 import { cancelAsGuest, rescheduleAsGuest } from './actions'
 import { CancelForm, RescheduleForm } from './forms'
 

@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, CalendarDays, Globe } from 'lucide-react'
+import { ArrowLeft, CalendarDays, CircleCheck, ExternalLink, Globe } from 'lucide-react'
 import type { DayButton } from 'react-day-picker'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,7 @@ import { Calendar, CalendarDayButton } from '@/components/ui/calendar'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { BookedDetails } from '@/components/booking/booked-details'
 import { useGuestTimezone, zoneName } from '@/components/booking/time-grid'
 import { groupByDay } from '@/lib/booking/schemas'
 import { US_TIME_ZONES } from '@/lib/validation'
@@ -113,7 +114,7 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
   // On phones the form replaces the calendar further down the page; bring it into view.
   useEffect(() => {
     if (chosen && window.matchMedia('(max-width: 767px)').matches) formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [chosen])
+  }, [chosen, state.booked, state.payUrl])
 
   // Open times grouped by day in the chosen time zone.
   const days = useMemo(() => (tz ? groupByDay(starts, tz) : new Map<string, string[]>()), [starts, tz])
@@ -152,7 +153,7 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
 
   return (
     <div className="bg-card text-card-foreground grid overflow-hidden rounded-xl border shadow-xs md:grid-cols-[19rem_1fr]">
-      <div className="grid content-start gap-3 border-b p-6 md:border-r md:border-b-0">
+      <div className="grid content-start gap-3 border-b p-4 sm:p-6 md:border-r md:border-b-0">
         {info}
         {start && end && fullDay && timeLabel && tz && (
           <div className="text-muted-foreground grid gap-1.5 border-t pt-4 text-sm">
@@ -162,8 +163,24 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
         )}
       </div>
 
-      <div ref={formRef} className="min-w-0 scroll-mt-4 p-6">
-        {!tz || !longDay || !timeLabel ? (
+      <div ref={formRef} className="min-w-0 scroll-mt-4 p-4 sm:p-6">
+        {state.booked ? (
+          <div className="grid gap-4 text-sm" role="status">
+            <div className="grid gap-1.5">
+              <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight"><CircleCheck className="text-success size-5" /> You’re booked</h2>
+              <p className="text-muted-foreground">{state.booked.booking.title} with {state.booked.hostName}. A confirmation is on its way to {state.booked.email}.</p>
+            </div>
+            <BookedDetails {...state.booked} embedded />
+          </div>
+        ) : state.payUrl ? (
+          <div className="grid gap-4 text-sm" role="status">
+            <div className="grid gap-1.5">
+              <h2 className="text-lg font-semibold tracking-tight">One step left</h2>
+              <p className="text-muted-foreground">We’re holding this time for 30 minutes. You’re booked once you’ve paid, and we’ll email you a confirmation. Payment opens in a new tab.</p>
+            </div>
+            <Button asChild size="lg" className="justify-self-start"><a href={state.payUrl} target="_blank">Pay {priceLabel} <ExternalLink /></a></Button>
+          </div>
+        ) : !tz || !longDay || !timeLabel ? (
           <p className="text-muted-foreground text-sm">Loading times…</p>
         ) : !chosen || !start ? (
           <div className="grid gap-5">
@@ -174,7 +191,8 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
               <div className="grid content-start gap-5">
                 <Calendar
                   mode="single"
-                  className="mx-auto w-full max-w-md p-0 [--cell-size:--spacing(11)]"
+                  // Smaller days only where seven full ones don't fit: small phones, and narrow spots on other websites.
+                  className="mx-auto w-full max-w-md p-0 [--cell-size:min(--spacing(11),calc((100vw-4.25rem)/7))]"
                   classNames={{ root: 'w-full', today: 'font-semibold', week: 'mt-1.5 flex w-full', day: 'group/day relative flex h-(--cell-size) w-full items-center justify-center p-0 text-center select-none' }}
                   showOutsideDays={false}
                   month={shownMonth}

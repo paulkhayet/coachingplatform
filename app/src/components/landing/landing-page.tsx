@@ -126,7 +126,7 @@ export function LandingPage() {
           <div className="section-kicker">WHAT IT TAKES OFF YOUR PLATE</div>
           <div className="intro-grid">
             <h2>One link instead of<br />six emails.</h2>
-            <p>Put your link in an email, a message or your website. Whoever opens it sees the times you’re really free, picks one, and you’re both set.</p>
+            <p>Put your link in an email or a message, or add the calendar itself to your website. Whoever opens it sees the times you’re really free, picks one, and you’re both set.</p>
           </div>
           <div className="benefit-row">
             <div><span className="benefit-number">01</span><h3>Only times that suit you</h3><p>Set your weekly hours and days off. Anything already on your Google Calendar is blocked, and you can keep gaps between meetings and ask for as much notice as you need.</p></div>

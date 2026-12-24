@@ -5,7 +5,7 @@ import { Check, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 /** Copies `text` and confirms for a moment. */
-export function CopyButton({ text, label = 'Copy link' }: { text: string; label?: string }) {
+export function CopyButton({ text, label = 'Copy link', describe }: { text: string; label?: string; /** Read out instead of the text itself, when that's long. */ describe?: string }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {
@@ -17,7 +17,7 @@ export function CopyButton({ text, label = 'Copy link' }: { text: string; label?
     }
   }
   return (
-    <Button type="button" variant="outline" size="sm" onClick={copy} aria-label={`${label}: ${text}`}>
+    <Button type="button" variant="outline" size="sm" onClick={copy} aria-label={describe ?? `${label}: ${text}`}>
       {copied ? <Check /> : <Copy />} {copied ? 'Copied' : label}
     </Button>
   )

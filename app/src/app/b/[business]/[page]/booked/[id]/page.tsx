@@ -3,15 +3,12 @@ import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
 import { CircleCheck, Loader, Mail } from 'lucide-react'
-import { AddToCalendar } from '@/components/booking/add-to-calendar'
-import { MeetingDetail } from '@/components/booking/meeting-detail'
-import { Button } from '@/components/ui/button'
+import { BookedDetails } from '@/components/booking/booked-details'
+import { LocalTime } from '@/components/booking/local-time'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, syncCheckout } from '@/lib/booking/server'
 import { bookingPath } from '@/lib/booking/links'
-import { guestMeetingDetail } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
-import { LocalTime } from './local-time'
 
 export const metadata: Metadata = { title: 'Your booking' }
 export const dynamic = 'force-dynamic'
@@ -59,10 +56,12 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
   // anyone change it (D-079). The browser that booked can see it all; the email works anywhere.
   const token = (await cookies()).get(BOOKED_COOKIE)?.value
   if (!token || bookingIdFromToken(token) !== booking.id) {
+    // Someone who booked on another website and has just paid has no cookie from us either (D-096).
+    const justPaid = Boolean(session_id) && booking.status === 'confirmed' && booking.paymentStatus === 'paid'
     return (
       <Card className="mx-auto w-full max-w-lg">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Mail className="size-5" /> Check your email</CardTitle>
+          <CardTitle className="flex items-center gap-2">{justPaid ? <><CircleCheck className="text-success size-5" /> Payment received. You’re booked</> : <><Mail className="size-5" /> Check your email</>}</CardTitle>
           <CardDescription>To keep bookings private, the details are only in the confirmation email. The link in it lets you reschedule or cancel.</CardDescription>
         </CardHeader>
         <CardContent><Link href={bookingPath(business)} className="text-primary text-sm hover:underline">Back to {view.business.name}</Link></CardContent>
@@ -71,7 +70,9 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
   }
 
   const cancelled = booking.status === 'cancelled'
-  const manage = cancelled ? undefined : manageUrl(booking.id)
+  const note = booking.paymentStatus === 'paid' && booking.priceCents
+    ? <p className="text-muted-foreground">{formatCents(booking.priceCents)} paid by card.</p>
+    : booking.paymentStatus === 'refunded' ? <p className="text-muted-foreground">Refunded in full.</p> : null
   return (
     <Card className="mx-auto w-full max-w-lg">
       <CardHeader>
@@ -85,12 +86,9 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4 text-sm">
-        <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
-        {booking.paymentStatus === 'paid' && booking.priceCents && <p className="text-muted-foreground">{formatCents(booking.priceCents)} paid by card.</p>}
-        {booking.paymentStatus === 'refunded' && <p className="text-muted-foreground">Refunded in full.</p>}
-        {!cancelled && <MeetingDetail booking={booking} hostName={view.hostName} />}
-        {!cancelled && <AddToCalendar booking={booking} hostName={view.hostName} location={guestMeetingDetail(booking, view.hostName)} fileUrl={`/m/${token}/calendar.ics`} />}
-        {manage && <Button asChild variant="outline" className="justify-self-start"><a href={manage}>Reschedule or cancel</a></Button>}
+        {cancelled
+          ? <><LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />{note}</>
+          : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} note={note} />}
         <Link href={bookingPath(business)} className="text-primary text-xs hover:underline">Back to {view.business.name}</Link>
       </CardContent>
     </Card>

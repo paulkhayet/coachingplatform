@@ -29,3 +29,9 @@ export function bookingPath(slug: string, page?: string) {
   const root = isReservedSlug(slug) ? `/b/${slug}` : `/${slug}`
   return page ? `${root}/${page}` : root
 }
+
+/** The code that shows an event type on someone's own website (D-096). Next to its path, so both change together. */
+export function embedCode(siteUrl: string, slug: string, page: string, title: string) {
+  const safe = title.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return `<iframe src="${siteUrl}/embed/${slug}/${page}" title="${safe}" loading="lazy" style="width:100%;height:700px;border:0"></iframe>`
+}

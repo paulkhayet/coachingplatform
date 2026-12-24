@@ -9,8 +9,9 @@ export const metadata: Metadata = {
   icons: { icon: '/favicon.svg', apple: '/apple-touch-icon.png' },
 }
 
-// Runs before the first paint. ThemeSync covers the pages it can't reach.
-const themeScript = `try{var t=localStorage.getItem('sf-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}`
+// Runs before the first paint. ThemeSync covers the pages it can't reach. Embedded pages stay light (D-096): they're
+// part of someone else's website, which doesn't go dark when ours does.
+const themeScript = `if(!location.pathname.startsWith('/embed/'))try{var t=localStorage.getItem('sf-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}`
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

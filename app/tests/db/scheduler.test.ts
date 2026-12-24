@@ -4,6 +4,7 @@ import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
 import { afterConfirmed, availableStarts, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, guestCalendarFile, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { bookingEventId } from '@/lib/google/calendar'
+import { bookAction } from '@/app/b/[business]/[page]/actions'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 // The scheduler's server functions against a real database (D-087 on). Row-level security is in rls.test.ts.
@@ -15,10 +16,13 @@ const outside = vi.hoisted(() => {
     createBookingEvent: vi.fn(), updateBookingEvent: vi.fn(), deleteBookingEvent: vi.fn(),
     busyTimes: vi.fn(async (..._args: unknown[]) => [] as { start: Date; end: Date }[]),
     sendEmail: vi.fn(async (..._args: unknown[]) => true), deliverEmail: vi.fn(async (..._args: unknown[]) => 'sent'),
+    checkout: vi.fn(async (..._args: unknown[]) => ({ id: 'cs_embed', url: 'https://checkout.stripe.com/c/pay/cs_embed' })), setCookie: vi.fn(),
   }
 })
 vi.mock('@/lib/google/calendar', async (original) => ({ ...(await original<object>()), createBookingEvent: outside.createBookingEvent, updateBookingEvent: outside.updateBookingEvent, deleteBookingEvent: outside.deleteBookingEvent, busyTimes: outside.busyTimes, recentBusyTimes: outside.busyTimes }))
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outside.sendEmail, deliverEmail: outside.deliverEmail }))
+vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripe: () => ({ checkout: { sessions: { create: outside.checkout } } }) }))
+vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ set: outside.setCookie }) }))
 
 describe.skipIf(!DB_URL)('scheduler', () => {
   let sql: postgres.Sql
@@ -560,6 +564,46 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(left).toMatchObject({ id, host: 'Ben Bold', status: 'confirmed', google_event_id: 'ev-new', location_detail: 'https://meet.google.com/ben' })
       expect(outside.deleteBookingEvent.mock.calls.map((c) => [c[0], c[2]])).toEqual([[team[0].user, 'ev-ann'], [team[1].user, 'ev-ben']])
       expect(emailTo('gus@example.com')!.text).toContain('https://meet.google.com/ben')
+    })
+  })
+
+  describe('booking from another website (D-096)', () => {
+    let emi: Person
+    beforeAll(async () => { emi = await person('Emi Ross') })
+    afterEach(async () => { await sql`DELETE FROM public.bookings WHERE host_user_id = ${emi.id}` })
+    /** Books the first open time, as the page itself would. */
+    const submit = async (embedded: boolean) => {
+      const { page } = (await findPublicPage(emi.slug, emi.pageSlug))!
+      const { starts } = await availableStarts(page, new Date(), new Date(Date.now() + 14 * 86_400_000))
+      const form = new FormData()
+      for (const [k, v] of Object.entries({ start: starts[0].toISOString(), name: 'Gus', email: 'gus@example.com', timezone: 'UTC' })) form.set(k, v)
+      return bookAction(emi.slug, emi.pageSlug, embedded, {}, form)
+    }
+
+    it('confirms on the spot, because the other site’s visitors can’t be sent to our pages', async () => {
+      const { booked } = await submit(true)
+      expect(booked).toMatchObject({ email: 'gus@example.com', hostName: 'Emi Ross', booking: { guestTimezone: 'UTC', guestInvite: 'file' } })
+      expect(booked!.manageUrl).toContain(`/m/${booked!.token}`)
+      // Only what the page shows, not the whole booking.
+      expect(Object.keys(booked!.booking).sort()).toEqual(['endsAt', 'guestInvite', 'guestTimezone', 'locationDetail', 'locationType', 'startsAt', 'title'])
+      expect(outside.setCookie).not.toHaveBeenCalled()
+    })
+
+    it('still goes to the confirmation page on our own site', async () => {
+      await expect(submit(false)).rejects.toMatchObject({ digest: expect.stringContaining(`/${emi.slug}/${emi.pageSlug}/booked/`) })
+      expect(outside.setCookie).toHaveBeenCalledOnce()
+    })
+
+    it('hands over Stripe’s page to open on its own when there’s something to pay', async () => {
+      await sql`UPDATE public.booking_pages SET price_cents = 5000 WHERE id = ${emi.page}`
+      await sql`INSERT INTO public.stripe_accounts (business_id, stripe_account_id, livemode, charges_enabled) VALUES (${emi.account}, 'acct_emi', false, true)`
+      expect(await submit(true)).toEqual({ payUrl: 'https://checkout.stripe.com/c/pay/cs_embed' })
+      const [held] = await sql`SELECT status, price_cents FROM public.bookings WHERE host_user_id = ${emi.id}`
+      expect(held).toEqual({ status: 'pending_payment', price_cents: 5000 })
+      // Coming back from Stripe leads to our own pages, never the one for other sites.
+      const sent = outside.checkout.mock.calls[0][0] as { success_url: string; cancel_url: string }
+      expect(sent.success_url).toContain(`/${emi.slug}/${emi.pageSlug}/booked/`)
+      expect(sent.cancel_url + sent.success_url).not.toContain('/embed/')
     })
   })
 })
