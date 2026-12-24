@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  The picture people see when the home page is shared: app/public/brand/share.png, 1200 by 630 (D-097).
+  To change it, edit this file and take a new screenshot from the repository's root:
+
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
+    --window-size=1200,630 --screenshot=app/public/brand/share.png docs/brand/share-image.html
+-->
+<html lang="en">
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: 'DM Sans'; src: url('../../app/public/fonts/dm-sans.woff2') format('woff2'); font-weight: 100 900; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 630px; overflow: hidden; background: #f5f6f9; color: #17181c; font-family: 'DM Sans', sans-serif; -webkit-font-smoothing: antialiased; display: flex; align-items: center; padding: 0 64px 0 72px; gap: 56px; }
+  .words { flex: 1; }
+  .brand { display: flex; align-items: center; gap: 14px; font-size: 34px; font-weight: 700; letter-spacing: -.03em; }
+  .brand svg { width: 48px; height: 48px; }
+  h1 { margin-top: 44px; font-size: 80px; line-height: 1.05; font-weight: 650; letter-spacing: -.05em; white-space: nowrap; }
+  p { margin-top: 30px; font-size: 29px; line-height: 1.4; color: #5e626b; }
+  .card { width: 476px; background: #fff; border: 1px solid #e0e3ea; border-radius: 22px; padding: 30px 30px 32px; box-shadow: 0 24px 60px #161c2a14; }
+  .top { display: flex; align-items: baseline; justify-content: space-between; }
+  .top b { font-size: 25px; font-weight: 650; letter-spacing: -.02em; }
+  .top span { font-size: 19px; color: #5e626b; }
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 7px 0; justify-items: center; margin-top: 22px; }
+  .days i { font-style: normal; font-size: 15px; font-weight: 600; color: #8a8f99; padding-bottom: 4px; }
+  .days u { text-decoration: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 19px; color: #b9bdc6; }
+  .days .open { background: #eef1ff; color: #385be8; font-weight: 650; }
+  .days .on { background: #385be8; color: #fff; font-weight: 650; }
+  .times { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 24px; }
+  .times span { border: 1.5px solid #c5d0fb; border-radius: 10px; padding: 11px 0; text-align: center; font-size: 19px; font-weight: 650; color: #385be8; }
+  .times .on { background: #385be8; border-color: #385be8; color: #fff; }
+</style>
+<div class="words">
+  <div class="brand">
+    <svg viewBox="362 98 528 542"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="386" y="174" width="480" height="443" rx="97" stroke-width="34"/><path d="M522 130V193M731 130V193" stroke-width="50"/><path d="M460 412H525C565 412 585 370 615 337C620 302 665 277 700 277H793" stroke-width="35"/><path d="M460 525H530C570 525 615 490 618 455C645 410 670 363 705 363H793" stroke-width="35"/><path d="M630 450H770" stroke-width="35"/></g></svg>
+    schedulefa.st
+  </div>
+  <h1>Share your link.<br>Get booked.</h1>
+  <p>Free, or pay once.<br>No subscription.</p>
+</div>
+<div class="card" id="card"></div>
+<script>
+  const open = [2, 3, 5, 8, 9, 10, 12, 16, 17, 18, 19, 23, 24, 26, 30]
+  const cells = ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => `<i>${d}</i>`)
+  cells.push('<u></u>')
+  for (let d = 1; d <= 30; d++) cells.push(`<u class="${d === 17 ? 'on' : open.includes(d) ? 'open' : ''}">${d}</u>`)
+  const times = ['9:00 AM', '10:30 AM', '2:00 PM'].map((t, i) => `<span class="${i === 1 ? 'on' : ''}">${t}</span>`)
+  document.getElementById('card').innerHTML = `<div class="top"><b>Pick a time</b><span>30 minutes</span></div><div class="days">${cells.join('')}</div><div class="times">${times.join('')}</div>`
+</script>
+</html>

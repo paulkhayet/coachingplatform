@@ -27,7 +27,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done (D-095). Checked with database tests (common hours, busy people, an unreadable calendar, three guests booking at once, moving, cancelling, unpaid holds, someone leaving, calendar events and links) and on dev with a throwaway team of three: a time one host had taken wasn't offered, the booking showed up once with all three hosts, and cancelling told the other two. Both widths. The landing page FAQ is updated. Not tried against real Google accounts.
 - [x] 10. **Website embed.** A snippet that shows a booking page on another site. Only booking pages may be framed; the rest of the app stays protected.
   - Done (D-096). Edit an event type → “Add it to your website” gives the code. Checked by putting that code on a page at a different address: the calendar showed, a booking went through and was confirmed inside the frame, and the browser refused to frame the ordinary booking page and the app. Tests cover which addresses may be framed, and booking from another site, free and paid (with a stand-in for Stripe). The paid step wasn’t tried with real Stripe test checkout. Both widths, plus 320px.
-- [ ] 11. **Search and sharing basics.** Sitemap, robots file and a share image for the home page. Booking pages stay out of search results unless they already appear there on purpose.
+- [x] 11. **Search and sharing basics.** Sitemap, robots file and a share image for the home page. Booking pages stay out of search results unless they already appear there on purpose.
+  - Done (D-097). Checked the sitemap, robots file and tags each page sends on dev, that only the home page has the share image, and that every booking page address (short, `/b/`, confirmation, embed) says not to list it. Tests cover the same. The landing page was looked at in both widths. How the image looks in real apps can only be seen once it’s live.
 
 ## Rules
 
@@ -79,6 +80,8 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - **10. Every plan can embed.** Free ones keep the “Powered by schedulefa.st” line, like the ordinary page.
 - **10. One event type per snippet,** at a fixed height of 700 pixels, scrolling inside if it needs more. It’s plain HTML with no script, so it works in website builders that block scripts.
 - **10. Embeds are always light,** even for visitors whose computers are set to dark, so they don’t clash with the site around them.
+- **11. Booking pages stay out of search.** Someone who wants clients to find them on Google might want the opposite. A switch in settings could come later.
+- **11. The sitemap lists four pages:** home, contact, privacy and terms.
 
 ## Noticed
 
@@ -88,3 +91,5 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - Fixed along the way: after an error in the event type form, ticked hosts looked unticked and would have been lost on the next save. Menus were already protected from this.
 - Fixed along the way: on phones, the booking calendar was slightly wider than its card, so it sat off-centre.
 - The snippet stops working if an event type’s link changes (visitors see “Online booking isn’t available here right now”). Forwarding old links would fix this for shared links too.
+- Links to booking pages show our own description in message previews (“Share your link and let people book time with you…”). Guests would be better served by the event’s name, length and host.
+- `/favicon.ico` doesn’t exist, so some older apps show no icon. The site’s real icon is an SVG, which browsers use.
