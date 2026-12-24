@@ -40,7 +40,7 @@ export default function PrivacyPage() {
 
       <h3>About guests</h3>
       <ul>
-        <li><strong>Booking details:</strong> your name and email address, your time zone, the time you booked, your answers to the host’s questions, and a note if you add one. The host can see all of this.</li>
+        <li><strong>Booking details:</strong> your name and email address, your time zone, the time you booked, your phone number if the booking is a phone call, your answers to the host’s questions, and a note if you add one. The host can see all of this.</li>
         <li><strong>Payments to a host:</strong> if a booking is paid, the payment is made to the host through Stripe. We receive the payment’s status, not your card details.</li>
       </ul>
 

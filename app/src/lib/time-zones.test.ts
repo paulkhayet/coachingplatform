@@ -28,7 +28,7 @@ describe('time zones', () => {
     expect(businessSchema.safeParse({ ...b, timezone: 'Mars/Olympus' }).success).toBe(false)
   })
   it('drops a guest time zone we can’t use instead of saving it, so their emails still go out', () => {
-    const guest = { start: '2027-01-05T15:00:00Z', name: 'Gus', email: 'gus@example.com', notes: '', website: '' }
+    const guest = { start: '2027-01-05T15:00:00Z', name: 'Gus', email: 'gus@example.com', phone: '', notes: '', website: '' }
     expect(guestBookingSchema.parse({ ...guest, timezone: 'Asia/Calcutta' }).timezone).toBe('Asia/Calcutta')
     expect(guestBookingSchema.parse({ ...guest, timezone: 'Mars/Olympus' }).timezone).toBe('')
     expect(guestBookingSchema.parse({ ...guest, timezone: '' }).timezone).toBe('')

@@ -43,21 +43,25 @@ async function overLimit(email: string, pageId: string): Promise<keyof typeof to
 export async function bookAction(businessSlug: string, pageSlug: string, _prev: GuestBookingState, formData: FormData): Promise<GuestBookingState> {
   const pub = await findPublicPage(businessSlug, pageSlug)
   if (!pub) return { message: 'This booking page isn’t available any more.' }
+  // Phone calls need a number to call (D-091).
+  const byPhone = pub.page.locationType === 'phone'
   const values: Record<string, string | string[]> = {}
   for (const key of new Set(formData.keys())) {
-    if (key === 'name' || key === 'email' || key === 'notes') values[key] = String(formData.get(key) ?? '')
+    if (key === 'name' || key === 'email' || key === 'phone' || key === 'notes') values[key] = String(formData.get(key) ?? '')
     else if (key.startsWith('q_')) values[key] = formData.getAll(key).map(String)
   }
   const parsed = guestBookingSchema.safeParse({
     start: formData.get('start'),
     name: formData.get('name') ?? '',
     email: formData.get('email') ?? '',
+    phone: byPhone ? (formData.get('phone') ?? '') : '',
     // Only pages that offer the note accept one (D-064).
     notes: pub.page.askNotes ? (formData.get('notes') ?? '') : '',
     timezone: formData.get('timezone') ?? '',
     website: formData.get('website') ?? '',
   })
   const errors: FieldErrors = parsed.success ? {} : fieldErrors(parsed.error)
+  if (byPhone && !values.phone) errors.phone = 'Enter your phone number'
 
   const { answers, errors: answerErrors } = readAnswers(parseQuestions(pub.page.questions), (n) => formData.getAll(n).map(String))
   Object.assign(errors, answerErrors)

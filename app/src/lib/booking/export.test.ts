@@ -3,15 +3,15 @@ import { bookingRows, type ExportRow } from './export'
 
 const booking = (over: Partial<ExportRow> = {}): ExportRow => ({
   title: 'Intro', starts_at: '2026-12-25T03:30:00Z', ends_at: '2026-12-25T04:00:00Z', created_at: '2026-12-20T12:00:00Z', status: 'confirmed', cancelled_by: null, cancellation_note: null,
-  guest_name: 'Jo', guest_email: 'jo@example.com', guest_notes: null, guest_timezone: 'Europe/Paris', answers: [], location_detail: null, price_cents: null, payment_status: 'not_required', ...over,
+  guest_name: 'Jo', guest_email: 'jo@example.com', guest_phone: '+1 555 010 0199', guest_notes: null, guest_timezone: 'Europe/Paris', answers: [], location_detail: null, price_cents: null, payment_status: 'not_required', ...over,
 })
 
 describe('bookingRows', () => {
   it('uses the account’s own days and 24-hour times', () => {
     const [headings, row] = bookingRows([booking()], 'America/Los_Angeles')
     expect(row).toHaveLength(headings.length)
-    expect(row.slice(0, 7)).toEqual(['2026-12-24', '19:30', '20:00', 'America/Los_Angeles', 'Intro', 'Jo', 'jo@example.com'])
-    expect(row.slice(8)).toEqual(['Confirmed', null, null, '', null, null, null, '2026-12-20'])
+    expect(row.slice(0, 8)).toEqual(['2026-12-24', '19:30', '20:00', 'America/Los_Angeles', 'Intro', 'Jo', 'jo@example.com', '+1 555 010 0199'])
+    expect(row.slice(9)).toEqual(['Confirmed', null, null, '', null, null, null, '2026-12-20'])
   })
 
   it('says who cancelled, what was paid and what they answered', () => {
@@ -19,8 +19,8 @@ describe('bookingRows', () => {
       status: 'cancelled', cancelled_by: 'guest', price_cents: 4550, payment_status: 'refund_failed',
       answers: [{ questionId: 'a', label: 'Topic', value: 'Budget' }, { questionId: 'b', label: 'Days', value: ['Mon', 'Tue'] }],
     })], 'UTC')
-    expect(row[8]).toBe('Cancelled by the guest')
-    expect(row[11]).toBe('Topic: Budget\nDays: Mon, Tue')
-    expect(row.slice(13, 15)).toEqual(['45.50', 'refund failed'])
+    expect(row[9]).toBe('Cancelled by the guest')
+    expect(row[12]).toBe('Topic: Budget\nDays: Mon, Tue')
+    expect(row.slice(14, 16)).toEqual(['45.50', 'refund failed'])
   })
 })

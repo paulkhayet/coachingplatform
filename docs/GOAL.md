@@ -15,7 +15,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done (D-089). Checked with slot tests (both clock changes, far-off time zones, time off, opening hours), database tests, and on dev: opened a Saturday, saw only that Saturday offered to guests, then removed it. Both widths.
 - [x] 4. **Daily limit.** An optional most-bookings-per-day on an event type, which holds when two people book at once.
   - Done (D-090). Checked with database tests (five people booking the same day at the same moment, days in the host's own time zone, cancelling, moving) and on dev: set a limit of 1 and saw the day with a booking close for guests. Both widths.
-- [ ] 5. **Guest phone number.** Phone-call event types ask for it. It shows on the booking, in the host's email and in the CSV.
+- [x] 5. **Guest phone number.** Phone-call event types ask for it. It shows on the booking, in the host's email and in the CSV.
+  - Done (D-091). Checked with unit and database tests, and on dev: a bad number was refused, then a real booking showed the number in the list, on the booking page and in the CSV. Both widths. The host's email and calendar text are covered by a test, because dev can't send email.
 - [ ] 6. **Repairs in the background.** Retry calendar updates that failed, clear unpaid holds that ran out, and email the host once when Google needs reconnecting.
 - [ ] 7. **Search bookings** by guest name or email, across upcoming, past and cancelled.
 - [ ] 8. **Handing bookings over.** When someone leaves a team, the owner can give their upcoming bookings to someone who is free, instead of cancelling them. Guests are told.
@@ -58,6 +59,9 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - **3. Time off wins.** If the date falls in time off, it stays blocked and the page says so when you save.
 - **4. What counts.** Confirmed bookings and ones being paid for, of that event type only, in the host's own day. With a group, each person has their own count.
 - **4. Hosts can go over it** when they move a booking themselves. Guests can't.
+- **5. Always asked.** Every phone-call event type needs the guest's number, even when the host's details say “call me at…”.
+- **5. In the CSV,** numbers starting with + have an apostrophe in front, like other cells that a spreadsheet could read as a sum.
+- **5. Privacy Policy.** It now says we collect a phone number for phone-call bookings.
 
 ## Noticed
 

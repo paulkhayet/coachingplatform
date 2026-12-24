@@ -465,6 +465,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
           refundCutoffHours: page.refundCutoffHours,
           guestName: input.name,
           guestEmail: input.email,
+          guestPhone: input.phone || null,
           guestNotes: input.notes || null,
           guestTimezone: input.timezone || null,
           answers: extras.answers,
@@ -710,6 +711,7 @@ async function emailFamily(c: Ctx, kind: Parameters<typeof familySessionEmail>[1
 function eventDescription(c: Ctx) {
   const b = c.booking
   const lines = [`Booked through schedulefa.st (${c.business.name}).`, `Guest: ${b.guestName}${b.guestEmail ? ` <${b.guestEmail}>` : ''}`]
+  if (b.guestPhone) lines.push(`Phone: ${b.guestPhone}`)
   // Google shows an event's own Meet link by itself.
   if (b.locationDetail && b.locationType !== 'google_meet') lines.push(`Where: ${b.locationDetail}`)
   for (const a of b.answers) lines.push(`${a.label}: ${formatAnswer(a.value)}`)
@@ -796,7 +798,7 @@ export async function afterConfirmed(bookingId: string) {
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
   await emailFamily(c, 'booked', `confirm:${b.id}`)
   if (c.hostEmail) {
-    const extras: [string, string][] = []
+    const extras: [string, string][] = b.guestPhone ? [['Phone', b.guestPhone]] : []
     for (const a of b.answers) extras.push([a.label, formatAnswer(a.value)])
     if (b.guestNotes) extras.push(['Note', b.guestNotes])
     await sendEmail(c.hostEmail, attach(hostNewBooking({ ...details(c, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), extras }), hostFile(c, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}` })

@@ -88,12 +88,13 @@ function TimeZonePicker({ value, onChange, detected }: { value: string; onChange
   )
 }
 
-export function BookingFlow({ info, starts, durationMinutes, questions, askNotes, priceLabel, notice, action }: {
+export function BookingFlow({ info, starts, durationMinutes, questions, askNotes, askPhone, priceLabel, notice, action }: {
   info: React.ReactNode
   starts: string[]
   durationMinutes: number
   questions: BookingQuestion[]
   askNotes: boolean
+  askPhone: boolean
   priceLabel?: string
   /** Shown above the calendar, e.g. "payment wasn't completed". */
   notice?: React.ReactNode
@@ -212,6 +213,7 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
             tz={tz}
             questions={questions}
             askNotes={askNotes}
+            askPhone={askPhone}
             priceLabel={priceLabel}
             onBack={() => setChosen(null)}
           />
@@ -238,7 +240,7 @@ function AvailableDayButton(props: React.ComponentProps<typeof DayButton>) {
   )
 }
 
-function DetailsForm({ state, formAction, pending, chosen, tz, questions, askNotes, priceLabel, onBack }: {
+function DetailsForm({ state, formAction, pending, chosen, tz, questions, askNotes, askPhone, priceLabel, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
@@ -246,6 +248,7 @@ function DetailsForm({ state, formAction, pending, chosen, tz, questions, askNot
   tz: string
   questions: BookingQuestion[]
   askNotes: boolean
+  askPhone: boolean
   priceLabel?: string
   onBack: () => void
 }) {
@@ -278,6 +281,13 @@ function DetailsForm({ state, formAction, pending, chosen, tz, questions, askNot
         <Input id="email" name="email" type="email" autoComplete="email" defaultValue={val('email')} aria-invalid={!!e.email} />
         {e.email ? err('email') : <p className="text-muted-foreground text-xs">Your confirmation and calendar invitation go here.</p>}
       </div>
+      {askPhone && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="phone">Phone number</Label>
+          <Input id="phone" name="phone" type="tel" autoComplete="tel" maxLength={40} defaultValue={val('phone')} aria-invalid={!!e.phone} />
+          {e.phone ? err('phone') : <p className="text-muted-foreground text-xs">For the call. Add your country code if you’re in another country.</p>}
+        </div>
+      )}
       {questions.map((q) => {
         const field = `q_${q.id}`
         const label = <>{q.label} {!q.required && <span className="text-muted-foreground font-normal">(optional)</span>}</>

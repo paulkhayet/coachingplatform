@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookingPageSchema, groupByDay, guestBookingSchema, pageSlugify } from './schemas'
+import { bookingPageSchema, groupByDay, guestBookingSchema, isPhoneNumber, pageSlugify } from './schemas'
 
 const page = {
   title: 'Free intro call',
@@ -42,7 +42,7 @@ describe('booking page validation', () => {
 })
 
 describe('guest booking validation', () => {
-  const guest = { start: '2026-11-09T17:00:00.000Z', name: ' Jo ', email: ' Jo@Example.com ', notes: '', timezone: 'America/Chicago', website: '' }
+  const guest = { start: '2026-11-09T17:00:00.000Z', name: ' Jo ', email: ' Jo@Example.com ', phone: '', notes: '', timezone: 'America/Chicago', website: '' }
 
   it('cleans up name and email', () => {
     expect(guestBookingSchema.parse(guest)).toMatchObject({ name: 'Jo', email: 'jo@example.com' })
@@ -60,5 +60,12 @@ describe('groupByDay', () => {
     const starts = ['2026-11-09T15:00:00.000Z', '2026-11-09T23:30:00.000Z']
     expect([...groupByDay(starts, 'America/New_York').keys()]).toEqual(['2026-11-09'])
     expect([...groupByDay(starts, 'Europe/Berlin').keys()]).toEqual(['2026-11-09', '2026-11-10'])
+  })
+})
+
+describe('phone numbers (D-091)', () => {
+  it('takes numbers however people write them, and nothing that couldn’t be called', () => {
+    for (const ok of ['5550100199', '(555) 010-0199', '+44 20 7946 0000', '555.010.0199 ext. 12', '+1 555 010 0199 x4', '010/234 56 78']) expect([ok, isPhoneNumber(ok)]).toEqual([ok, true])
+    for (const bad of ['', '12345', 'call me', '555-CALL-NOW', '+1 555 010 0199 or 555 010 0200', '1234567890123456', 'ext 12', '555 0100 199<script>']) expect([bad, isPhoneNumber(bad)]).toEqual([bad, false])
   })
 })

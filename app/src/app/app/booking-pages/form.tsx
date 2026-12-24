@@ -22,7 +22,7 @@ const selectClass =
 
 const locationHint: Record<string, string> = {
   video_link: 'Your meeting link, or how you’ll send one. Guests see it once they’ve booked.',
-  phone: 'How the call happens, e.g. “I’ll call you at the number you give me.”',
+  phone: 'Guests give their phone number when they book. Say who calls, e.g. “I’ll call you.”',
   in_person: 'The address. Guests see it once they’ve booked.',
 }
 

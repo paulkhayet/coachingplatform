@@ -689,6 +689,8 @@ export const bookings = pgTable(
     cancellationNote: text('cancellation_note'),
     guestName: text('guest_name').notNull(),
     guestEmail: text('guest_email'),
+    // Asked for when the booking is a phone call (D-091), as they typed it.
+    guestPhone: text('guest_phone'),
     guestNotes: text('guest_notes'),
     guestTimezone: text('guest_timezone'),
     locationType: locationType('location_type').notNull(),
@@ -744,6 +746,7 @@ export const bookings = pgTable(
     check('bookings_order', sql`${t.endsAt} > ${t.startsAt}`),
     check('bookings_guest_name_length', sql`char_length(${t.guestName}) between 1 and 120`),
     check('bookings_guest_email_length', sql`(${t.guestEmail} is null and ${t.coachingClientId} is not null) or (${t.guestEmail} is not null and char_length(${t.guestEmail}) between 3 and 254)`),
+    check('bookings_guest_phone_length', sql`char_length(${t.guestPhone}) between 7 and 40`),
     check('bookings_guest_notes_length', sql`char_length(${t.guestNotes}) <= 2000`),
     check('bookings_coaching_series', sql`${t.coachingSeriesId} is null or ${t.coachingClientId} is not null`),
     check('bookings_coaching_terms', sql`

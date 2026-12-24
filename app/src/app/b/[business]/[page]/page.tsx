@@ -87,6 +87,7 @@ export default async function PublicBookingPage({ params, searchParams }: { para
       durationMinutes={pub.page.durationMinutes}
       questions={parseQuestions(pub.page.questions)}
       askNotes={pub.page.askNotes}
+      askPhone={pub.page.locationType === 'phone'}
       priceLabel={price != null ? formatCents(price) : undefined}
       notice={payment === 'cancelled' ? <Alert variant="info"><AlertDescription>Payment wasn’t completed, so nothing was booked. You can choose a time again.</AlertDescription></Alert> : undefined}
       action={bookAction.bind(null, business, page)}

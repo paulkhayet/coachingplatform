@@ -4,6 +4,7 @@ import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, List, TriangleA
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { PhoneLink } from '@/components/phone-link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
@@ -28,6 +29,7 @@ type Row = {
   ends_at: string
   guest_name: string
   guest_email: string | null
+  guest_phone: string | null
   guest_notes: string | null
   host_membership_id: string
   calendar_sync_error: string | null
@@ -47,7 +49,7 @@ type Row = {
   business?: { name: string } | null
 }
 
-const COLUMNS = 'id, title, starts_at, ends_at, guest_name, guest_email, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, coaching_client_id, credit_covered_at'
+const COLUMNS = 'id, title, starts_at, ends_at, guest_name, guest_email, guest_phone, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, coaching_client_id, credit_covered_at'
 
 type Params = { view?: string; display?: string; date?: string; google?: string; tab?: string; page?: string }
 
@@ -273,6 +275,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                   {mine && b.business && <p className="text-primary text-xs font-medium">{b.business.name}</p>}
                   <Link href={detailHref(b)} className="justify-self-start text-sm font-medium break-words hover:underline">{b.title} with {b.guest_name}</Link>
                   <p className="text-muted-foreground truncate text-xs">{b.guest_email}</p>
+                  {b.guest_phone && <p className="text-xs"><PhoneLink number={b.guest_phone} /></p>}
                   {(b.answers ?? []).map((a) => <p key={a.questionId} className="text-xs"><span className="text-muted-foreground">{a.label}:</span> {formatAnswer(a.value)}</p>)}
                   {b.guest_notes && <p className="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">“{b.guest_notes}”</p>}
                   <div className="flex flex-wrap gap-1.5">

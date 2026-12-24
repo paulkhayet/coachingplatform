@@ -1,0 +1,2 @@
+ALTER TABLE "bookings" ADD COLUMN "guest_phone" text;--> statement-breakpoint
+ALTER TABLE "bookings" ADD CONSTRAINT "bookings_guest_phone_length" CHECK (char_length("bookings"."guest_phone") between 7 and 40);

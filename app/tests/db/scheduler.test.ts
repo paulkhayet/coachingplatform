@@ -205,7 +205,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       await sql`UPDATE public.booking_pages SET max_per_day = 2, min_notice_minutes = 0 WHERE id = ${hana.page}`
     })
     const page = async () => (await findPublicPage(hana.slug, hana.pageSlug))!
-    const guest = (start: string, email = `g${Math.random()}@example.com`) => ({ start, name: 'Gus', email, notes: '', timezone: 'UTC', website: '' })
+    const guest = (start: string, email = `g${Math.random()}@example.com`) => ({ start, name: 'Gus', email, phone: '', notes: '', timezone: 'UTC', website: '' })
     const offered = async (day: string) => (await availableStarts((await page()).page, new Date(`${day}T12:00:00Z`), new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000 - 1), now)).starts.length
 
     it('gives out a day’s last place once, however many people ask at the same moment', async () => {
@@ -233,5 +233,17 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(await rescheduleBooking(a.id, new Date('2031-06-04T22:00:00Z'), now)).toEqual({ ok: true })
       expect(await rescheduleBooking(other, new Date('2031-06-04T23:00:00Z'), now, { userId: hana.id })).toEqual({ ok: true })
     })
+  })
+
+  it('keeps a guest’s phone number, and puts it in the host’s email and calendar (D-091)', async () => {
+    const iris = await person('Iris Bell')
+    await sql`UPDATE public.booking_pages SET location_type = 'phone', location_detail = 'I’ll call you.' WHERE id = ${iris.page}`
+    await connectGoogle(iris)
+    outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-iris', meetUrl: null })
+    const pub = (await findPublicPage(iris.slug, iris.pageSlug))!
+    const result = await bookCall(pub, { start: '2031-06-04T10:00:00Z', name: 'Gus', email: 'gus-phone@example.com', phone: '+1 (555) 010-0199', notes: '', timezone: 'UTC', website: '' }, { answers: [] }, now)
+    expect(result.ok && (await saved(result.bookingId)).guest_phone).toBe('+1 (555) 010-0199')
+    expect(emailTo(iris.email)!.text).toContain('Phone: +1 (555) 010-0199')
+    expect(JSON.stringify(outside.createBookingEvent.mock.calls[0])).toContain('Phone: +1 (555) 010-0199')
   })
 })

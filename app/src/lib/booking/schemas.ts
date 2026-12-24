@@ -35,10 +35,22 @@ export const bookingPageSchema = z.object({
 
 export type BookingPageInput = z.infer<typeof bookingPageSchema>
 
+/**
+ * A number someone could call: 7 to 15 digits, however they space it, with a country code or an extension if
+ * they add one. Kept as typed, because guessing at the country gets it wrong (D-091).
+ */
+export const isPhoneNumber = (text: string) => {
+  const [, main] = /^(\+?[\d\s().\-/]+?)(?:\s*(?:x|ext\.?)\s*\d{1,6})?$/i.exec(text) ?? []
+  const digits = main?.replace(/\D/g, '').length ?? 0
+  return digits >= 7 && digits <= 15 && text.length <= 40
+}
+
 export const guestBookingSchema = z.object({
   start: z.iso.datetime({ offset: true, error: 'Choose a time' }),
   name: z.string().trim().min(1, 'Enter your name').max(120, 'Keep your name under 120 characters'),
   email: z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address')),
+  // Blank unless the booking is a phone call, when it's needed (see bookAction).
+  phone: z.string().trim().refine((v) => v === '' || isPhoneNumber(v), 'Enter a phone number, like (555) 010-0199 or +44 20 7946 0000'),
   notes: z.string().trim().max(2000, 'Keep your note under 2,000 characters'),
   // Comes from the guest's browser. One we can't use would break their emails later, so it's dropped here and
   // the host's zone is used instead.

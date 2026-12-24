@@ -4,7 +4,7 @@ import { csv } from '@/lib/csv'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 
-const COLUMNS = 'title, starts_at, ends_at, created_at, status, cancelled_by, cancellation_note, guest_name, guest_email, guest_notes, guest_timezone, answers, location_detail, price_cents, payment_status'
+const COLUMNS = 'title, starts_at, ends_at, created_at, status, cancelled_by, cancellation_note, guest_name, guest_email, guest_phone, guest_notes, guest_timezone, answers, location_detail, price_cents, payment_status'
 /** The most rows Supabase returns at once. */
 const BATCH = 1000
 

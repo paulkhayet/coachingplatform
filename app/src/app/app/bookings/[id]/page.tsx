@@ -8,6 +8,7 @@ import { CopyButton } from '@/components/copy-button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { PhoneLink } from '@/components/phone-link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { BookingAnswer } from '@/db/schema'
 import { isLink } from '@/lib/booking/meeting'
@@ -39,6 +40,7 @@ type Row = {
   price_cents: number | null
   guest_name: string
   guest_email: string | null
+  guest_phone: string | null
   guest_notes: string | null
   guest_timezone: string | null
   answers: BookingAnswer[] | null
@@ -55,7 +57,7 @@ type Row = {
   business: { name: string; timezone: string; kind: 'personal' | 'business' } | null
 }
 
-const COLUMNS = 'id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, business:businesses(name, timezone, kind)'
+const COLUMNS = 'id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, business:businesses(name, timezone, kind)'
 
 function Detail({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
   return (
@@ -142,6 +144,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
             <Detail label="Guest">
               {b.guest_name}
               {b.guest_email && <><br /><a href={`mailto:${b.guest_email}`} className="text-primary break-all hover:underline">{b.guest_email}</a></>}
+              {b.guest_phone && <><br /><PhoneLink number={b.guest_phone} /></>}
             </Detail>
             {!personal && <Detail label="Host">{host}</Detail>}
             {/* A cancelled booking's meeting is gone, so its link leads nowhere. */}
