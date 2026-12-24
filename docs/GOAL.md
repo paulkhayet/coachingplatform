@@ -9,7 +9,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
 
 - [x] 1. **Add to calendar.** Guests and hosts get a calendar file with the confirmation, reschedule and cancellation emails, and an "Add to calendar" link on the confirmation page. Most hosts can't connect Google until Google approves the app. No duplicate event when Google already sent an invitation.
   - Done (D-087). Checked with unit and database tests (new, moved, cancelled, Google connected, Google down) and a real guest booking on dev at both widths, including the downloaded file. Not checked: how Gmail, Outlook and Apple Mail show the emailed file, because dev can't send email.
-- [ ] 2. **Host picks a new time.** From a booking's page the host moves it to another free time, with an optional message. The guest is emailed, and the calendar event and meeting link are kept up to date.
+- [x] 2. **Host picks a new time.** From a booking's page the host moves it to another free time, with an optional message. The guest is emailed, and the calendar event and meeting link are kept up to date.
+  - Done (D-088). Checked with database tests (times offered, emails, calendar event, two people moving it at once) and by moving a real booking on dev with a message, at both widths.
 - [ ] 3. **Hours for one date.** Set different or extra hours on a chosen date, on top of weekly hours and time off. Covered by slot tests, including clock changes.
 - [ ] 4. **Daily limit.** An optional most-bookings-per-day on an event type, which holds when two people book at once.
 - [ ] 5. **Guest phone number.** Phone-call event types ask for it. It shows on the booking, in the host's email and in the CSV.
@@ -49,5 +50,9 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 
 - **1. Who gets a file.** Guests get either Google's invitation or our file, never both. A host whose Google Calendar is connected gets no file. When a host cancels a booking themselves they get no email, as before, so someone who added it by hand has to remove it by hand.
 - **1. Links.** The confirmation page offers Google, Outlook and "Apple or other" (the file). The guest's private link is in the file, but not in the Google and Outlook links.
+- **2. Refunds.** If the host moves a paid booking, the guest can cancel for a full refund right up to the start, whatever the refund cutoff was.
+- **2. Hours.** The host can only pick times inside their weekly hours. To use another time, they change their hours for that date first (item 3).
 
 ## Noticed
+
+- When an owner or administrator cancels a booking hosted by someone else, the host isn't emailed. They only see it in the app and in Google Calendar.

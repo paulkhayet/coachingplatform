@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, cancelBooking, guestCalendarFile, rescheduleBooking } from '@/lib/booking/server'
+import { afterConfirmed, cancelBooking, guestCalendarFile, rescheduleBooking, timesToMoveTo } from '@/lib/booking/server'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 // The scheduler's server functions against a real database (D-087 on). Row-level security is in rls.test.ts.
@@ -105,6 +105,67 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(outside.createBookingEvent.mock.lastCall![2]).toMatchObject({ attendees: [] })
       expect(emailTo('gus@example.com')!.attachments![0].content).toContain('LOCATION:https://meet.google.com/abc-defg-hij')
       vi.mocked(console.error).mockRestore()
+    })
+  })
+
+  describe('moving a booking as the host (D-088)', () => {
+    let hugo: Person
+    let other: string
+    beforeAll(async () => {
+      hugo = await person('Hugo Berg')
+      other = await createUser(sql, 'admin@example.com', 'Ada Min')
+      await sql`UPDATE public.booking_pages SET min_notice_minutes = 2880, window_days = 5, buffer_after_minutes = 30 WHERE id = ${hugo.page}`
+    })
+    const get = async (id: string) => (await adminDb().query.bookings.findFirst({ where: (b, { eq }) => eq(b.id, id) }))!
+
+    it('offers the host’s free hours, without the notice and window guests have', async () => {
+      const id = await book(hugo, '2031-06-05T10:00:00Z')
+      await book(hugo, '2031-06-02T12:00:00Z', { guest: 'ann@example.com' })
+      const { starts } = await timesToMoveTo(await get(id), now)
+      const iso = starts.map((s) => s.toISOString())
+      expect(iso[0]).toBe('2031-06-02T09:00:00.000Z')
+      expect(iso).toContain('2031-07-14T09:00:00.000Z')
+      // Not its own time, not another booking, and not so close that the event type's buffer runs into it.
+      expect(iso).not.toContain('2031-06-05T10:00:00.000Z')
+      expect(iso).not.toContain('2031-06-02T12:00:00.000Z')
+      expect(iso).not.toContain('2031-06-02T11:30:00.000Z')
+      expect(iso).toContain('2031-06-02T11:00:00.000Z')
+      await sql`DELETE FROM public.bookings WHERE business_id = ${hugo.account}`
+    })
+
+    it('tells the guest, with the message and an easy way out, and moves the calendar event', async () => {
+      const id = await book(hugo, '2031-06-05T10:00:00Z')
+      await sql`UPDATE public.bookings SET google_calendar_id = 'primary', google_event_id = 'event-h', guest_invite = 'google', payment_status = 'paid', price_cents = 4500 WHERE id = ${id}`
+      expect(await rescheduleBooking(id, new Date('2031-06-02T09:00:00Z'), now, { userId: hugo.id, note: 'I have a clash' })).toEqual({ ok: true })
+      expect(outside.updateBookingEvent.mock.lastCall!.slice(1)).toMatchObject(['primary', 'event-h', { start: new Date('2031-06-02T09:00:00Z'), end: new Date('2031-06-02T09:30:00Z') }])
+      const { text } = emailTo('gus@example.com')!
+      expect(text).toContain('Hugo Berg moved your Chat')
+      expect(text).toContain('Message from Hugo Berg: “I have a clash”')
+      expect(text).toContain('cancel for a full refund')
+      // They moved it themselves, and their calendar already knows.
+      expect(emailTo(hugo.email)).toBeUndefined()
+      // It's now within the usual 24 hours, but the guest didn't choose that.
+      expect((await saved(id)).refund_cutoff_hours).toBe(0)
+
+      expect(await rescheduleBooking(id, new Date('2031-06-03T09:00:00Z'), now, { userId: other })).toEqual({ ok: true })
+      expect(emailTo(hugo.email)!.text).toContain('This booking was moved to a new time.')
+      await sql`DELETE FROM public.bookings WHERE id = ${id}`
+    })
+
+    it('refuses times that are taken, over or outside their hours, and bookings that can’t move', async () => {
+      const id = await book(hugo, '2031-06-05T10:00:00Z')
+      await book(hugo, '2031-06-05T14:00:00Z', { guest: 'ann@example.com' })
+      const move = (to: string, at = now) => rescheduleBooking(id, new Date(to), at, { userId: hugo.id })
+      expect(await move('2031-06-05T14:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      expect(await move('2031-06-05T22:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      expect(await move('2031-06-01T10:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      expect(await move('2031-06-06T10:00:00Z', new Date('2031-06-05T10:05:00Z'))).toEqual({ ok: false, reason: 'closed' })
+      // Two people picking different times at once: one wins, and the other isn't told theirs worked.
+      const both = await Promise.all([move('2031-06-04T09:00:00Z'), move('2031-06-04T11:00:00Z')])
+      expect(both.filter((r) => r.ok)).toHaveLength(1)
+      await cancelBooking(id, 'guest', now)
+      expect(await move('2031-06-06T10:00:00Z')).toEqual({ ok: false, reason: 'closed' })
+      expect(outside.sendEmail.mock.calls.filter((c) => (c[1] as EmailMessage).subject.startsWith('New time'))).toHaveLength(1)
     })
   })
 })

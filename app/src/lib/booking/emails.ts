@@ -91,9 +91,13 @@ export function guestConfirmation(d: CallDetails): EmailMessage {
   return { subject, ...render(`You’re booked, ${d.guestName}`, [`Your ${d.title} with ${d.businessName} is confirmed.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
-export function guestRescheduled(d: CallDetails): EmailMessage {
+/** `host` when it was the host's side that moved it (D-088). */
+export function guestRescheduled(d: CallDetails, host?: { note?: string; paid: boolean }): EmailMessage {
   const subject = `New time: ${d.title} with ${d.businessName}`
-  return { subject, ...render('Your booking has a new time', [`Your ${d.title} with ${d.businessName} has moved.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
+  const lines = [host ? `${d.hostName} moved your ${d.title} with ${d.businessName} to a new time.` : `Your ${d.title} with ${d.businessName} has moved.`]
+  if (host?.note) lines.push(`Message from ${d.hostName}: “${host.note}”`)
+  if (host) lines.push(`If this doesn’t suit you, use the button below to pick another time or cancel${host.paid ? ' for a full refund' : ''}.`)
+  return { subject, ...render('Your booking has a new time', lines, detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
 export function guestReminder(d: CallDetails): EmailMessage {
@@ -133,9 +137,9 @@ export function hostNewBooking(d: CallDetails & { guestEmail: string | null; sta
   return { subject, ...render(d.staffBooked ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
 }
 
-export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: boolean }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
+export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: 'session' | 'booking' }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
   const subject = `${change === 'cancelled' ? 'Cancelled' : 'Rescheduled'}: ${d.title} with ${d.guestName}`
-  const lines = [change === 'cancelled' ? `${d.guestName} cancelled their ${d.title}.` : d.staffMoved ? 'This coaching session was moved to a new time.' : `${d.guestName} moved their ${d.title} to a new time.`]
+  const lines = [change === 'cancelled' ? `${d.guestName} cancelled their ${d.title}.` : d.staffMoved === 'session' ? 'This coaching session was moved to a new time.' : d.staffMoved ? 'This booking was moved to a new time.' : `${d.guestName} moved their ${d.title} to a new time.`]
   if (refund === 'full') lines.push('They were refunded in full automatically.')
   if (refund === 'none') lines.push('It was after the refund cutoff, so no refund was made.')
   return { subject, ...render(subject, lines, [...detailRows(change === 'cancelled' ? { ...d, location: undefined } : d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName]]) }

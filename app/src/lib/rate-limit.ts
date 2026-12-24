@@ -21,6 +21,7 @@ export const LIMITS = {
   bookingsPerPage: { max: 60, seconds: HOUR },
   /** Times a guest can move one booking. Each one emails both people. */
   movesPerBooking: { max: 5, seconds: DAY },
+  hostMovesPerBooking: { max: 10, seconds: DAY },
   contactPerAddress: { max: 5, seconds: HOUR },
 } as const
 

@@ -832,18 +832,49 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
   }
 }
 
-/** Moves a confirmed call to a new open time (no new charge), and updates the calendar and people. */
-export async function rescheduleBooking(bookingId: string, newStart: Date, now = new Date()): Promise<{ ok: true } | { ok: false; reason: 'taken' | 'calendar' | 'closed' }> {
+const minutesOf = (b: Pick<Booking, 'startsAt' | 'endsAt'>) => Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000)
+
+/** A page's rules for moving a booking made on it, which keeps the length it was booked for. */
+export const pageForMoving = (page: BookingPage, b: Pick<Booking, 'startsAt' | 'endsAt'>): BookingPage => ({ ...page, durationMinutes: minutesOf(b) })
+
+/**
+ * Times a host can move a booking to (D-088): when they're free in their own hours, with the event type's
+ * buffers. Its notice and booking window are for guests, so they don't apply.
+ */
+export async function timesToMoveTo(b: Pick<Booking, 'id' | 'startsAt' | 'endsAt' | 'bookingPageId' | 'hostMembershipId'>, now = new Date(), only?: Date): Promise<SlotsResult> {
+  const [page] = b.bookingPageId ? await adminDb().select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
+  const last = new Date(now.getTime() + MAX_LOOKAHEAD_DAYS * DAY_MS)
+  if (only && (only <= now || only > last)) return { starts: [], calendarUnavailable: false }
+  const result = await hostStarts({ durationMinutes: minutesOf(b), bufferBeforeMinutes: page?.bufferBeforeMinutes ?? 0, bufferAfterMinutes: page?.bufferAfterMinutes ?? 0, minNoticeMinutes: 0 },
+    b.hostMembershipId, only ?? now, only ?? last, now, { ignoreBookingId: b.id, recent: !only })
+  return { ...result, starts: result.starts.filter((s) => s > now && s.getTime() !== b.startsAt.getTime()) }
+}
+
+/** Someone on the host's side is making a change: who they are, and their message to the guest. */
+export interface HostMove {
+  userId: string
+  note?: string
+}
+
+/**
+ * Moves a confirmed call to a new open time (no new charge), and updates the calendar and people. Guests
+ * follow the page's rules; `host` is for the host's side (D-088).
+ */
+export async function rescheduleBooking(bookingId: string, newStart: Date, now = new Date(), host?: HostMove): Promise<{ ok: true } | { ok: false; reason: 'taken' | 'calendar' | 'closed' }> {
   const db = adminDb()
   const [b] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1)
-  if (!b || b.coachingClientId || !b.guestEmail || b.status !== 'confirmed' || !guestCanChange(b.startsAt, now) || !b.bookingPageId) return { ok: false, reason: 'closed' }
-  const [page] = await db.select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1)
-  if (!page) return { ok: false, reason: 'closed' }
+  if (!b || b.coachingClientId || !b.guestEmail || b.status !== 'confirmed' || !guestCanChange(b.startsAt, now)) return { ok: false, reason: 'closed' }
 
-  const window = bookingWindow(page, now)
-  if (newStart < window.from || newStart > window.to) return { ok: false, reason: 'taken' }
-  // The call stays with its coach, also on a shared page (D-061).
-  const check = await availableStarts(page, newStart, newStart, now, { ignoreBookingId: b.id, hostMembershipId: b.hostMembershipId })
+  let check: SlotsResult
+  if (host) check = await timesToMoveTo(b, now, newStart)
+  else {
+    const [page] = b.bookingPageId ? await db.select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
+    if (!page) return { ok: false, reason: 'closed' }
+    const window = bookingWindow(page, now)
+    if (newStart < window.from || newStart > window.to) return { ok: false, reason: 'taken' }
+    // The call stays with its coach, also on a shared page (D-061).
+    check = await availableStarts(pageForMoving(page, b), newStart, newStart, now, { ignoreBookingId: b.id, hostMembershipId: b.hostMembershipId })
+  }
   if (check.calendarUnavailable) return { ok: false, reason: 'calendar' }
   if (!check.starts.some((s) => s.getTime() === newStart.getTime())) return { ok: false, reason: 'taken' }
 
@@ -852,8 +883,10 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
   try {
     const [row] = await db
       .update(bookings)
-      .set({ startsAt: newStart, endsAt: newEnd, reminderSentAt: null })
-      .where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed')))
+      // The guest didn't choose this time, so they can always cancel it for a full refund.
+      .set({ startsAt: newStart, endsAt: newEnd, reminderSentAt: null, ...(host ? { refundCutoffHours: 0 } : {}) })
+      // If someone else moved it a moment ago, this person was looking at the old time.
+      .where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.startsAt, b.startsAt)))
       .returning()
     if (!row) return { ok: false, reason: 'closed' }
     moved = row
@@ -862,12 +895,12 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
     throw error
   }
 
-  await afterBookingMoved(moved)
+  await afterBookingMoved(moved, host)
   return { ok: true }
 }
 
 /** Apply the committed time to the existing provider records and notify the original invitees. */
-export async function afterBookingMoved(moved: Booking) {
+export async function afterBookingMoved(moved: Booking, host?: HostMove) {
   if (moved.coachingClientId && !moved.creditCoveredAt) return
   let c = await context(moved.id)
   if (!c || c.booking.status !== 'confirmed' || c.booking.startsAt.getTime() !== moved.startsAt.getTime()) return
@@ -900,9 +933,10 @@ export async function afterBookingMoved(moved: Booking) {
   }
   const at = new Date()
   const stamp = at.getTime()
-  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestRescheduled(details(c, true)), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}` })
+  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestRescheduled(details(c, true), host && { note: host.note, paid: b.paymentStatus === 'paid' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}` })
   await emailFamily(c, 'moved', `moved:${b.id}:${stamp}`)
-  if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail, staffMoved: Boolean(b.coachingClientId) }, 'rescheduled'), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `host-moved:${b.id}:${stamp}` })
+  // A host who moved it themselves only needs an email when it brings their calendar up to date.
+  if (c.hostEmail && (host?.userId !== b.hostUserId || hostGetsFile(b))) await sendEmail(c.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail, staffMoved: b.coachingClientId ? 'session' : host && 'booking' }, 'rescheduled'), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `host-moved:${b.id}:${stamp}` })
 }
 
 /**

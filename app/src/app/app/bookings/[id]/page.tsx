@@ -14,13 +14,14 @@ import { isLink } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange } from '@/lib/booking/policy'
 import { formatAnswer } from '@/lib/booking/questions'
 import { LOCATION_TYPES } from '@/lib/booking/schemas'
-import { manageUrl } from '@/lib/booking/server'
+import { manageUrl, timesToMoveTo } from '@/lib/booking/server'
 import { canChangeBooking } from '@/lib/roles'
 import { createClient } from '@/lib/supabase/server'
 import { isTimeZone } from '@/lib/time-zones'
 import { requireWorkspace } from '@/lib/workspace'
-import { cancelAsHost } from '../actions'
+import { cancelAsHost, moveAsHost } from '../actions'
 import { CancelForm } from './cancel-form'
+import { MoveForm } from './move-form'
 
 export const metadata: Metadata = { title: 'Booking' }
 
@@ -66,9 +67,9 @@ function Detail({ label, wide, children }: { label: string; wide?: boolean; chil
 }
 
 /** One booking made through a booking page (D-082). Coaching sessions have their own page. */
-export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string }> }) {
+export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string; move?: string }> }) {
   const { user, business, workspaces } = await requireWorkspace()
-  const [{ id }, { done }] = await Promise.all([params, searchParams])
+  const [{ id }, { done, move }] = await Promise.all([params, searchParams])
   if (!z.uuid().safeParse(id).success) notFound()
   const supabase = await createClient()
   // Row-level security decides who can see it: people in its business.
@@ -106,6 +107,10 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const joinUrl = isLink(b.location_detail) ? b.location_detail : null
   const locationLabel = LOCATION_TYPES.find((l) => l.value === b.location_type)?.label ?? 'Meeting'
   const guestLink = upcoming && canChange && b.booking_page_id && guestCanChange(start, now) ? manageUrl(b.id) : undefined
+  // Moving checks the host's calendar, so it only happens once someone asks.
+  const canMove = upcoming && canChange && Boolean(b.guest_email) && guestCanChange(start, now)
+  const moving = canMove && move === '1'
+  const times = moving ? await timesToMoveTo({ id: b.id, startsAt: start, endsAt: end, bookingPageId: b.booking_page_id, hostMembershipId: b.host_membership_id }, now) : null
   const back = `/app/bookings${cancelled ? '?tab=cancelled' : past ? '?tab=past' : ''}`
   const firstName = b.guest_name.split(' ')[0]
 
@@ -125,6 +130,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
           This booking is cancelled{b.guest_email ? `, and we’ve emailed ${b.guest_name}` : ''}.{b.payment_status === 'refunded' ? ' Their refund is on its way.' : b.payment_status === 'refund_failed' ? ' We couldn’t refund the payment, so refund it in Stripe.' : ''}
         </AlertDescription></Alert>
       )}
+      {done === 'moved' && upcoming && <Alert variant="success"><AlertDescription>This booking has a new time, and we’ve emailed {b.guest_name}.</AlertDescription></Alert>}
       {upcoming && b.meeting_error && <Alert variant="warning"><AlertDescription>{b.meeting_error}</AlertDescription></Alert>}
       {upcoming && b.calendar_sync_error && <Alert variant="warning"><AlertDescription>{b.calendar_sync_error}</AlertDescription></Alert>}
 
@@ -156,15 +162,34 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         </CardContent>
       </Card>
 
-      {guestLink && (
-        <Card>
+      {canMove && (
+        <Card id="move">
           <CardHeader>
             <CardTitle className="text-base">Need a different time?</CardTitle>
-            <CardDescription>Send {firstName} their private link. They can pick any time you’re free, or cancel.</CardDescription>
+            {!moving && <CardDescription>Move it yourself{guestLink ? `, or let ${firstName} choose` : ''}.</CardDescription>}
           </CardHeader>
-          <CardContent className="flex flex-wrap items-center gap-3">
-            <span className="text-muted-foreground min-w-0 flex-1 basis-40 truncate font-mono text-xs">{guestLink.replace(/^https?:\/\/(www\.)?/, '')}</span>
-            <CopyButton text={guestLink} />
+          <CardContent className="grid gap-4">
+            {times ? (
+              <>
+                {times.starts.length > 0
+                  ? <MoveForm starts={times.starts.map((s) => s.toISOString())} tz={b.business.timezone} guestName={firstName} guestZone={isTimeZone(b.guest_timezone) ? b.guest_timezone : null} action={moveAsHost.bind(null, b.id)} />
+                  : <p className="text-sm">{times.calendarUnavailable ? 'Google Calendar can’t be checked right now, so we can’t show free times. Try again in a few minutes.' : 'No free times in the next 60 days.'}</p>}
+                <Link href={`/app/bookings/${b.id}`} scroll={false} className="text-muted-foreground justify-self-start text-sm hover:underline">Keep the current time</Link>
+              </>
+            ) : (
+              <>
+                <Button asChild variant="outline" className="justify-self-start"><Link href={`/app/bookings/${b.id}?move=1`} scroll={false}>Pick a new time</Link></Button>
+                {guestLink && (
+                  <div className="grid min-w-0 gap-1.5">
+                    <p className="text-muted-foreground text-sm">With their private link, {firstName} can pick any time you’re free, or cancel.</p>
+                    <div className="flex min-w-0 flex-wrap items-center gap-3">
+                      <span className="text-muted-foreground min-w-0 flex-1 basis-40 truncate font-mono text-xs">{guestLink.replace(/^https?:\/\/(www\.)?/, '')}</span>
+                      <CopyButton text={guestLink} />
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </CardContent>
         </Card>
       )}
