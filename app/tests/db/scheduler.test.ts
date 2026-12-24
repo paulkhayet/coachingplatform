@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, availableStarts, bookCall, cancelBooking, findPublicPage, guestCalendarFile, rescheduleBooking, retryCalendarChanges, timesToMoveTo } from '@/lib/booking/server'
+import { afterConfirmed, availableStarts, bookCall, cancelBooking, findPublicPage, guestCalendarFile, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { bookingEventId } from '@/lib/google/calendar'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
@@ -337,6 +337,77 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(outside.createBookingEvent).not.toHaveBeenCalled()
       outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-5', meetUrl: null })
       expect(await retryCalendarChanges(now)).toEqual({ fixed: 1, failed: 0 })
+    })
+  })
+
+  describe('handing over a leaving member’s bookings (D-094)', () => {
+    let olga: Person
+    let biz: string
+    let page: string
+    const member: Record<string, { id: string; user: string; email: string }> = {}
+    beforeAll(async () => {
+      olga = await person('Olga Reyes')
+      biz = await as(sql, olga.id, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_business('Reyes Group', 'reyes-group') AS id`)[0].id)
+      await sql`UPDATE public.businesses SET timezone = 'UTC' WHERE id = ${biz}`
+      const join = async (name: string) => {
+        const p = await person(name)
+        const [m] = await sql`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${biz}, ${p.id}, 'coach', true) RETURNING id`
+        member[name.split(' ')[0]] = { id: m.id, user: p.id, email: p.email }
+      }
+      for (const name of ['Lea Vance', 'Finn Ode', 'Gia Moss']) await join(name)
+      page = (await sql`INSERT INTO public.booking_pages (business_id, slug, title, duration_minutes, location_type) VALUES (${biz}, 'group', 'Group intro', 30, 'phone') RETURNING id`)[0].id
+      for (const m of [member.Lea, member.Gia]) await sql`INSERT INTO public.booking_page_hosts (booking_page_id, business_id, membership_id) VALUES (${page}, ${biz}, ${m.id})`
+    })
+    const team = async (who: string, start: string, over: { page?: string | null; location?: string; detail?: string } = {}) => (await sql`INSERT INTO public.bookings (business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, guest_timezone, location_type, location_detail, refund_cutoff_hours)
+      VALUES (${biz}, ${over.page ?? null}, ${member[who].id}, ${member[who].user}, 'Group intro', ${start}, ${start}::timestamptz + interval '30 minutes', 'Gus', 'gus@example.com', 'UTC', ${over.location ?? 'phone'}, ${over.detail ?? null}, 24) RETURNING id`)[0].id as string
+    const hostOf = async (id: string) => { const b = await saved(id); return b.status === 'cancelled' ? 'cancelled' : Object.keys(member).find((m) => member[m].id === b.host_membership_id && member[m].user === b.host_user_id) }
+
+    it('gives each booking to someone free, its own group first, and cancels what nobody can take', async () => {
+      const grouped = await team('Lea', '2031-06-04T10:00:00Z', { page })
+      const busy = await team('Lea', '2031-06-04T11:00:00Z', { page })
+      const early = await team('Lea', '2031-06-04T05:00:00Z')
+      const past = await team('Lea', '2031-06-01T10:00:00Z')
+      await team('Gia', '2031-06-04T11:00:00Z')
+      expect(await upcomingByMember(biz, now)).toEqual(new Map([[member.Lea.id, 3], [member.Gia.id, 1]]))
+      const result = await releaseMember(member.Lea.id, now, [member.Finn.id, member.Gia.id])
+      // Gia is in the group, so she’s asked first even though Finn has fewer.
+      expect(await hostOf(grouped)).toBe('Gia')
+      expect(await hostOf(busy)).toBe('Finn')
+      // Outside everyone's hours.
+      expect(await hostOf(early)).toBe('cancelled')
+      expect(await hostOf(past)).toBe('Lea')
+      expect(result).toEqual({ cancelled: 1, handed: new Map([[member.Gia.id, 1], [member.Finn.id, 1]]), total: 3 })
+      // The guest didn't choose the new host, so they can always cancel for a full refund.
+      expect((await saved(grouped)).refund_cutoff_hours).toBe(0)
+
+      const told = outside.sendEmail.mock.calls.filter((c) => c[0] === 'gus@example.com').map((c) => c[1] as EmailMessage)
+      expect(told.map((m) => m.subject.split(':')[0]).sort()).toEqual(['Cancelled', 'New host', 'New host'])
+      const text = told.find((m) => m.text.includes('Gia Moss will meet you instead'))!.text
+      expect(text).toContain('Lea Vance can’t make your Group intro with Reyes Group')
+      expect(text).toContain('The time hasn’t changed.')
+      expect(emailTo(member.Finn.email)!.text).toContain('Lea Vance has left Reyes Group, so this booking is now yours.')
+      expect(emailTo(member.Lea.email)).toBeUndefined()
+      await sql`DELETE FROM public.bookings WHERE business_id = ${biz}`
+    })
+
+    it('moves the calendar event and makes a new link', async () => {
+      for (const m of [member.Lea, member.Finn]) await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, busy_calendar_ids, destination_calendar_id) VALUES (${m.user}, ${m.email}, ${m.id}, '{}', '{primary}', 'primary')`
+      const id = await team('Lea', '2031-06-05T10:00:00Z', { location: 'google_meet', detail: 'https://meet.google.com/old-link-old' })
+      await sql`UPDATE public.bookings SET google_calendar_id = 'primary', google_event_id = 'ev-lea', guest_invite = 'google' WHERE id = ${id}`
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-finn', meetUrl: 'https://meet.google.com/new-link-new' })
+      expect(await releaseMember(member.Lea.id, now, [member.Finn.id])).toMatchObject({ cancelled: 0 })
+      expect(outside.deleteBookingEvent.mock.lastCall).toEqual([member.Lea.user, 'primary', 'ev-lea', true])
+      expect(outside.createBookingEvent.mock.lastCall![0]).toBe(member.Finn.user)
+      expect(await saved(id)).toMatchObject({ host_user_id: member.Finn.user, google_event_id: 'ev-finn', location_detail: 'https://meet.google.com/new-link-new', guest_invite: 'google' })
+      const { text } = emailTo('gus@example.com')!
+      expect(text).toContain('https://meet.google.com/new-link-new')
+      expect(text).toContain('Your booking is still on.')
+    })
+
+    it('cancels everything when nobody was chosen', async () => {
+      const id = await team('Lea', '2031-06-06T10:00:00Z')
+      expect(await releaseMember(member.Lea.id, now)).toMatchObject({ cancelled: 1, handed: new Map() })
+      expect(await hostOf(id)).toBe('cancelled')
     })
   })
 })

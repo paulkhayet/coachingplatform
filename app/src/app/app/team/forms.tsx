@@ -7,18 +7,34 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cancelInvitation, inviteMember, leaveBusiness, removeMember, resendInvitation, type InviteState, type TeamState } from './actions'
 
-/** Remove a member, with a confirm step that says what happens to their bookings. */
-export function RemoveMemberButton({ membershipId, name, businessName }: { membershipId: string; name: string; businessName: string }) {
+const selectClass =
+  'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
+
+/** Remove a member, with a confirm step to choose what happens to their upcoming bookings (D-094). */
+export function RemoveMemberButton({ membershipId, name, businessName, active, upcoming, others }: { membershipId: string; name: string; businessName: string; active: boolean; upcoming: number; others: { id: string; name: string }[] }) {
   const [state, action, pending] = useActionState<TeamState, FormData>(removeMember, {})
   const [confirming, setConfirming] = useState(false)
-  if (state.ok) return <span className="text-muted-foreground text-xs">{state.message}</span>
+  // Still here once they're inactive, to say what happened.
+  if (state.ok) return <span role="status" className="text-muted-foreground max-w-xs text-right text-xs whitespace-normal">{state.message}</span>
+  if (!active) return null
   if (!confirming) return <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(true)}>Remove</Button>
   return (
-    <form action={action} className="grid max-w-xs justify-items-end gap-2">
+    <form action={action} className="grid w-64 gap-2 whitespace-normal">
       <input type="hidden" name="membershipId" value={membershipId} />
-      <p className="text-muted-foreground text-right text-xs">Remove {name} from {businessName}? Their upcoming bookings here are cancelled (paid guests refunded) and their booking pages turned off.</p>
+      <p className="text-xs">Remove {name} from {businessName}? Event types only they host are turned off.</p>
+      {upcoming > 0 && others.length > 0 ? (
+        <>
+          <Label htmlFor={`hand-to-${membershipId}`} className="text-xs">Their {upcoming === 1 ? 'upcoming booking' : `${upcoming} upcoming bookings`}</Label>
+          <select id={`hand-to-${membershipId}`} name="handTo" defaultValue="anyone" className={selectClass}>
+            {others.length > 1 && <option value="anyone">Give to whoever’s free</option>}
+            {others.map((o) => <option key={o.id} value={o.id}>Give to {o.name}</option>)}
+            <option value="cancel">Cancel</option>
+          </select>
+          <p className="text-muted-foreground text-xs">We’ll tell the guests. A booking is cancelled if nobody you choose is free then, and paid guests are refunded.</p>
+        </>
+      ) : upcoming > 0 && <p className="text-muted-foreground text-xs">Their {upcoming === 1 ? 'upcoming booking is' : `${upcoming} upcoming bookings are`} cancelled, and paid guests refunded.</p>}
       {state.message && <p className="text-destructive text-xs">{state.message}</p>}
-      <div className="flex gap-2">
+      <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(false)}>Keep</Button>
         <Button type="submit" variant="destructive" size="sm" disabled={pending}>{pending ? 'Removing…' : 'Remove'}</Button>
       </div>
@@ -34,7 +50,7 @@ export function LeaveBusiness({ businessName }: { businessName: string }) {
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       {confirming ? (
         <form action={action} className="grid gap-2">
-          <p className="text-sm">Leave {businessName}? Your upcoming bookings with {businessName} are cancelled (paid guests refunded). Your hours, calendar and other businesses aren’t affected.</p>
+          <p className="text-sm">Leave {businessName}? Your upcoming bookings with {businessName} are cancelled (paid guests refunded). To have them given to someone else, ask the owner to remove you instead. Your hours, calendar and other businesses aren’t affected.</p>
           <div className="flex gap-2">
             <Button type="submit" variant="destructive" disabled={pending}>{pending ? 'Leaving…' : `Leave ${businessName}`}</Button>
             <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>Stay</Button>

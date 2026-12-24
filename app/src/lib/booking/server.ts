@@ -36,10 +36,10 @@ import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
 import { createZoomMeeting, deleteZoomMeeting, updateZoomMeeting } from '@/lib/zoom/server'
 import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
 import { bookingPath } from './links'
-import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail } from './meeting'
+import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
 import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, refundOnCancel, verifyManageToken } from './policy'
-import { familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestReminder, guestRescheduled, hostGuestChange, hostMeetingLink, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails, type EmailMessage } from './emails'
+import { familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestReminder, guestRescheduled, hostGuestChange, hostHandedOver, hostMeetingLink, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails, type EmailMessage } from './emails'
 import type { GuestBookingInput } from './schemas'
 
 // Public booking (D-049, D-056). Guests have no account, so these run with the server's own database
@@ -871,26 +871,36 @@ async function removeFromGoogleCalendar(b: Booking, now = new Date()) {
   }
 }
 
+/** Makes the booking's meeting link and puts it on the host's calendar. Returns the booking as it is afterwards. */
+async function setUpMeeting(c: Ctx): Promise<Ctx> {
+  const { id, locationType } = c.booking
+  // The Zoom link comes first, so the calendar invitation and emails include it.
+  await addZoomMeeting(c)
+  const linked = locationType === 'zoom' ? ((await context(id)) ?? c) : c
+  await addToGoogleCalendar(linked)
+  await settleGuestInvite(id)
+  // The calendar event may have brought a Google Meet link, and decides who gets a calendar file.
+  return (await context(id)) ?? linked
+}
+
+/** What the guest told the host, for the host's emails. */
+const guestAnswers = (b: Booking): [string, string][] => [
+  ...(b.guestPhone ? [['Phone', b.guestPhone] as [string, string]] : []),
+  ...b.answers.map((a): [string, string] => [a.label, formatAnswer(a.value)]),
+  ...(b.guestNotes ? [['Note', b.guestNotes] as [string, string]] : []),
+]
+
 /** Creates the booking's meeting link, puts it on the host's calendar and emails the guest and host. */
 export async function afterConfirmed(bookingId: string) {
   const first = await context(bookingId)
   if (!first || first.booking.status !== 'confirmed') return
   if (first.booking.coachingClientId && !first.booking.creditCoveredAt) return
-  // The Zoom link comes first, so the calendar invitation and emails include it.
-  await addZoomMeeting(first)
-  const linked = first.booking.locationType === 'zoom' ? ((await context(bookingId)) ?? first) : first
-  await addToGoogleCalendar(linked)
-  await settleGuestInvite(bookingId)
-  // The calendar event may have brought a Google Meet link, and decides who gets a calendar file.
-  const c = (await context(bookingId)) ?? linked
+  const c = await setUpMeeting(first)
   const b = c.booking
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
   await emailFamily(c, 'booked', `confirm:${b.id}`)
   if (c.hostEmail) {
-    const extras: [string, string][] = b.guestPhone ? [['Phone', b.guestPhone]] : []
-    for (const a of b.answers) extras.push([a.label, formatAnswer(a.value)])
-    if (b.guestNotes) extras.push(['Note', b.guestNotes])
-    await sendEmail(c.hostEmail, attach(hostNewBooking({ ...details(c, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), extras }), hostFile(c, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}` })
+    await sendEmail(c.hostEmail, attach(hostNewBooking({ ...details(c, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), extras: guestAnswers(b) }), hostFile(c, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}` })
   }
 }
 
@@ -1064,20 +1074,117 @@ export async function afterBookingMoved(moved: Booking, host?: HostMove) {
 }
 
 /**
- * Someone was removed from a business or left it (D-058): cancel their upcoming bookings with that
- * business as business cancellations (paid guests are refunded in full), release any payment holds, and
- * stop their booking pages there. Their other businesses are untouched. Returns how many were cancelled.
+ * Gives a booking to the first of `candidates` who's free at that time, in their hours (D-094). It keeps its
+ * time, price and answers, but gets a new meeting link and calendar event. Returns who took it, if anyone could.
  */
-export async function releaseMember(membershipId: string, now = new Date()) {
+async function handOver(b: Booking, candidates: string[], now: Date): Promise<string | null> {
+  const db = adminDb()
+  const before = await context(b.id)
+  if (!before) return null
+  for (const membershipId of candidates) {
+    const free = await freeTimes(membershipId, b.startsAt, b.endsAt, now)
+    if (!Array.isArray(free) || !free.some((f) => f.start <= b.startsAt && f.end >= b.endsAt)) continue
+    const host = await hostContext(membershipId)
+    if (!host) continue
+    let taken: Booking | undefined
+    try {
+      [taken] = await db.update(bookings).set({
+        hostMembershipId: membershipId,
+        hostUserId: host.userId,
+        locationDetail: makesOwnLink(b.locationType) ? null : b.locationDetail,
+        zoomMeetingId: null,
+        meetingError: null,
+        googleCalendarId: null,
+        googleEventId: null,
+        ...CALENDAR_SETTLED,
+        // The new host's calendar invites them if it can. Someone with a file keeps getting files.
+        guestInvite: b.guestInvite === 'google' ? null : b.guestInvite,
+        // They didn't choose this host, so they can always cancel for a full refund.
+        refundCutoffHours: 0,
+      }).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.hostMembershipId, b.hostMembershipId))).returning()
+    } catch (error) {
+      if (isOverlap(error)) continue
+      throw error
+    }
+    // Cancelled by the guest a moment ago.
+    if (!taken) return null
+    // It has its new host now, so nothing after this may stop the next booking from finding one.
+    await afterHandedOver(before).catch((error) => console.error(`Finishing the handover of booking ${b.id} failed`, error))
+    return membershipId
+  }
+  return null
+}
+
+/** Moves the meeting and calendar event to the new host, and tells them and the guest. `before` is how it was. */
+async function afterHandedOver(before: Ctx) {
+  const old = before.booking
+  // One we never heard back about may still be there (D-092).
+  const eventId = old.googleEventId ?? (old.calendarRetryAt ? bookingEventId(old.id) : null)
+  if (eventId && old.googleCalendarId) {
+    try {
+      await deleteBookingEvent(old.hostUserId, old.googleCalendarId, eventId, true)
+    } catch (error) {
+      console.error('Removing the handed-over booking from the old host’s Google Calendar failed', error)
+    }
+  }
+  if (old.zoomMeetingId) {
+    try {
+      await deleteZoomMeeting(old.hostUserId, old.zoomMeetingId)
+    } catch (error) {
+      console.error('Deleting the old host’s Zoom meeting failed', error)
+    }
+  }
+  const now = await context(old.id)
+  if (!now) return
+  const c = await setUpMeeting(now)
+  const b = c.booking
+  const host = before.hostName ?? 'Your host'
+  const at = new Date()
+  const key = `${b.id}:${b.hostMembershipId}`
+  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestNewHost(details(c, true), { host, paid: b.paymentStatus === 'paid', googleInvited: old.guestInvite === 'google' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `new-host:${key}` })
+  if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostHandedOver({ ...details(c, false), guestEmail: b.guestEmail, extras: guestAnswers(b) }, { host, checkLocation: !makesOwnLink(b.locationType) && b.locationType !== 'phone' }), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `handed-over:${key}` })
+}
+
+/** Upcoming bookings each member hosts for this business, not counting coaching sessions. */
+export async function upcomingByMember(businessId: string, now = new Date()) {
+  const rows = await adminDb().select({ host: bookings.hostMembershipId, n: sql<number>`count(*)::int` }).from(bookings)
+    .where(and(eq(bookings.businessId, businessId), eq(bookings.status, 'confirmed'), gt(bookings.startsAt, now), isNull(bookings.coachingClientId)))
+    .groupBy(bookings.hostMembershipId)
+  return new Map(rows.map((r) => [r.host, r.n]))
+}
+
+/**
+ * Someone was removed from a business or left it (D-058): release any payment holds, stop their booking
+ * pages there, and deal with their upcoming bookings. Each goes to one of `takers` who's free, if any were
+ * given (D-094): first the others from its own group, then whoever has the fewest coming up. The rest are
+ * business cancellations, and paid guests are refunded in full. Their other businesses are untouched.
+ */
+export async function releaseMember(membershipId: string, now = new Date(), takers: string[] = []) {
   const db = adminDb()
   await db.update(bookingPages).set({ active: false, updatedAt: sql`now()` }).where(eq(bookingPages.hostMembershipId, membershipId))
   // Shared pages carry on with the other coaches (D-061).
   await db.delete(bookingPageHosts).where(eq(bookingPageHosts.membershipId, membershipId))
   await db.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'pending_payment')))
-  const upcoming = await db.select({ id: bookings.id, coachingClientId: bookings.coachingClientId }).from(bookings).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'confirmed'), gt(bookings.endsAt, now)))
+  const upcoming = await db.select().from(bookings).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'confirmed'), gt(bookings.endsAt, now))).orderBy(bookings.startsAt)
   let cancelled = 0
-  for (const { id, coachingClientId } of upcoming) {
+  const handed = new Map<string, number>()
+  const load = takers.length && upcoming.length ? await upcomingByMember(upcoming[0].businessId, now) : new Map<string, number>()
+  for (const b of upcoming) {
+    const { id, coachingClientId } = b
     try {
+      if (takers.length && !coachingClientId && b.startsAt > now) {
+        const group = b.bookingPageId ? await pageHosts({ id: b.bookingPageId, hostMembershipId: null }) : []
+        const order = fairestFirst(takers, load).sort((x, y) => Number(group.includes(y)) - Number(group.includes(x)))
+        const taker = await handOver(b, order, now).catch((error) => {
+          console.error(`Handing over booking ${id} failed`, error)
+          return null
+        })
+        if (taker) {
+          handed.set(taker, (handed.get(taker) ?? 0) + 1)
+          load.set(taker, (load.get(taker) ?? 0) + 1)
+          continue
+        }
+      }
       if (coachingClientId) {
         const session = await cancelCoachingForDepartedHost(db, id, membershipId, now)
         if (session) {
@@ -1089,7 +1196,7 @@ export async function releaseMember(membershipId: string, now = new Date()) {
       console.error(`Cancelling booking ${id} for a removed member failed`, error)
     }
   }
-  return { cancelled, total: upcoming.length }
+  return { cancelled, handed, total: upcoming.length }
 }
 
 // ── Guest views ──────────────────────────────────────────────────────────────────────────────────────

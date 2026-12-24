@@ -148,6 +148,22 @@ export function hostNewBooking(d: CallDetails & { guestEmail: string | null; sta
   return { subject, ...render(d.staffBooked ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
 }
 
+/** Someone else is taking the booking, at the same time (D-094). `googleInvited`: Google will cancel the old host's invitation. */
+export function guestNewHost(d: CallDetails, was: { host: string; paid: boolean; googleInvited: boolean }): EmailMessage {
+  const subject = `New host: ${d.title} with ${d.businessName}`
+  const lines = [`${was.host} can’t make your ${d.title} with ${d.businessName}, so ${d.hostName} will meet you instead. The time hasn’t changed.`]
+  if (was.googleInvited) lines.push(`Google Calendar may tell you that ${was.host}’s invitation is cancelled. Your booking is still on.`)
+  lines.push(`If this doesn’t suit you, use the button below to pick another time or cancel${was.paid ? ' for a full refund' : ''}.`)
+  return { subject, ...render('Your booking has a new host', lines, detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
+}
+
+export function hostHandedOver(d: CallDetails & { guestEmail: string | null; extras: [string, string][] }, was: { host: string; checkLocation: boolean }): EmailMessage {
+  const subject = `New booking: ${d.title} with ${d.guestName}`
+  const lines = [`${was.host} has left ${d.businessName}, so this booking is now yours. We’ve told ${d.guestName}.`]
+  if (was.checkLocation) lines.push('Check that the place or link below still works for you. If it doesn’t, let them know.')
+  return { subject, ...render(`${d.title} with ${d.guestName} is now yours`, lines, [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
+}
+
 export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: 'session' | 'booking' }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
   const subject = `${change === 'cancelled' ? 'Cancelled' : 'Rescheduled'}: ${d.title} with ${d.guestName}`
   const lines = [change === 'cancelled' ? `${d.guestName} cancelled their ${d.title}.` : d.staffMoved === 'session' ? 'This coaching session was moved to a new time.' : d.staffMoved ? 'This booking was moved to a new time.' : `${d.guestName} moved their ${d.title} to a new time.`]

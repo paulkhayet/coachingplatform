@@ -11,10 +11,12 @@ import { createClient } from '@/lib/supabase/server'
 import { BUSINESS_COOKIE, requireWorkspace } from '@/lib/workspace'
 import { canManageTeam } from '@/lib/roles'
 import { releaseMember } from '@/lib/booking/server'
+import { coachOptions } from '../booking-pages/hosts'
 import { sendInvitation, type InviteRole } from '@/lib/team/invitations'
 import { checkCanInvite } from '@/lib/billing/server'
 
-// Removing someone, or leaving, cancels their upcoming bookings with this business (D-058).
+// When someone is removed, their upcoming bookings go to someone else who's free, or are cancelled, as the owner
+// chooses (D-094). When they leave by themselves, they're cancelled (D-058).
 
 export interface TeamState {
   message?: string
@@ -28,6 +30,12 @@ export async function removeMember(_prev: TeamState, formData: FormData): Promis
   const id = z.uuid().safeParse(formData.get('membershipId'))
   if (!id.success || id.data === membership.id) return { message: 'You can’t remove that person.' }
 
+  // Who may take their bookings: one person, whoever's free, or nobody.
+  const handTo = String(formData.get('handTo') ?? 'cancel')
+  const others = handTo === 'cancel' ? [] : (await coachOptions(business.id)).filter((c) => c.id !== id.data)
+  const takers = handTo === 'anyone' ? others : others.filter((c) => c.id === handTo)
+  if (handTo !== 'cancel' && !takers.length) return { message: 'Choose what happens to their bookings.' }
+
   // The owner's own Supabase client: row-level security also refuses removing owners or yourself.
   const supabase = await createClient()
   const { data, error } = await supabase
@@ -40,9 +48,11 @@ export async function removeMember(_prev: TeamState, formData: FormData): Promis
     .select('id')
   if (error || !data?.length) return { message: 'We couldn’t remove that person. Try again in a moment.' }
 
-  const { cancelled } = await releaseMember(id.data)
+  const { cancelled, handed } = await releaseMember(id.data, new Date(), takers.map((c) => c.id))
   revalidatePath('/app/team')
-  return { ok: true, message: cancelled ? `Removed. ${cancelled} upcoming ${cancelled === 1 ? 'booking was' : 'bookings were'} cancelled and the guests told.` : 'Removed.' }
+  const bookings = (n: number) => `${n} ${n === 1 ? 'booking' : 'bookings'}`
+  const given = takers.flatMap((c) => (handed.get(c.id) ? [`${c.name} now has ${bookings(handed.get(c.id)!)} of theirs.`] : []))
+  return { ok: true, message: ['Removed.', ...given, ...(cancelled ? [`${bookings(cancelled)} ${cancelled === 1 ? 'was' : 'were'} cancelled${takers.length ? ' because nobody you chose was free' : ''}.`] : []), ...(given.length || cancelled ? ['The guests have been told.'] : [])].join(' ') }
 }
 
 /** A member leaves this business. Owners can't leave (ownership transfer isn't available yet). */

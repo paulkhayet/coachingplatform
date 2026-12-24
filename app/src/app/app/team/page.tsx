@@ -14,13 +14,16 @@ import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageTeam, roleLabel } from '@/lib/roles'
 import type { MemberRole } from '@/db/schema'
-import { freeTimes } from '@/lib/booking/server'
+import { freeTimes, upcomingByMember } from '@/lib/booking/server'
 import { zonedParts, zonedTime } from '@/lib/slots'
 import { InvitationActions, InviteForm, LeaveBusiness, RemoveMemberButton } from './forms'
+import { coachOptions } from '../booking-pages/hosts'
 import { saveCoachProfile } from '../dashboard/assignments/actions'
 import { CoachProfileForm } from '../dashboard/assignments/forms'
 
 export const metadata: Metadata = { title: 'Team' }
+// Removing someone moves or cancels their bookings one after another, telling each guest.
+export const maxDuration = 300
 
 type Row = { id: string; user_id: string; role: MemberRole; status: string; title: string | null; coaches: boolean; specialties: string[] }
 
@@ -39,6 +42,8 @@ export default async function TeamPage() {
   const { data: invites } = isOwner
     ? await supabase.from('invitations').select('id, email, role, created_at, expires_at').eq('business_id', business.id).is('accepted_at', null).order('created_at', { ascending: false }).returns<{ id: string; email: string; role: MemberRole; created_at: string; expires_at: string }[]>()
     : { data: [] }
+  // For choosing what happens to someone's bookings when they're removed (D-094).
+  const [upcoming, hosts] = isOwner ? await Promise.all([upcomingByMember(business.id), coachOptions(business.id)]) : [new Map<string, number>(), []]
   const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: business.timezone })
   const active = (members ?? []).filter((m) => m.status === 'active').length
   // An open invitation holds a seat, as checkCanInvite counts it.
@@ -79,7 +84,7 @@ export default async function TeamPage() {
                     <TableCell className="pr-5">
                       <div className="flex items-center justify-end gap-2">
                         <Badge variant="outline" className="capitalize">{m.status}</Badge>
-                        {isOwner && m.role !== 'owner' && m.user_id !== user.id && m.status === 'active' && <RemoveMemberButton membershipId={m.id} name={name} businessName={business.name} />}
+                        {isOwner && m.role !== 'owner' && m.user_id !== user.id && <RemoveMemberButton membershipId={m.id} name={name} businessName={business.name} active={m.status === 'active'} upcoming={upcoming.get(m.id) ?? 0} others={hosts.filter((h) => h.id !== m.id)} />}
                       </div>
                     </TableCell>
                   </TableRow>
