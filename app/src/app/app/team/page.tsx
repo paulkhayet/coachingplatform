@@ -1,9 +1,11 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { UpgradeNotice } from '@/components/upgrade-notice'
 import { workspacePlan } from '@/lib/billing/server'
-import { formatPlanPrice } from '@/lib/billing/plans'
-import { SUBSCRIPTION_PATH } from '@/lib/settings-paths'
+import { TEAM } from '@/lib/billing/plans'
+import { formatCents } from '@/lib/booking/policy'
+import { PLAN_PATH } from '@/lib/settings-paths'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Avatar } from '@/components/ui/avatar'
@@ -38,6 +40,9 @@ export default async function TeamPage() {
     ? await supabase.from('invitations').select('id, email, role, created_at, expires_at').eq('business_id', business.id).is('accepted_at', null).order('created_at', { ascending: false }).returns<{ id: string; email: string; role: MemberRole; created_at: string; expires_at: string }[]>()
     : { data: [] }
   const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: business.timezone })
+  const active = (members ?? []).filter((m) => m.status === 'active').length
+  // An open invitation holds a seat, as checkCanInvite counts it.
+  const held = (invites ?? []).filter((i) => new Date(i.expires_at) > new Date()).length
 
   return (
     <div className="grid gap-6">
@@ -90,14 +95,14 @@ export default async function TeamPage() {
             <CardTitle>Invite someone</CardTitle>
             <CardDescription>
               They get an email with a link to join {business.name}. Their hours, calendar and other businesses stay theirs; you’ll see when they’re free for you.
-              {plan.plan === 'team' && plan.source === 'stripe' && (
-                <span className="mt-1 block">You pay for {plan.seats} {plan.seats === 1 ? 'person' : 'people'} and have {(members ?? []).filter((m) => m.status === 'active').length}. Joining past that adds a seat, charged prorated; change your team size in <a href={SUBSCRIPTION_PATH} className="text-primary hover:underline">Subscription</a>.</span>
+              {plan.plan === 'team' && (
+                <span className="mt-1 block">You’re using {active} of your {plan.seats} {plan.seats === 1 ? 'seat' : 'seats'}{held ? `, and ${held === 1 ? 'an invitation is' : `${held} invitations are`} holding ${held === 1 ? 'one' : held} more` : ''}. If someone leaves, their seat is free for the next person. <Link href={PLAN_PATH} className="text-primary hover:underline">Add seats</Link></span>
               )}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-6">
             {plan.plan === 'team' ? <InviteForm businessName={business.name} /> : (
-              <UpgradeNotice title="Adding people is on the Team plan" owner>Team is {formatPlanPrice('team', 'year')} ({formatPlanPrice('team', 'month')} paid monthly), for everyone on your team.</UpgradeNotice>
+              <UpgradeNotice title="Adding people comes with Team" owner>{formatCents(TEAM.first.cents)} for the first person and {formatCents(TEAM.extra.cents)} for each one after. You pay once, and your team keeps its seats.</UpgradeNotice>
             )}
             {(invites?.length ?? 0) > 0 && (
               <div className="grid gap-2">

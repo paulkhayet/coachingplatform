@@ -1,62 +1,45 @@
-// schedulefa.st plans (D-044, D-067–D-069, D-072, D-083). Shared by the pricing page, Settings and the server.
-// Personal accounts are Free or Pro (paid once); businesses are Free, Solo or Team (subscriptions).
+// schedulefa.st plans (D-083, D-086). Everyone starts on Free. A personal account can get Pro, and a business
+// can get Team, which has a seat for each person. Both are paid for once. Shared by the landing page, Settings
+// and the server.
 
-export type PaidPlan = 'solo' | 'team'
-export type PlanId = 'free' | 'pro' | PaidPlan
-export type BillingInterval = 'year' | 'month'
+export type PlanId = 'free' | 'pro' | 'team'
 
-export const PAID_PLANS: Record<PaidPlan, { name: string; perPerson: boolean; cents: Record<BillingInterval, number> }> = {
-  // The one place prices are set. The landing page, Settings and Stripe Checkout all read these; if a
-  // price changes here, the next checkout creates the new Stripe price (existing subscribers keep theirs).
-  // Per person (team) or per workspace (solo); `year` is the whole yearly bill.
-  solo: { name: 'Solo', perPerson: false, cents: { year: 12000, month: 1200 } },
-  team: { name: 'Team', perPerson: true, cents: { year: 18000, month: 1700 } },
-}
+// The one place prices are set, in cents. If one changes here, the next checkout creates the new Stripe price.
 
-/** Pro for personal accounts (D-083): one payment, no renewal. Change the price here and nowhere else. */
+/** Pro for personal accounts: one payment, no renewal. */
 export const PRO = { name: 'Pro', cents: 4900, lookupKey: 'schedulefast_pro_lifetime' }
 
-/** What Pro adds to a personal account, in the order it's shown. Has to match `planLimits`. */
-export const FREE_VS_PRO: { feature: string; free: string; pro: string }[] = [
-  { feature: 'Event types', free: '1 active', pro: 'Unlimited' },
-  { feature: 'Emails to guests', free: 'Confirmations', pro: 'Confirmations and day-before reminders' },
-  { feature: 'Your own questions for guests', free: 'No', pro: 'Yes' },
-  { feature: '“Powered by schedulefa.st”', free: 'Shown', pro: 'Removed' },
-]
-
-/** Stripe lookup key for a plan's price, so the same prices are found in test and live mode. */
-export const priceLookupKey = (plan: PaidPlan, interval: BillingInterval) => `schedulefast_${plan}_${interval}`
-
-export function planFromLookupKey(key: string | null | undefined): { plan: PaidPlan; interval: BillingInterval } | null {
-  const m = /^schedulefast_(solo|team)_(year|month)$/.exec(key ?? '')
-  return m ? { plan: m[1] as PaidPlan, interval: m[2] as BillingInterval } : null
+/** Team for businesses: one payment per person. The first person costs the same as Pro, and everyone after that less. */
+export const TEAM = {
+  name: 'Team',
+  first: { cents: 4900, lookupKey: 'schedulefast_team_first_lifetime' },
+  extra: { cents: 3900, lookupKey: 'schedulefast_team_extra_lifetime' },
 }
 
-/** The most people a Team subscription can be bought for in the app (workspace_subscriptions allows 1,000). */
+/** The most seats one purchase can be for (licenses_seats allows no more). */
 export const MAX_TEAM_SEATS = 500
 
+/** What a team with `have` seats pays to have `want`, in cents. Only its very first seat is at the first-person price. */
+export function seatsCents(have: number, want: number) {
+  const adding = Math.max(0, want - have)
+  if (!adding) return 0
+  return have > 0 ? adding * TEAM.extra.cents : TEAM.first.cents + (adding - 1) * TEAM.extra.cents
+}
+
 /**
- * How many Team seats to bill: what the owner chose, but never fewer than the people already on the team
- * (everyone on a Team counts, D-072) and always a whole number in range. Null when the input isn't a number.
+ * The team size someone asked for: a whole number, but never fewer than the people already on the team, since
+ * everyone on it needs a seat. Null when it isn't a number.
  */
-export function teamSeats(chosen: unknown, people: number): number | null {
-  const n = typeof chosen === 'string' ? Number(chosen.trim()) : typeof chosen === 'number' ? chosen : Number.NaN
+export function chosenSeats(input: unknown, people: number): number | null {
+  const n = typeof input === 'string' ? Number(input.trim()) : typeof input === 'number' ? input : Number.NaN
   if (!Number.isInteger(n) || n < 1) return null
-  return Math.min(MAX_TEAM_SEATS, Math.max(n, people, 1))
+  return Math.min(MAX_TEAM_SEATS, Math.max(n, people))
 }
-
-/** The bill for a plan, in cents: Team is per person; Solo is one price. */
-export function planTotalCents(plan: PaidPlan, interval: BillingInterval, seats = 1) {
-  return PAID_PLANS[plan].cents[interval] * (PAID_PLANS[plan].perPerson ? Math.max(1, seats) : 1)
-}
-
-/** Stripe statuses that keep paid features on. Past due keeps them while Stripe retries the card. */
-export const PAID_STATUSES = new Set(['active', 'trialing', 'past_due'])
 
 export interface PlanLimits {
   /** How many people can be on the team (active members). */
   people: number
-  /** Active booking pages; null = unlimited. */
+  /** Active event types; null = unlimited. */
   bookingPages: number | null
   paidCalls: boolean
   zoom: boolean
@@ -73,67 +56,47 @@ export interface PlanLimits {
 }
 
 /**
- * What a workspace can do on each plan (D-072). Limits stop creating more; nothing existing breaks. The
+ * What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. The
  * coaching parts also need the workspace's coaching switch (D-077).
  */
 export function planLimits(plan: PlanId, seats = 1, coaching = true): PlanLimits {
-  const limits = limitsFor(plan, seats)
-  return coaching ? limits : { ...limits, clients: false, teamDashboard: false }
-}
-
-function limitsFor(plan: PlanId, seats: number): PlanLimits {
   if (plan === 'free') return { people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, hideBranding: false }
-  const paid = { bookingPages: null, reminders: true, customQuestions: true, hideBranding: true }
-  if (plan === 'pro') return { ...paid, people: 1, paidCalls: false, zoom: false, clients: false, teamDashboard: false }
-  if (plan === 'solo') return { ...paid, people: 1, paidCalls: true, zoom: true, clients: true, teamDashboard: false }
-  return { ...paid, people: Math.max(1, seats), paidCalls: true, zoom: true, clients: true, teamDashboard: true }
+  const team = plan === 'team'
+  return {
+    people: team ? Math.max(1, seats) : 1, bookingPages: null, paidCalls: true, zoom: true, reminders: true, customQuestions: true, hideBranding: true,
+    clients: team && coaching, teamDashboard: team && coaching,
+  }
 }
 
-export const FREE_PLAN_SUMMARY = 'One person, one active event type, free calls. Guests get confirmation emails; reminder emails and your own questions are on Solo and Team.'
+/** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
+export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean }): { feature: string; free: string; paid: string }[] {
+  return [
+    ...(personal ? [] : [{ feature: 'People', free: 'Just you', paid: 'Everyone you have a seat for' }]),
+    { feature: 'Event types', free: '1 active', paid: 'Unlimited' },
+    ...(personal ? [] : [{ feature: 'Event types shared by several people', free: 'No', paid: 'Yes, guests get whoever is free' }]),
+    { feature: 'Charging for bookings, with your own Stripe', free: 'No', paid: 'Yes, and we take no cut' },
+    ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
+    { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations and day-before reminders' },
+    { feature: 'Your own questions for guests', free: 'No', paid: 'Yes' },
+    { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
+  ]
+}
 
-/** Shown wherever a paid feature is blocked on the free plan. */
-export const UPGRADE_MESSAGES = {
-  bookingPages: 'The free plan includes one active event type. Upgrade to Solo or Team for more.',
-  paidCalls: 'Paid calls need the Solo or Team plan. Upgrade in Settings → Subscription.',
-  zoom: 'Zoom meetings need the Solo or Team plan. Upgrade in Settings → Subscription.',
-  clients: 'Clients, packages and files need the Solo or Team plan. Upgrade in Settings → Subscription.',
-  people: 'Adding people needs the Team plan. Upgrade in Settings → Subscription.',
-  teamDashboard: 'The team dashboard needs the Team plan. Upgrade in Settings → Subscription.',
-  customQuestions: 'Your own questions need the Solo or Team plan. Remove them to save, or upgrade in Settings → Subscription.',
+/** What's in the way on the free plan, and what to do about it apart from paying. */
+const BLOCKED = {
+  bookingPages: ['The free plan includes one active event type.', 'Turn the other one off, save this one turned off,'],
+  customQuestions: ['Your own questions are part of {plan}.', 'Remove them to save,'],
+  paidCalls: ['Charging for bookings is part of {plan}.', 'Remove the price to save,'],
+  zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
+  people: ['Adding people is part of {plan}.', ''],
+  clients: ['Clients, packages and files are part of {plan}.', ''],
+  teamDashboard: ['The team dashboard is part of {plan}.', ''],
 } as const
 
-/** The same for personal accounts, which have Pro instead (D-083). */
-const PERSONAL_MESSAGES: Partial<Record<keyof typeof UPGRADE_MESSAGES, string>> = {
-  bookingPages: 'The free plan includes one active event type. Turn the other one off, save this one turned off, or get Pro in Settings → Plan.',
-  customQuestions: 'Your own questions are part of Pro. Remove them to save, or get Pro in Settings → Plan.',
-  paidCalls: 'Personal accounts can’t take payments for bookings yet.',
-  zoom: 'Personal accounts can’t use Zoom yet. Choose another place to meet.',
-  people: 'A personal account is just for you, so it can’t have a team.',
-}
-
-export const upgradeMessage = (feature: keyof typeof UPGRADE_MESSAGES, personal: boolean): string =>
-  (personal && PERSONAL_MESSAGES[feature]) || UPGRADE_MESSAGES[feature]
-
-/** Dollars, without cents when whole: 10 → "10", 12.5 → "12.50". */
-export function formatDollars(dollars: number) {
-  return Number.isInteger(dollars) ? String(dollars) : dollars.toFixed(2)
-}
-
-/** What the plan costs per month (per person for Team) on each billing interval, in dollars. */
-export function monthlyDollars(plan: PaidPlan, interval: BillingInterval) {
-  const cents = PAID_PLANS[plan].cents[interval]
-  return (interval === 'year' ? cents / 12 : cents) / 100
-}
-
-/** The yearly bill in dollars (per person for Team). */
-export const yearlyDollars = (plan: PaidPlan) => PAID_PLANS[plan].cents.year / 100
-
-/** The biggest saving from paying yearly across the paid plans, as a whole percentage. */
-export function bestYearlySaving() {
-  const savings = (Object.keys(PAID_PLANS) as PaidPlan[]).map((plan) => 1 - PAID_PLANS[plan].cents.year / (PAID_PLANS[plan].cents.month * 12))
-  return Math.round(Math.max(0, ...savings) * 100)
-}
-
-export function formatPlanPrice(plan: PaidPlan, interval: BillingInterval) {
-  return `$${formatDollars(monthlyDollars(plan, interval))}/month${PAID_PLANS[plan].perPerson ? ' per person' : ''}${interval === 'year' ? ', billed yearly' : ''}`
+/** Shown wherever the free plan stops someone. Personal accounts are pointed at Pro, businesses at Team. */
+export function upgradeMessage(feature: keyof typeof BLOCKED, personal: boolean): string {
+  if (personal && feature === 'people') return 'A personal account is just for you, so it can’t have a team.'
+  const plan = personal ? PRO.name : TEAM.name
+  const [why, instead] = BLOCKED[feature]
+  return `${why.replace('{plan}', plan)} ${instead ? `${instead} or get` : 'Get'} ${plan} in Settings → Plan.`
 }

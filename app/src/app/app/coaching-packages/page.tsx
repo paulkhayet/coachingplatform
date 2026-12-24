@@ -99,7 +99,7 @@ export default async function CoachingPackagesPage() {
         </div>
         {canManage && !error && limits.clients && <Button asChild><Link href="/app/coaching-packages/new"><Plus /> New package</Link></Button>}
       </div>
-      {!limits.clients && <UpgradeNotice title="Coaching packages are on the Solo and Team plans" owner={membership.role === 'owner'}>Sell bundles and monthly plans, then track each client’s credits.</UpgradeNotice>}
+      {!limits.clients && <UpgradeNotice title="Coaching packages come with Team" owner={membership.role === 'owner'}>Sell bundles and monthly plans, then track each client’s credits.</UpgradeNotice>}
       {error ? (
         <Alert variant="destructive"><AlertDescription>Couldn’t load coaching packages. Refresh the page to try again.</AlertDescription></Alert>
       ) : !data?.length ? (

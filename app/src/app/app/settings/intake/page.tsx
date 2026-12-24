@@ -5,7 +5,6 @@ import { CopyButton } from '@/components/copy-button'
 import { UpgradeNotice } from '@/components/upgrade-notice'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { BookingQuestion } from '@/db/schema'
-import { formatPlanPrice } from '@/lib/billing/plans'
 import { bookingPath } from '@/lib/booking/links'
 import { parseQuestions } from '@/lib/booking/questions'
 import { siteUrl } from '@/lib/env'
@@ -25,7 +24,7 @@ export default async function IntakeSettingsPage() {
     return (
       <div className="grid max-w-3xl gap-5">
         <UpgradeNotice title="The inquiry form is part of the team dashboard" owner={access.owner}>
-          It’s on the Team plan: {formatPlanPrice('team', 'year')}.
+          It comes with Team.
         </UpgradeNotice>
       </div>
     )

@@ -91,6 +91,17 @@ export async function getZoomConnection(userId: string) {
   return row
 }
 
+/**
+ * Whether to offer Zoom to someone, and whether their bookings would get a link right now. Until Zoom approves
+ * our app only our own Zoom account can connect it, so it stays out of sight for anyone who hasn't already
+ * (D-086). ZOOM_OPEN=true shows it to everyone.
+ */
+export async function zoomForHost(userId: string) {
+  if (!isZoomConfigured) return { available: false, connected: false }
+  const connection = await getZoomConnection(userId).catch(() => undefined)
+  return { available: process.env.ZOOM_OPEN === 'true' || Boolean(connection), connected: connection?.status === 'active' }
+}
+
 /** Forget the connection and revoke our access at Zoom. Meetings already created stay on their Zoom account. */
 export async function disconnectZoom(userId: string) {
   const [token] = await adminDb().select().from(zoomTokens).where(eq(zoomTokens.userId, userId)).limit(1)

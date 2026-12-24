@@ -13,9 +13,9 @@ Next.js 16 + React 19 + TypeScript, Tailwind CSS 4 + shadcn/ui, Supabase (Postgr
 - A signed-in workspace (Today, Team) for that business
 - Owners invite coaches and administrators by email (Team → Invite someone). The link at `/join/<token>` works once, for 14 days, and only for an account with the invited email; one account can work for several businesses
 - Bookings has an "All my calls" tab for people who work for several businesses
-- Zoom booking pages: each booking gets its own meeting on the host's Zoom account (coaches connect Zoom on Availability; needs `ZOOM_CLIENT_ID` and `ZOOM_CLIENT_SECRET`)
+- Zoom booking pages: each booking gets its own meeting on the host's Zoom account (coaches connect Zoom on Availability; needs `ZOOM_CLIENT_ID` and `ZOOM_CLIENT_SECRET`, and stays hidden until `ZOOM_OPEN=true` for anyone who hasn't connected it)
 - Booking pages are hosted by one coach, or shared by a group (owners and administrators choose): guests see every time someone in the group is free, and each call goes to the free coach with the fewest recent calls from that page
-- Row-level security on every table: people only see businesses they're active members of; only owners manage the team; nobody can grant themselves ownership
+- Row-level security on every table: people only see businesses they're active members of; only owners manage the team; people join only through an invitation, and nobody can grant themselves ownership
 - Payments (phase 2, in progress): an owner, or an administrator trusted with finances, connects the business's own Stripe account (Connect, full Stripe Dashboard, direct charges; D-055). Stripe events arrive at `/api/stripe/webhook`, are signature-checked, and are recorded once each in `stripe_events`
 
 ## Stripe in test mode
@@ -24,7 +24,7 @@ Next.js 16 + React 19 + TypeScript, Tailwind CSS 4 + shadcn/ui, Supabase (Postgr
 2. Forward Stripe events to your machine with the Stripe CLI:
    ```sh
    stripe login
-   stripe listen --forward-to localhost:3100/api/stripe/webhook --forward-connect-to localhost:3100/api/stripe/webhook
+   stripe listen --all-snapshot --forward-to localhost:3100/api/stripe/webhook --forward-connect-to localhost:3100/api/stripe/webhook
    ```
    Then start the app with `npm run dev:stripe`, which reads the CLI's signing secret (`stripe listen --print-secret`) into `STRIPE_WEBHOOK_SECRET` for that run, so it never needs saving. (Or put the printed `whsec_…` in `.env.local` and use `npm run dev`.)
 3. Open **Payments** in the app and click **Connect Stripe**. In test mode, Stripe's onboarding accepts its published test values (for example the "Use test data" option where offered).
@@ -75,19 +75,19 @@ The database tests wipe the target database and load a small stand-in for Supaba
 
 ## Deploy on Vercel
 
-Import the GitHub repository, set **Root Directory** to `app`, and add the environment variables from `.env.example` (with `NEXT_PUBLIC_SITE_URL` set to the deployed URL). For payments, also add `DATABASE_URL` (transaction pooler), `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and create a Stripe webhook endpoint for `https://<your domain>/api/stripe/webhook` listening to **events on connected accounts** (at least `account.updated` and `account.application.deauthorized`). To sell Pro and the business plans, create a second endpoint at the same address listening to **your own account’s events** (`checkout.session.completed`, `charge.refunded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`) and add its signing secret as `STRIPE_PLATFORM_WEBHOOK_SECRET`. Migrations run automatically on each production deploy (see Database changes).
+Import the GitHub repository, set **Root Directory** to `app`, and add the environment variables from `.env.example` (with `NEXT_PUBLIC_SITE_URL` set to the deployed URL). For payments, also add `DATABASE_URL` (transaction pooler), `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and create a Stripe webhook endpoint for `https://<your domain>/api/stripe/webhook` listening to **events on connected accounts** (at least `account.updated` and `account.application.deauthorized`). To sell Pro and Team, create a second endpoint at the same address listening to **your own account’s events** (`checkout.session.completed`, `charge.refunded`) and add its signing secret as `STRIPE_PLATFORM_WEBHOOK_SECRET`. Migrations run automatically on each production deploy (see Database changes).
 
 **Reminder emails** go out about 24 hours before each call. Supabase pg_cron runs every 15 minutes (migration `0016`) and calls `/api/cron/reminders`, but only once that project's Vault has two secrets: `reminders_url` (e.g. `https://www.schedulefa.st/api/cron/reminders`) and `cron_secret` (the same value as Vercel's `CRON_SECRET`). Without them the job does nothing, so development projects stay quiet.
 
-### Workspace subscription management
+### Plans
 
-Enable the Stripe Customer Portal on the platform account and configure which subscription changes it allows. Settings → Subscription uses the platform's `STRIPE_SECRET_KEY` to read subscriptions and open a portal for the workspace owner. A restricted key needs access to read subscriptions and products and create portal sessions.
+Prices and what each plan includes are set in `src/lib/billing/plans.ts`; the products and prices in Stripe are created from it at the first checkout. A personal account can buy Pro ($49, D-083). A business can buy Team, one seat per person ($49 for the first person, $39 for each one after, D-086). Both are single payments, recorded in `licenses`. Nobody can join a team that has no seat free. A full refund in the Stripe Dashboard ends what that payment bought; nothing already set up breaks, and nobody is removed.
 
-For an existing Stripe Billing customer, verify which workspace owns the customer, then link its ID from the platform account using the server database connection. The `livemode` value must match the Stripe key's mode. For example, in a test project:
+To give a plan away, add a row by hand. For a team of five:
 
 ```sql
-INSERT INTO public.workspace_billing_customers (business_id, livemode, stripe_customer_id)
-VALUES ('00000000-0000-0000-0000-000000000000', false, 'cus_REPLACE');
+INSERT INTO public.licenses (business_id, product, seats, source, livemode)
+VALUES ('00000000-0000-0000-0000-000000000000', 'team', 5, 'complimentary', true);
 ```
 
-Owners of linked workspaces can open the portal to manage their subscription, payment method, and invoices. Self-serve checkout and plan limits are future work.
+For a personal account, use `'pro'` and 1 seat. Complimentary rows in `workspace_subscriptions` (how this was done before) still count.

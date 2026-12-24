@@ -15,11 +15,11 @@ import { updateBookingPage } from '../actions'
 import { PageMenu, RestoreButton } from '../page-actions'
 import { pageHosts, paymentAccount } from '@/lib/booking/server'
 import { meetForHost, withoutGoogleCalendar } from '@/lib/google/server'
-import { isZoomConfigured, withoutZoom } from '@/lib/zoom/server'
+import { withoutZoom, zoomForHost } from '@/lib/zoom/server'
 import { bookingPath } from '@/lib/booking/links'
 import { parseQuestions } from '@/lib/booking/questions'
 import { canAssignHosts } from '@/lib/roles'
-import { PLAN_PATH, SUBSCRIPTION_PATH } from '@/lib/settings-paths'
+import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { coachOptions, sharedHosts } from '../hosts'
 
@@ -97,8 +97,9 @@ export default async function EditBookingPage({ params, searchParams }: { params
   // Zoom pages need every host to have Zoom connected, or their bookings get no link.
   const missingZoom = p.location_type === 'zoom' ? await withoutZoom(await pageHosts({ id: p.id, hostMembershipId: p.host_membership_id })) : []
   // Google Meet links come from the host's Google Calendar.
-  const [meet, plan, missingGoogle] = await Promise.all([
+  const [meet, zoom, plan, missingGoogle] = await Promise.all([
     meetForHost(user),
+    zoomForHost(user.id),
     workspacePlan(business.id),
     p.location_type === 'google_meet' ? pageHosts({ id: p.id, hostMembershipId: p.host_membership_id }).then(withoutGoogleCalendar) : [],
   ])
@@ -135,7 +136,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
       </Card>
       <Card>
         <CardContent>
-          <BookingPageForm key={p.slug} action={updateBookingPage.bind(null, p.id)} defaults={defaults} businessSlug={business.slug} submitLabel="Save changes" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={isZoomConfigured && !personal} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} takesPayments={!personal || p.price_cents !== null} questionsUpgrade={plan.limits.customQuestions ? undefined : personal ? { plan: 'Pro', href: PLAN_PATH } : { plan: 'Solo and Team', href: SUBSCRIPTION_PATH }} />
+          <BookingPageForm key={p.slug} action={updateBookingPage.bind(null, p.id)} defaults={defaults} businessSlug={business.slug} submitLabel="Save changes" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
         </CardContent>
       </Card>
     </div>

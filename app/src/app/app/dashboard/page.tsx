@@ -10,7 +10,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { formatPlanPrice } from '@/lib/billing/plans'
+import { TEAM } from '@/lib/billing/plans'
+import { formatCents } from '@/lib/booking/policy'
 import { buildAttention, relativeTime } from '@/lib/insights/attention'
 import { presetPeriod } from '@/lib/insights/finance'
 import { dashboardAccess, loadAttentionFacts, loadCoachLoads } from '@/lib/insights/server'
@@ -38,8 +39,8 @@ export default async function DashboardOverview() {
           <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
           <p className="text-muted-foreground mt-1 text-sm">One place to run a team of coaches.</p>
         </div>
-        <UpgradeNotice title="The team dashboard is on the Team plan" owner={access.owner}>
-          Team is {formatPlanPrice('team', 'year')} ({formatPlanPrice('team', 'month')} paid monthly).
+        <UpgradeNotice title="The team dashboard comes with Team" owner={access.owner}>
+          Team is {formatCents(TEAM.first.cents)} for the first person and {formatCents(TEAM.extra.cents)} for each one after, once.
         </UpgradeNotice>
         <Card>
           <CardHeader><CardTitle>What you get</CardTitle></CardHeader>

@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { ExternalLink, LogOut, Sparkles } from 'lucide-react'
 import { workspacePlan } from '@/lib/billing/server'
-import { PLAN_PATH, SUBSCRIPTION_PATH } from '@/lib/settings-paths'
+import { PLAN_PATH } from '@/lib/settings-paths'
 import { isStripeConfigured } from '@/lib/stripe/server'
 import { Logo } from '@/components/brand'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -22,9 +22,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const [photo, plan] = await Promise.all([profilePhotoUrl(user.avatarPath), workspacePlan(business.id)])
   const personal = business.kind === 'personal'
   const coaching = business.coaching_enabled
-  // Personal accounts can buy Pro (D-083), businesses Solo or Team.
-  const showUpgrade = membership.role === 'owner' && plan.plan === 'free' && (!personal || isStripeConfigured)
-  // Owners and administrators always see the Dashboard (with an upgrade card off the Team plan);
+  const showUpgrade = membership.role === 'owner' && plan.plan === 'free' && isStripeConfigured
+  // Owners and administrators always see the Dashboard (with an upgrade card on Free);
   // coaches get their own inquiries once the plan includes it.
   const dashboard = !coaching ? null : canUseDashboard(membership.role) ? 'full' as const : plan.limits.teamDashboard && membership.coaches ? 'intake' as const : null
   // Someone with just their personal account has nothing to switch between: show their link instead.
@@ -48,9 +47,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {identity}
         <div className="mt-5 flex-1"><Nav {...nav} /></div>
         {showUpgrade && (
-          <Link href={personal ? PLAN_PATH : SUBSCRIPTION_PATH} className="bg-primary/5 hover:bg-primary/10 border-primary/20 mb-2 flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs">
+          <Link href={PLAN_PATH} className="bg-primary/5 hover:bg-primary/10 border-primary/20 mb-2 flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs">
             <Sparkles className="text-primary size-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex-1"><span className="font-medium">Free plan</span> · {personal ? 'Get Pro' : 'Upgrade for more'}</span>
+            <span className="min-w-0 flex-1"><span className="font-medium">Free plan</span> · {personal ? 'Get Pro' : 'Get Team'}</span>
           </Link>
         )}
         <div className="mb-2"><SettingsLink /></div>

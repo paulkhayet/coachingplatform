@@ -5,7 +5,6 @@ import { UpgradeNotice } from '@/components/upgrade-notice'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { PackageSessionFormat, PayFormatOverride, PayMethod } from '@/db/schema'
-import { formatPlanPrice } from '@/lib/billing/plans'
 import { businessDate, formatClientDate } from '@/lib/clients/credits'
 import { describeRate, rateOn, type PayRate } from '@/lib/insights/finance'
 import { dashboardAccess, loadTeam } from '@/lib/insights/server'
@@ -27,7 +26,7 @@ export default async function CoachPayPage() {
   if (!access.enabled) {
     return (
       <div className="grid max-w-3xl gap-5">
-        <UpgradeNotice title="Coach pay is part of the team dashboard" owner>It’s on the Team plan: {formatPlanPrice('team', 'year')}.</UpgradeNotice>
+        <UpgradeNotice title="Coach pay is part of the team dashboard" owner>It comes with Team.</UpgradeNotice>
       </div>
     )
   }

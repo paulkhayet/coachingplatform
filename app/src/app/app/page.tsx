@@ -11,7 +11,8 @@ import { canManagePayments, canManageTeam } from '@/lib/roles'
 import { siteUrl } from '@/lib/env'
 import { bookingPath } from '@/lib/booking/links'
 import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
-import { getZoomConnection, isZoomConfigured } from '@/lib/zoom/server'
+import { zoomForHost } from '@/lib/zoom/server'
+import { workspacePlan } from '@/lib/billing/server'
 import { formatCents } from '@/lib/booking/policy'
 import { zonedParts, zonedTime } from '@/lib/slots'
 
@@ -41,11 +42,11 @@ export default async function TodayPage() {
   const today = zonedParts(now, tz)
   const endOfToday = zonedTime(today.year, today.month, today.day + 1, 0, tz)
   const inAWeek = zonedTime(today.year, today.month, today.day + 7, 0, tz)
-  // A personal account (D-077) has no team, and doesn't take payments or use Zoom yet.
+  // A personal account (D-077) has no team. Zoom and payments come with the paid plans (D-086).
   const personal = business.kind === 'personal'
   const isOwner = canManageTeam(membership.role) && !personal
-  const managesPayments = canManagePayments(membership) && !personal
-  const offersZoom = isZoomConfigured && !personal
+  const { limits } = await workspacePlan(business.id)
+  const managesPayments = canManagePayments(membership) && limits.paidCalls
   const googleOpen = isGoogleCalendarConfigured && calendarAllowed(user.email)
 
   // Everything below is read through row-level security as the signed-in person. Coaching sessions count only
@@ -72,7 +73,7 @@ export default async function TodayPage() {
     isOwner ? supabase.from('memberships').select('id', { count: 'exact', head: true }).eq('business_id', business.id).eq('status', 'active') : Promise.resolve({ count: 0 }),
     isOwner ? supabase.from('invitations').select('id', { count: 'exact', head: true }).eq('business_id', business.id).is('accepted_at', null) : Promise.resolve({ count: 0 }),
     googleOpen ? lookupConnection(user.id) : Promise.resolve({ connection: undefined, failed: false }),
-    offersZoom ? getZoomConnection(user.id).catch(() => undefined) : Promise.resolve(undefined),
+    limits.zoom ? zoomForHost(user.id) : Promise.resolve({ available: false, connected: false }),
   ])
 
   const livePages = pages.data ?? []
@@ -81,7 +82,7 @@ export default async function TodayPage() {
     { label: 'Create your first event type', detail: 'What people can book, like a 30-minute meeting.', done: livePages.length > 0, href: '/app/booking-pages/new', action: 'Create' },
   ]
   if (googleOpen) steps.push({ label: 'Connect Google Calendar', detail: 'Your busy times block bookings, and each booking can get its own Google Meet link.', done: google.connection?.status === 'active', href: '/app/settings/integrations', action: 'Connect' })
-  if (offersZoom) steps.push({ label: 'Connect Zoom', detail: 'Give each booking its own meeting link.', done: zoom?.status === 'active', href: '/app/settings/integrations', action: 'Connect', optional: true })
+  if (zoom.available) steps.push({ label: 'Connect Zoom', detail: 'Give each booking its own meeting link.', done: zoom.connected, href: '/app/settings/integrations', action: 'Connect', optional: true })
   if (managesPayments) steps.push({ label: 'Connect Stripe to take payments', detail: 'Charge for bookings, paid straight to your account.', done: Boolean(stripe.data?.charges_enabled && !stripe.data.disconnected_at), href: '/app/settings/integrations#stripe-connect', action: 'Set up', optional: true })
   if (isOwner) steps.push({ label: 'Invite your team', detail: business.coaching_enabled ? 'Add coaches and administrators by email.' : 'Add people by email.', done: (members.count ?? 0) > 1 || (invites.count ?? 0) > 0, href: '/app/team', action: 'Invite', optional: true })
   const doneCount = steps.filter((s) => s.done).length

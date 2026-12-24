@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { PRO } from '@/lib/billing/plans'
+import { PRO, TEAM } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
 import { ACCOUNT_PATH } from '@/lib/settings-paths'
 import { CONTACT_EMAIL, OPERATOR, POLICIES_UPDATED } from '@/lib/site'
@@ -44,53 +44,39 @@ export default function TermsPage() {
         <li>Do not upload files you don’t have the right to share, or anything harmful such as malware.</li>
       </ul>
 
-      <h2>Free and Pro</h2>
+      <h2>Free, Pro and Team</h2>
       <ul>
         <li>
           <strong>Free:</strong> you can use schedulefa.st for free within the free plan’s limits, which are shown on our{' '}
           <Link href="/#pricing">pricing</Link> page. We may change those limits; if we do, what you’ve already set up keeps working.
         </li>
         <li>
-          <strong>Pro</strong> is for personal accounts and is a single payment of {formatCents(PRO.cents)}, plus any applicable taxes. It is not a
-          subscription: nothing renews and there is nothing to cancel.
+          <strong>Pro</strong> is for personal accounts and is a single payment of {formatCents(PRO.cents)}, plus any applicable taxes.
         </li>
         <li>
-          <strong>How long Pro lasts:</strong> Pro stays on your account for as long as we run schedulefa.st. It covers the Pro features shown when
-          you buy it and improvements to them. We may sell new kinds of features separately. If we ever close schedulefa.st, we will tell
-          you at least 60 days before, so you can download your bookings and make other plans.
+          <strong>Team</strong> is for business accounts and is a single payment for each person: {formatCents(TEAM.first.cents)} for the
+          first and {formatCents(TEAM.extra.cents)} for each one after that, plus any applicable taxes. Everyone on the team needs a seat,
+          including the owner. Seats belong to the business, so if someone leaves, their seat is free for someone else. You can add
+          seats later at the price we show then.
         </li>
-        <li><strong>One account:</strong> Pro belongs to the account you bought it for. It can’t be shared, resold or moved to another account.</li>
+        <li><strong>Not a subscription:</strong> Pro and Team don’t renew, and there is nothing to cancel.</li>
         <li>
-          <strong>Refunds:</strong> if Pro isn’t right for you, email us within 14 days of paying and we will refund you in full. Your account then
-          goes back to Free, and what you’ve set up keeps working. After 14 days we don’t give refunds, except where the law requires it.
-        </li>
-        <li>
-          <strong>Fair use:</strong> schedulefa.st is for scheduling real meetings. If an account’s volume is far beyond what one person could host, or
-          puts the service at risk for others, we will contact you, and may limit it while we work it out.
-        </li>
-      </ul>
-
-      <h2>Subscriptions for business accounts</h2>
-      <ul>
-        <li>
-          <strong>Solo and Team</strong> are billed in advance, yearly or monthly, at the prices shown when you subscribe, plus any applicable
-          taxes. They renew automatically at the end of each period until you cancel.
+          <strong>How long they last:</strong> Pro and Team stay on your account for as long as we run schedulefa.st. They cover the features
+          shown when you buy and improvements to them. We may sell new kinds of features separately. If we ever close schedulefa.st, we will
+          tell you at least 60 days before, so you can download your bookings and make other plans.
         </li>
         <li>
-          <strong>Team</strong> is billed per person. You choose how many people to pay for. If your team grows past that, a person is added and
-          charged right away for the rest of the period. You can lower the number in Settings → Subscription.
+          <strong>One account:</strong> Pro belongs to the personal account you bought it for, and seats belong to the business you bought them
+          for. They can’t be shared, resold or moved to another account.
         </li>
         <li>
-          <strong>Cancelling:</strong> you can cancel any time in Settings → Subscription. Your plan stays active until the end of the period
-          you paid for, then your business moves to the free plan. We don’t refund partial periods, except where the law requires it.
+          <strong>Refunds:</strong> if it isn’t right for you, email us within 14 days of paying and we will refund that payment in full. You then
+          lose what it paid for: Pro, or that number of seats. What you’ve set up keeps working, and nobody is removed from your team. After 14
+          days we don’t give refunds, except where the law requires it.
         </li>
         <li>
-          <strong>Failed payments:</strong> if a renewal payment fails, Stripe will retry it and we may email you. If it can’t be collected,
-          your business moves to the free plan.
-        </li>
-        <li>
-          <strong>Price changes:</strong> we will give you at least 30 days’ notice by email before a price change applies to your
-          subscription, and it applies from your next renewal.
+          <strong>Fair use:</strong> schedulefa.st is for scheduling real meetings. If an account’s volume is far beyond what its people could
+          host, or puts the service at risk for others, we will contact you, and may limit it while we work it out.
         </li>
       </ul>
 
@@ -150,7 +136,7 @@ export default function TermsPage() {
       <h2>Ending your use</h2>
       <p>
         You can delete your account at any time in <Link href={ACCOUNT_PATH}>Settings → Account</Link>. That cancels bookings still to come,
-        tells your guests, ends any subscription straight away, and can’t be undone. If other people depend on the account, for example a
+        tells your guests, ends Pro and any seats you bought, and can’t be undone. If other people depend on the account, for example a
         team, clients or guests who have already paid, that page tells you what to sort out first.
       </p>
       <p>

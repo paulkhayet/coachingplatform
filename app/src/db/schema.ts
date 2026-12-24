@@ -75,8 +75,8 @@ export const workspaceBillingCustomers = pgTable('workspace_billing_customers', 
 ])
 
 /**
- * The workspace's schedulefa.st plan (D-072). Written only by the server: from Stripe subscription
- * events, or a `complimentary` row the founder adds by hand. No row (or a lapsed one) means the free plan.
+ * Plans the founder gives away (`complimentary` rows, added by hand), with their seats. The `stripe` rows
+ * are from the monthly plans we no longer sell, and are ignored (D-086): what's paid for is in `licenses`.
  */
 export const workspaceSubscriptions = pgTable('workspace_subscriptions', {
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
@@ -101,13 +101,15 @@ export const workspaceSubscriptions = pgTable('workspace_subscriptions', {
 ])
 
 /**
- * Pro, bought once for a personal account and kept for good (D-083). Written only by the server: from a paid
- * Stripe Checkout, or a `complimentary` row the founder adds by hand. A full refund ends it.
+ * What was bought once and is kept for good: Pro for a personal account (D-083), or `seats` people for a
+ * business's Team plan (D-086; buying more adds a row). Written only by the server: from a paid Stripe
+ * Checkout, or a `complimentary` row the founder adds by hand. A full refund ends that row.
  */
 export const licenses = pgTable('licenses', {
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
-  product: text('product', { enum: ['pro'] }).notNull().default('pro'),
+  product: text('product', { enum: ['pro', 'team'] }).notNull().default('pro'),
+  seats: integer('seats').notNull().default(1),
   source: text('source', { enum: ['stripe', 'complimentary'] }).notNull(),
   livemode: boolean('livemode').notNull(),
   status: text('status', { enum: ['active', 'refunded'] }).notNull().default('active'),
@@ -122,7 +124,8 @@ export const licenses = pgTable('licenses', {
   index('licenses_business_idx').on(t.businessId),
   uniqueIndex('licenses_checkout_session_key').on(t.stripeCheckoutSessionId),
   uniqueIndex('licenses_payment_intent_key').on(t.stripePaymentIntentId),
-  check('licenses_product', sql`${t.product} in ('pro')`),
+  check('licenses_product', sql`${t.product} in ('pro', 'team')`),
+  check('licenses_seats', sql`${t.seats} between 1 and 500 and (${t.product} = 'team' or ${t.seats} = 1)`),
   check('licenses_source', sql`${t.source} in ('stripe', 'complimentary')`),
   check('licenses_status', sql`${t.status} in ('active', 'refunded') and (${t.status} = 'refunded') = (${t.refundedAt} is not null)`),
   check('licenses_amount', sql`${t.amountCents} >= 0`),

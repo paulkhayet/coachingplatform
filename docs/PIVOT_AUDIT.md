@@ -10,7 +10,8 @@
 - **2026-12-24: step 5 built (D-083), not deployed.** Pro for $49 once: checkout, a Plan page in Settings, the Free limits, and refunds. Bought and refunded on dev in Stripe’s test mode, with real webhooks. Closes launch blocker 2 in §14. Going live needs Stripe’s live keys and a webhook endpoint for our own account (`app/README.md`). Left out: brand colour, and the terms don’t mention Pro yet (step 6).
 - **2026-12-24: step 6 built (D-084), not deployed.** Password reset, account deletion, a bookings download, security headers, a new landing page and draft legal pages that cover Pro. Closes launch blockers 7 and 8 in §14, and the code part of 11; the legal pages still need a lawyer. Tried on dev, including deleting a throwaway account with a photo, a booking and an unpaid Stripe checkout; nothing of it was left in the database or storage. Not tried: saving a new password, and deleting an account with Google or Zoom connected or a paid subscription. The reset email needs its template changed in Supabase (`docs/ROADMAP.md`).
 - **2026-12-24: steps 1 to 6 deployed** (commit `bcb7d97`).
-- **2026-12-24: coaching turned off everywhere (D-085), not deployed.** It was still on for businesses from before the pivot.
+- **2026-12-24: coaching turned off everywhere (D-085), deployed** (commit `f8f9c2a`). It was still on for businesses from before the pivot.
+- **2026-12-24: team seats built (D-086), not deployed.** Teams pay once: $49 for the first person, $39 for each one after. Solo and the monthly plans are gone, and paid bookings moved into Pro. Seats bought, added and refunded on dev in Stripe’s test mode, with real webhooks. The landing page now has a section and a price for teams, and lists paid bookings under Pro. Its Team button leads to a “Set up your team” screen after sign-up, tried on dev with a new account.
 
 ## Context
 

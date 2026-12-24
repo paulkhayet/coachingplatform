@@ -5,6 +5,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { SubmitButton } from '@/components/submit-button'
+import { UpgradeNotice } from '@/components/upgrade-notice'
+import { PRO, TEAM } from '@/lib/billing/plans'
+import { workspacePlan } from '@/lib/billing/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManagePayments, canSeePayments } from '@/lib/roles'
@@ -61,6 +64,7 @@ export async function StripeCard({ returned, error }: { returned?: string; error
     }
   }
   const status = paymentsStatus(row && { disconnectedAt: row.disconnected_at ? new Date(row.disconnected_at) : null, detailsSubmitted: row.details_submitted, chargesEnabled: row.charges_enabled })
+  const plan = await workspacePlan(business.id)
   const dashboardUrl = row?.livemode ? 'https://dashboard.stripe.com/' : 'https://dashboard.stripe.com/test/dashboard'
 
   return (
@@ -72,7 +76,11 @@ export async function StripeCard({ returned, error }: { returned?: string; error
         <Alert variant="warning"><TriangleAlert /><AlertDescription>Stripe isn’t set up on this server yet, so connecting is turned off.</AlertDescription></Alert>
       )}
 
-      {(status === 'not_connected' || status === 'disconnected') && (
+      {(status === 'not_connected' || status === 'disconnected') && (!plan.limits.paidCalls ? (
+        <UpgradeNotice title={`Charging for bookings comes with ${plan.personal ? PRO.name : TEAM.name}`} owner={membership.role === 'owner'} personal={plan.personal}>
+          Guests pay by card when they book. The money goes straight to your own Stripe account, and we take no cut.
+        </UpgradeNotice>
+      ) : (
         <Card>
           <CardHeader>
             <CardTitle>{status === 'disconnected' ? 'Stripe is disconnected' : 'Take payments with Stripe'}</CardTitle>
@@ -98,7 +106,7 @@ export async function StripeCard({ returned, error }: { returned?: string; error
             )}
           </CardContent>
         </Card>
-      )}
+      ))}
 
       {(status === 'onboarding' || status === 'restricted') && (
         <Card>

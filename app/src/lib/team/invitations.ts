@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { and, eq, gt, isNull, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import { businesses, invitations, memberships, profiles, type MemberRole } from '@/db/schema'
+import { activeMemberCount, readPlan } from '@/lib/billing/server'
 import { siteUrl } from '@/lib/env'
 import { sendEmail } from '@/lib/email/server'
 import { teamInviteEmail } from '@/lib/booking/emails'
@@ -99,7 +100,7 @@ export async function openInvitationsFor(email: string) {
     .where(and(eq(invitations.email, email.toLowerCase()), isNull(invitations.acceptedAt), gt(invitations.expiresAt, new Date())))
 }
 
-export type AcceptResult = { ok: true; businessId: string; alreadyMember: boolean } | { ok: false; reason: 'gone' | 'expired' | 'used' | 'wrong-email' | 'unverified' }
+export type AcceptResult = { ok: true; businessId: string; alreadyMember: boolean } | { ok: false; reason: 'gone' | 'expired' | 'used' | 'wrong-email' | 'unverified' | 'full' }
 
 /** Joins the business. The invitation is looked up by link token or (for the signed-in person's own email) by id. */
 export async function acceptInvitation(
@@ -123,6 +124,11 @@ export async function acceptInvitation(
 
     const [existing] = await tx.select({ id: memberships.id, status: memberships.status }).from(memberships).where(and(eq(memberships.businessId, inv.businessId), eq(memberships.userId, user.id)))
     const alreadyMember = existing?.status === 'active'
+    if (!alreadyMember) {
+      // Everyone on a team needs a seat (D-086). One at a time, so two people can't take the last one.
+      await tx.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, inv.businessId)).for('no key update')
+      if (await activeMemberCount(inv.businessId, tx) >= (await readPlan(inv.businessId, tx)).limits.people) return { ok: false, reason: 'full' }
+    }
     if (!existing) {
       await tx.insert(memberships).values({ businessId: inv.businessId, userId: user.id, role: inv.role, status: 'active', coaches: inv.coaches, financial: false, title: inv.title })
     } else if (!alreadyMember) {

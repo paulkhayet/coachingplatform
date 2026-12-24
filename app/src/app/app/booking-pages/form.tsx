@@ -12,6 +12,7 @@ import { makesOwnLink } from '@/lib/booking/meeting'
 import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
 import { MAX_QUESTIONS, QUESTION_TYPES, newQuestionId } from '@/lib/booking/questions'
 import { keepSelects } from '@/lib/forms'
+import { PLAN_PATH } from '@/lib/settings-paths'
 import type { BookingQuestion } from '@/db/schema'
 import type { BookingPageState } from './actions'
 import type { PageDefaults } from './defaults'
@@ -82,7 +83,7 @@ function HostPicker({ choice, values, error }: { choice: HostChoice; values?: Re
   )
 }
 
-export function BookingPageForm({ action, defaults, businessSlug, submitLabel, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, takesPayments, questionsUpgrade }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; businessSlug: string; submitLabel: string; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; takesPayments: boolean; /** Set when their plan doesn’t include questions of their own: where to get one that does. */ questionsUpgrade?: { plan: string; href: string } }) {
+export function BookingPageForm({ action, defaults, businessSlug, submitLabel, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; businessSlug: string; submitLabel: string; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string }) {
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
   const v = (k: Exclude<keyof PageDefaults, 'questions'>) => state.values?.[k] ?? String(defaults[k])
   const [price, setPrice] = useState(v('price'))
@@ -148,8 +149,14 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
           <Field id="bufferAfterMinutes" label="Buffer after (minutes)" type="number" min={0} max={240} step={5} defaultValue={v('bufferAfterMinutes')} hint="Free time needed after each booking." error={e.bufferAfterMinutes} />
         </div>
       </fieldset>
-      {!takesPayments ? <input type="hidden" name="refundCutoffHours" value={v('refundCutoffHours')} /> : <fieldset className="grid gap-4 rounded-lg border p-4">
+      <fieldset className="grid gap-4 rounded-lg border p-4">
         <legend className="px-1 text-sm font-medium">Price</legend>
+        {upgradeTo && !defaults.price ? (
+          <p className="text-sm">
+            <input type="hidden" name="refundCutoffHours" value={v('refundCutoffHours')} />
+            It’s free to book. Charging for bookings is part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link>
+          </p>
+        ) : <>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor="price">Price (USD)</Label>
@@ -164,22 +171,23 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
         {price.trim() !== '' && !paymentsReady && (
           <Alert variant="warning"><AlertDescription>Guests can’t book and pay until Stripe is connected and ready in Settings → Integrations.</AlertDescription></Alert>
         )}
-      </fieldset>}
+        </>}
+      </fieldset>
       <fieldset className="grid gap-4 rounded-lg border p-4">
         <legend className="px-1 text-sm font-medium">Questions for guests</legend>
-        <p className="text-muted-foreground -mt-1 text-xs">Guests always give their name and email.{questionsUpgrade ? '' : ' Ask anything else you need here.'}</p>
+        <p className="text-muted-foreground -mt-1 text-xs">Guests always give their name and email.{upgradeTo ? '' : ' Ask anything else you need here.'}</p>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="askNotes" defaultChecked={state.values ? state.values.askNotes === 'on' : defaults.askNotes} className="accent-primary size-4" />
           Let guests add an optional note (“Anything else you’d like to share?”)
         </label>
         <input type="hidden" name="questions" value={JSON.stringify(questions)} />
-        {questionsUpgrade && (
+        {upgradeTo && (
           <p className="text-sm">
-            {questions.length ? `Guests still answer the questions below, but changing them is part of ${questionsUpgrade.plan}.` : `Asking your own questions is part of ${questionsUpgrade.plan}.`}{' '}
-            <Link href={questionsUpgrade.href} className="text-primary hover:underline">See what’s included</Link>
+            {questions.length ? `Guests still answer the questions below, but changing them is part of ${upgradeTo}.` : `Asking your own questions is part of ${upgradeTo}.`}{' '}
+            <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link>
           </p>
         )}
-        <QuestionsEditor questions={questions} onChange={setQuestions} locked={Boolean(questionsUpgrade)} />
+        <QuestionsEditor questions={questions} onChange={setQuestions} locked={Boolean(upgradeTo)} />
         {e.questions && <p className="text-destructive text-xs">{e.questions}</p>}
       </fieldset>
       <label className="flex items-center gap-2 text-sm">

@@ -1,70 +1,58 @@
 import 'server-only'
 
 import { cache } from 'react'
-import type Stripe from 'stripe'
-import { and, count, desc, eq, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, gt, isNull, ne, or, sql } from 'drizzle-orm'
+import type { PgColumn } from 'drizzle-orm/pg-core'
 import { adminDb, type AdminDb } from '@/db/server'
-import { bookingPages, businesses, licenses, memberships, workspaceBillingCustomers, workspaceSubscriptions } from '@/db/schema'
+import { bookingPages, businesses, invitations, licenses, memberships, workspaceBillingCustomers, workspaceSubscriptions } from '@/db/schema'
 import { billingCustomer } from '@/lib/stripe/billing'
-import { isStripeConfigured, stripe, stripeLivemode } from '@/lib/stripe/server'
-import {
-  PAID_PLANS, PAID_STATUSES, PRO, planFromLookupKey, planLimits, priceLookupKey, upgradeMessage,
-  type BillingInterval, type PaidPlan, type PlanId, type PlanLimits,
-} from './plans'
+import { stripe, stripeLivemode } from '@/lib/stripe/server'
+import { PRO, TEAM, planLimits, upgradeMessage, type PlanId, type PlanLimits } from './plans'
 
-// D-072: the workspace's plan comes from workspace_subscriptions, kept in step with Stripe by the
-// webhook (and refreshed when the owner returns from Stripe). A personal account's Pro is in `licenses`
-// instead (D-083, ./license.ts). Limits are checked here, on the server.
+// What an account can do comes from what was bought once, in `licenses` (D-083, D-086, ./license.ts), plus any
+// plan the founder gave away in `workspace_subscriptions`. Limits are checked here, on the server.
 
 type Exec = AdminDb | Parameters<Parameters<AdminDb['transaction']>[0]>[0]
 
 export interface WorkspacePlan {
   plan: PlanId
-  /** The paid plan on record, even when it has lapsed (plan is then 'free'). */
-  subscribedPlan: PaidPlan | null
-  status: string | null
-  source: 'stripe' | 'complimentary' | null
-  interval: BillingInterval | null
-  seats: number
-  currentPeriodEnd: Date | null
-  cancelAtPeriodEnd: boolean
-  stripeSubscriptionId: string | null
-  /** A personal account (D-077) can buy Pro but not the business plans; a business, the other way round. */
+  /** A personal account (D-077) can have Pro, and a business can have Team. */
   personal: boolean
-  /** A personal account's Pro (D-083). */
-  license: { source: 'stripe' | 'complimentary'; amountCents: number; since: Date } | null
+  /** How many people the plan is for: a team's seats, and otherwise just the one. */
+  seats: number
+  /** What was paid for and hasn't been refunded, newest first. Anything else they have was given to them. */
+  bought: { amountCents: number; seats: number; since: Date }[]
   limits: PlanLimits
 }
 
-export const workspacePlan = cache(async (businessId: string): Promise<WorkspacePlan> => {
-  const [rows, [business], [license]] = await Promise.all([
-    adminDb().select().from(workspaceSubscriptions)
-      .where(and(eq(workspaceSubscriptions.businessId, businessId),
-        or(eq(workspaceSubscriptions.livemode, stripeLivemode), eq(workspaceSubscriptions.source, 'complimentary')))),
-    adminDb().select({ coaching: businesses.coachingEnabled, kind: businesses.kind }).from(businesses).where(eq(businesses.id, businessId)),
-    adminDb().select({ source: licenses.source, amountCents: licenses.amountCents, since: licenses.createdAt }).from(licenses)
+export async function readPlan(businessId: string, db: Exec = adminDb()): Promise<WorkspacePlan> {
+  const [[business], active, given] = await Promise.all([
+    db.select({ coaching: businesses.coachingEnabled, kind: businesses.kind }).from(businesses).where(eq(businesses.id, businessId)),
+    db.select({ product: licenses.product, source: licenses.source, amountCents: licenses.amountCents, seats: licenses.seats, since: licenses.createdAt }).from(licenses)
       .where(and(eq(licenses.businessId, businessId), eq(licenses.status, 'active'), or(eq(licenses.livemode, stripeLivemode), eq(licenses.source, 'complimentary'))))
-      .orderBy(desc(licenses.createdAt)).limit(1),
+      .orderBy(desc(licenses.createdAt)),
+    db.select({ seats: workspaceSubscriptions.seats }).from(workspaceSubscriptions)
+      .where(and(eq(workspaceSubscriptions.businessId, businessId), eq(workspaceSubscriptions.source, 'complimentary'))),
   ])
-  const row = rows.find((r) => r.source === 'complimentary') ?? rows[0]
-  const paid = Boolean(row && (row.source === 'complimentary' || PAID_STATUSES.has(row.status)))
   const personal = business?.kind === 'personal'
-  const plan: PlanId = paid && row ? row.plan : personal && license ? 'pro' : 'free'
+  const owned = active.filter((row) => row.product === (personal ? 'pro' : 'team'))
+  const total = [...owned, ...given].reduce((sum, row) => sum + row.seats, 0)
+  const plan: PlanId = !total ? 'free' : personal ? 'pro' : 'team'
+  const seats = plan === 'team' ? total : 1
   return {
-    plan,
-    subscribedPlan: row?.plan ?? null,
-    status: row?.status ?? null,
-    source: row?.source ?? null,
-    interval: row?.billingInterval ?? null,
-    seats: row?.seats ?? 1,
-    currentPeriodEnd: row?.currentPeriodEnd ?? null,
-    cancelAtPeriodEnd: row?.cancelAtPeriodEnd ?? false,
-    stripeSubscriptionId: row?.stripeSubscriptionId ?? null,
-    personal,
-    license: (personal && license) || null,
-    limits: planLimits(plan, row?.seats ?? 1, business?.coaching ?? false),
+    plan, personal, seats,
+    bought: owned.filter((row) => row.source === 'stripe').map(({ amountCents, seats, since }) => ({ amountCents, seats, since })),
+    limits: planLimits(plan, seats, business?.coaching ?? false),
   }
-})
+}
+
+/** The account's plan, read once however many parts of a page ask. */
+export const workspacePlan = cache((businessId: string) => readPlan(businessId))
+
+/** The same answer as `readPlan` (is it on a paid plan?), as a condition for a query over many accounts. */
+export const onPaidPlan = (businessId: PgColumn) => sql`(exists (select 1 from ${workspaceSubscriptions} ws where ws.business_id = ${businessId} and ws.source = 'complimentary')
+  or exists (select 1 from ${licenses} l join ${businesses} b on b.id = l.business_id where l.business_id = ${businessId}
+    and l.product = case b.kind when 'personal' then 'pro' else 'team' end and l.status = 'active' and (l.source = 'complimentary' or l.livemode = ${stripeLivemode})))`
 
 export async function activeMemberCount(businessId: string, db: Exec = adminDb()) {
   const [r] = await db.select({ n: count() }).from(memberships).where(and(eq(memberships.businessId, businessId), eq(memberships.status, 'active')))
@@ -88,52 +76,53 @@ export async function checkBookingPageLimit(businessId: string, exceptPageId?: s
   return upgradeMessage('bookingPages', personal)
 }
 
-/** Inviting people needs the Team plan; Team grows with the team, billed per person. */
-export async function checkCanInvite(businessId: string): Promise<string | null> {
-  const { plan, personal } = await workspacePlan(businessId)
-  return plan === 'team' ? null : upgradeMessage('people', personal)
+/**
+ * Whether there's a seat for one more person (D-086). An open invitation holds one until it's accepted,
+ * cancelled or expires, so nobody is invited to a team they can't join. `acceptInvitation` has the last word.
+ */
+export async function checkCanInvite(businessId: string, email: string): Promise<string | null> {
+  const { plan, personal, seats } = await workspacePlan(businessId)
+  if (plan !== 'team') return upgradeMessage('people', personal)
+  const people = await activeMemberCount(businessId)
+  // Inviting the same person again replaces their invitation, so it doesn't need a second seat.
+  const invited = await adminDb().$count(invitations, and(eq(invitations.businessId, businessId), isNull(invitations.acceptedAt),
+    gt(invitations.expiresAt, new Date()), ne(invitations.email, email.trim().toLowerCase())))
+  if (people + invited < seats) return null
+  const taken = seats === 1 ? 'Your team’s only seat is taken' : `All ${seats} of your team’s seats are taken`
+  return invited
+    ? `${taken}, counting ${invited === 1 ? 'the invitation' : `the ${invited} invitations`} waiting for an answer. Cancel one, or add seats in Settings → Plan.`
+    : `${taken}. Add seats in Settings → Plan.`
 }
 
 // ── Stripe ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** The Stripe price for a plan, matching PAID_PLANS. */
-export function ensurePrice(plan: PaidPlan, interval: BillingInterval): Promise<string> {
-  const { name, cents } = PAID_PLANS[plan]
-  return ensureStripePrice({
-    key: priceLookupKey(plan, interval), amount: cents[interval], plan, name, nickname: `${name} (${interval}ly)`,
-    recurring: { interval, usage_type: 'licensed' }, metadata: { plan, interval },
-  })
-}
+/** Stripe's price for Pro, matching PRO. */
+export const proPrice = () => ensureStripePrice({ ...PRO, product: 'schedulefast_pro', name: 'schedulefa.st Pro' })
 
-/** The Stripe price for Pro, matching PRO: a single payment (D-083). */
-export const ensureProPrice = () => ensureStripePrice({ key: PRO.lookupKey, amount: PRO.cents, plan: 'pro', name: PRO.name, nickname: `${PRO.name} (once)`, metadata: { plan: 'pro' } })
+/** Stripe's prices for Team, matching TEAM. Two products, so the payment page says which is which. */
+export const teamPrice = (person: 'first' | 'extra') => ensureStripePrice({
+  ...TEAM[person], product: `schedulefast_team_${person}`, name: person === 'first' ? 'schedulefa.st Team, first person' : 'schedulefa.st Team, extra person',
+})
 
 /**
  * Finds a price by its lookup key, creating it (and its product) the first time, in test or live mode.
- * When our price changes, a new Stripe price takes over the lookup key, so new checkouts and plan
- * switches charge the new amount while existing subscribers keep the price they signed up at.
+ * When our price changes, a new Stripe price takes over the lookup key.
  */
-async function ensureStripePrice({ key, amount, plan, name, nickname, recurring, metadata }: {
-  key: string; amount: number; plan: PaidPlan | 'pro'; name: string; nickname: string; recurring?: Stripe.PriceCreateParams.Recurring; metadata: Record<string, string>
-}): Promise<string> {
-  const found = await stripe().prices.list({ lookup_keys: [key], active: true, limit: 1 })
-  const current = found.data[0]
-  if (current && current.unit_amount === amount && current.currency === 'usd') return current.id
-  const productId = `schedulefast_${plan}`
-  const product = await stripe().products.retrieve(productId).catch(() => null)
-    ?? await stripe().products.create({ id: productId, name: `schedulefa.st ${name}`, metadata: { plan } })
+async function ensureStripePrice({ lookupKey, cents, product, name }: { lookupKey: string; cents: number; product: string; name: string }): Promise<string> {
+  const find = async () => (await stripe().prices.list({ lookup_keys: [lookupKey], active: true, limit: 1 })).data[0]
+  const current = await find()
+  if (current && current.unit_amount === cents && current.currency === 'usd') return current.id
   try {
+    const { id } = await stripe().products.retrieve(product).catch(() => null) ?? await stripe().products.create({ id: product, name })
     const price = await stripe().prices.create({
-      product: product.id, currency: 'usd', unit_amount: amount, lookup_key: key, transfer_lookup_key: Boolean(current),
-      recurring, nickname, tax_behavior: 'exclusive', metadata,
+      product: id, currency: 'usd', unit_amount: cents, lookup_key: lookupKey, transfer_lookup_key: Boolean(current), nickname: name, tax_behavior: 'exclusive',
     })
-    // The old price stays attached to existing subscriptions; it just stops being offered.
     if (current) await stripe().prices.update(current.id, { active: false }).catch(() => undefined)
     return price.id
   } catch (error) {
     // Another request created it at the same moment.
-    const again = await stripe().prices.list({ lookup_keys: [key], active: true, limit: 1 })
-    if (again.data[0]?.unit_amount === amount) return again.data[0].id
+    const again = await find()
+    if (again?.unit_amount === cents) return again.id
     throw error
   }
 }
@@ -153,54 +142,6 @@ export async function ensureCustomer(business: { id: string; name: string }, own
   return saved.id
 }
 
-async function businessForCustomer(customerId: string, livemode: boolean, db: Exec) {
-  const [row] = await db.select({ businessId: workspaceBillingCustomers.businessId }).from(workspaceBillingCustomers)
-    .where(and(eq(workspaceBillingCustomers.stripeCustomerId, customerId), eq(workspaceBillingCustomers.livemode, livemode)))
-  return row?.businessId ?? null
-}
-
-/**
- * Records a schedulefa.st subscription from Stripe. Ignores subscriptions that aren't ours, and never
- * lets an older subscription overwrite a newer one or a complimentary plan.
- */
-export async function syncStripeSubscription(sub: Stripe.Subscription, db: Exec = adminDb()) {
-  const item = sub.items.data[0]
-  const parsed = planFromLookupKey(item?.price.lookup_key)
-  if (!item || !parsed) return
-  const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id
-  const named = sub.metadata.business_id || await businessForCustomer(customerId, sub.livemode, db)
-  if (!named) return
-  // Deleting an account ends its subscription (D-084), so Stripe's last word on it can arrive after it's gone.
-  const [business] = await db.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, named))
-  if (!business) return
-  const businessId = business.id
-  const values = {
-    businessId, livemode: sub.livemode, source: 'stripe' as const, plan: parsed.plan, billingInterval: parsed.interval,
-    status: sub.status, seats: Math.max(1, Math.min(1000, item.quantity ?? 1)), stripeSubscriptionId: sub.id,
-    currentPeriodEnd: item.current_period_end ? new Date(item.current_period_end * 1000) : null,
-    cancelAtPeriodEnd: sub.cancel_at_period_end || Boolean(sub.cancel_at), updatedAt: new Date(),
-  }
-  const ended = sub.status === 'canceled' || sub.status === 'incomplete_expired'
-  await db.insert(workspaceSubscriptions).values(values).onConflictDoUpdate({
-    target: [workspaceSubscriptions.businessId, workspaceSubscriptions.livemode],
-    set: values,
-    // A newer live subscription wins; an ended one only updates its own row; complimentary rows stay.
-    setWhere: sql`${workspaceSubscriptions.source} = 'stripe' and (${workspaceSubscriptions.stripeSubscriptionId} = ${sub.id} or ${!ended})`,
-  })
-}
-
-/** Pulls the workspace's current subscription from Stripe (after checkout, or when the webhook is late). */
-export async function refreshWorkspaceSubscription(businessId: string) {
-  if (!isStripeConfigured) return
-  const [row] = await adminDb().select({ id: workspaceBillingCustomers.stripeCustomerId }).from(workspaceBillingCustomers)
-    .where(and(eq(workspaceBillingCustomers.businessId, businessId), eq(workspaceBillingCustomers.livemode, stripeLivemode)))
-  if (!row) return
-  const { data } = await stripe().subscriptions.list({ customer: row.id, status: 'all', limit: 10 })
-  const ours = data.filter((s) => planFromLookupKey(s.items.data[0]?.price.lookup_key))
-  const current = ours.find((s) => !['canceled', 'incomplete_expired'].includes(s.status)) ?? ours[0]
-  if (current) await syncStripeSubscription(current)
-}
-
 /** Ends everything we could still charge a workspace for, before it's deleted (D-084). */
 export async function endBilling(businessId: string) {
   const customer = await billingCustomer(businessId)
@@ -210,27 +151,4 @@ export async function endBilling(businessId: string) {
   for (const session of open) await stripe().checkout.sessions.expire(session.id)
   const { data: subscriptions } = await stripe().subscriptions.list({ customer, limit: 100 })
   for (const sub of subscriptions) if (!['canceled', 'incomplete_expired'].includes(sub.status)) await stripe().subscriptions.cancel(sub.id)
-}
-
-/**
- * Team is billed per seat (D-072, D-075). The owner chooses how many seats to pay for; when the team
- * grows past that, a seat is added automatically (charged, prorated) so nobody is blocked from joining.
- * Seats are never removed automatically: the owner lowers them in Settings → Subscription.
- */
-export async function syncSeats(businessId: string) {
-  try {
-    const plan = await adminDb().select().from(workspaceSubscriptions)
-      .where(and(eq(workspaceSubscriptions.businessId, businessId), eq(workspaceSubscriptions.livemode, stripeLivemode), eq(workspaceSubscriptions.source, 'stripe')))
-    const row = plan[0]
-    if (!row?.stripeSubscriptionId || row.plan !== 'team' || !PAID_STATUSES.has(row.status) || !isStripeConfigured) return
-    const people = Math.max(1, await activeMemberCount(businessId))
-    const sub = await stripe().subscriptions.retrieve(row.stripeSubscriptionId)
-    const item = sub.items.data[0]
-    if (!item || (item.quantity ?? 1) >= people) return
-    const updated = await stripe().subscriptions.update(sub.id, { items: [{ id: item.id, quantity: people }], proration_behavior: 'always_invoice' })
-    await syncStripeSubscription(updated)
-  } catch (error) {
-    // Billing catches up on the next change or webhook; never block team changes on Stripe.
-    console.error('Could not update Team seats', error instanceof Error ? error.message : 'unknown error')
-  }
 }

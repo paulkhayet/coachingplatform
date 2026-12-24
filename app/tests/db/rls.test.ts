@@ -16,7 +16,7 @@ import { encryptSecret } from '@/lib/crypto'
 import { calendarApi, withoutGoogleCalendar } from '@/lib/google/server'
 import { LIMITS, allow, clearOldLimits } from '@/lib/rate-limit'
 import { checkDeletion, deleteAccount } from '@/lib/account/server'
-import { checkBookingPageLimit, workspacePlan } from '@/lib/billing/server'
+import { checkBookingPageLimit, checkCanInvite, readPlan, workspacePlan } from '@/lib/billing/server'
 import { refreshLicenses } from '@/lib/billing/license'
 import { processStripeEvent } from '@/lib/stripe/events'
 import type { EmailMessage } from '@/lib/booking/emails'
@@ -28,11 +28,11 @@ import { DB_URL, as, createUser, resetDatabase } from './helpers'
 // Nothing here may reach Google or Stripe, or send email.
 const outside = vi.hoisted(() => {
   process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'A'.repeat(43) + '='
-  return { createBookingEvent: vi.fn(), updateBookingEvent: vi.fn(), sendEmail: vi.fn(async (..._args: unknown[]) => false), deliverEmail: vi.fn(async (..._args: unknown[]) => 'sent'), checkoutSession: vi.fn(), checkoutSessions: vi.fn(), expireSession: vi.fn(), subscription: vi.fn(), subscriptions: vi.fn(), cancelSubscription: vi.fn() }
+  return { createBookingEvent: vi.fn(), updateBookingEvent: vi.fn(), sendEmail: vi.fn(async (..._args: unknown[]) => false), deliverEmail: vi.fn(async (..._args: unknown[]) => 'sent'), checkoutSession: vi.fn(), checkoutSessions: vi.fn(), expireSession: vi.fn(), subscriptions: vi.fn(), cancelSubscription: vi.fn() }
 })
 vi.mock('@/lib/google/calendar', async (original) => ({ ...(await original<object>()), createBookingEvent: outside.createBookingEvent, updateBookingEvent: outside.updateBookingEvent }))
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outside.sendEmail, deliverEmail: outside.deliverEmail }))
-vi.mock('@/lib/stripe/server', () => ({ isStripeConfigured: true, stripeLivemode: false, webhookSecrets: [], stripe: () => ({ checkout: { sessions: { retrieve: outside.checkoutSession, list: outside.checkoutSessions, expire: outside.expireSession } }, subscriptions: { retrieve: outside.subscription, list: outside.subscriptions, cancel: outside.cancelSubscription } }) }))
+vi.mock('@/lib/stripe/server', () => ({ isStripeConfigured: true, stripeLivemode: false, webhookSecrets: [], stripe: () => ({ checkout: { sessions: { retrieve: outside.checkoutSession, list: outside.checkoutSessions, expire: outside.expireSession } }, subscriptions: { list: outside.subscriptions, cancel: outside.cancelSubscription } }) }))
 
 // Runs only when TEST_DATABASE_URL points at a disposable Postgres database (CI provides one).
 describe.skipIf(!DB_URL)('row-level security', () => {
@@ -369,7 +369,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(await refreshLicenses(account)).toEqual(['cs_later'])
       expect(await rows()).toEqual([{ status: 'active', amount_cents: 4900, refunded: false }])
 
-      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', license: { source: 'stripe', amountCents: 4900 }, limits: { bookingPages: null, reminders: true, customQuestions: true, hideBranding: true, paidCalls: false } })
+      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', seats: 1, bought: [{ amountCents: 4900 }], limits: { people: 1, bookingPages: null, reminders: true, customQuestions: true, hideBranding: true, paidCalls: true, zoom: true } })
       expect(await checkBookingPageLimit(account)).toBeNull()
     })
 
@@ -413,15 +413,15 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(await plan()).toBe('free')
       // Bought again, this time with a code that made it free.
       await buy('evt_pro_free', session('cs_free', { payment_status: 'no_payment_required', amount_total: 0, payment_intent: null }))
-      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', license: { amountCents: 0 } })
+      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', bought: [{ amountCents: 0 }] })
     })
 
     it('is for personal accounts, and can be given away', async () => {
       await sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${willow}, 'complimentary', false)`
-      expect(await workspacePlan(willow)).toMatchObject({ plan: 'free', license: null })
+      expect(await workspacePlan(willow)).toMatchObject({ plan: 'free', bought: [] })
       await sql`DELETE FROM public.licenses`
       await sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${account}, 'complimentary', true)`
-      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', license: { source: 'complimentary' } })
+      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', bought: [] })
       await expect(sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${account}, 'stripe', false)`).rejects.toThrow(/licenses_stripe_ids/)
     })
 
@@ -431,6 +431,106 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(log).toHaveBeenCalledWith(expect.stringContaining('cs_deleted'))
       log.mockRestore()
       expect(await sql`SELECT 1 FROM public.licenses WHERE stripe_checkout_session_id = 'cs_deleted'`).toHaveLength(0)
+    })
+  })
+
+  describe('team seats (D-086)', () => {
+    let tess: string
+    let team: string
+    const joiners: { id: string; email: string }[] = []
+    const plan = () => readPlan(team)
+    const people = async () => (await sql`SELECT count(*)::int AS n FROM public.memberships WHERE business_id = ${team} AND status = 'active'`)[0].n as number
+    const session = (id: string, seats: unknown, cents: number, more: Record<string, unknown> = {}) => ({
+      id, mode: 'payment', status: 'complete', payment_status: 'paid', livemode: false, amount_total: cents,
+      metadata: { kind: 'license', business_id: team, product: 'team', seats }, payment_intent: { id: `pi_${id}`, latest_charge: { refunded: false } }, ...more,
+    })
+    const send = (id: string, type: string, object: unknown) => processStripeEvent({ id, type, livemode: false, created: 1_900_000_000, data: { object } } as never)
+    const buy = (event: string, s: ReturnType<typeof session>) => {
+      outside.checkoutSession.mockResolvedValue(s)
+      return send(event, 'checkout.session.completed', s)
+    }
+    const invite = async (email: string) => {
+      const sent = await sendInvitation({ businessId: team, businessName: 'Tess & Co', inviter: { id: tess, name: 'Tess', email: 'tess@example.com' }, email, role: 'coach', coaches: true, title: null })
+      if ('error' in sent) throw new Error(sent.error)
+      return sent.url.split('/join/')[1]
+    }
+    const join = (token: string, who: { id: string; email: string }, db = adminDb()) => acceptInvitation({ token }, { ...who, emailConfirmed: true }, db)
+
+    beforeAll(async () => {
+      tess = await createUser(sql, 'tess@example.com', 'Tess Orr')
+      team = await as(sql, tess, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_business('Tess & Co', 'tess-co') AS id`)[0].id)
+      for (const name of ['ada', 'ben', 'cy', 'di']) joiners.push({ email: `${name}@seats.test`, id: await createUser(sql, `${name}@seats.test`, name) })
+    })
+    afterAll(async () => {
+      await sql`DELETE FROM public.businesses WHERE id = ${team}`
+    })
+
+    it('adds up what a team bought, and what it was given', async () => {
+      expect(await plan()).toMatchObject({ plan: 'free', seats: 1, bought: [] })
+      expect(await checkCanInvite(team, 'ada@seats.test')).toContain('Get Team')
+      await buy('evt_team_1', session('cs_team_1', '2', 8800))
+      await buy('evt_team_1b', session('cs_team_1', '2', 8800))
+      expect(await plan()).toMatchObject({ plan: 'team', seats: 2, bought: [{ amountCents: 8800, seats: 2 }], limits: { people: 2, bookingPages: null, paidCalls: true, zoom: true, teamDashboard: false } })
+      await buy('evt_team_2', session('cs_team_2', '1', 3900))
+      expect(await plan()).toMatchObject({ seats: 3, bought: [{ seats: 1 }, { seats: 2 }] })
+      // The way plans were given away before licenses had seats. An old subscription counts for nothing.
+      await sql`INSERT INTO public.workspace_subscriptions (business_id, livemode, source, plan, status, seats) VALUES (${team}, true, 'complimentary', 'team', 'active', 5)`
+      await sql`INSERT INTO public.workspace_subscriptions (business_id, livemode, plan, billing_interval, status, seats, stripe_subscription_id) VALUES (${team}, false, 'team', 'year', 'active', 9, 'sub_old')`
+      expect(await plan()).toMatchObject({ seats: 8 })
+      await sql`DELETE FROM public.workspace_subscriptions WHERE business_id = ${team}`
+      // Pro is for personal accounts only.
+      await sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${team}, 'complimentary', false)`
+      expect(await plan()).toMatchObject({ seats: 3 })
+      await sql`DELETE FROM public.licenses WHERE business_id = ${team} AND product = 'pro'`
+    })
+
+    it('never records a purchase without knowing how many seats it was for', async () => {
+      for (const seats of [undefined, '0', 'three', '9999']) await expect(buy(`evt_team_bad_${seats}`, session('cs_team_bad', seats, 3900))).rejects.toThrow(/how many seats/)
+      await expect(sql`INSERT INTO public.licenses (business_id, product, seats, source, livemode) VALUES (${team}, 'pro', 2, 'complimentary', false)`).rejects.toThrow(/licenses_seats/)
+      expect(await plan()).toMatchObject({ seats: 3 })
+    })
+
+    it('holds a seat for each open invitation, and lets nobody join without one', async () => {
+      const [ada, ben, cy, di] = joiners
+      const first = await invite(ada.email)
+      expect(await checkCanInvite(team, ben.email)).toBeNull()
+      const second = await invite(ben.email)
+      // Three seats: the owner and two invitations. Sending one of those again is fine.
+      expect(await checkCanInvite(team, cy.email)).toContain('counting the 2 invitations')
+      expect(await checkCanInvite(team, ' BEN@seats.test')).toBeNull()
+      await sql`UPDATE public.invitations SET expires_at = now() - interval '1 minute' WHERE email = ${ben.email}`
+      expect(await checkCanInvite(team, cy.email)).toBeNull()
+      const third = await invite(cy.email)
+      await sql`UPDATE public.invitations SET expires_at = now() + interval '1 day' WHERE email = ${ben.email}`
+
+      // Three invitations are open for two seats. Two people at once can't both take the last one.
+      expect((await join(first, ada)).ok).toBe(true)
+      const servers = [1, 2].map(() => postgres(DB_URL!, { max: 1, onnotice: () => {} }))
+      const [one, two] = servers.map((client) => drizzle(client, { schema }))
+      const results = await Promise.all([join(second, ben, one), join(third, cy, two)])
+      await Promise.all(servers.map((client) => client.end()))
+      expect(results.filter((r) => r.ok)).toHaveLength(1)
+      expect(results.find((r) => !r.ok)).toEqual({ ok: false, reason: 'full' })
+      expect(await people()).toBe(3)
+      expect(await checkCanInvite(team, di.email)).toContain('All 3 of your team’s seats are taken')
+
+      // When someone leaves, their seat goes to whoever is next, with the same link.
+      const [late, link] = results[0].ok ? [cy, third] : [ben, second]
+      await sql`UPDATE public.memberships SET status = 'inactive' WHERE business_id = ${team} AND user_id = ${ada.id}`
+      expect((await join(link, late)).ok).toBe(true)
+      expect(await people()).toBe(3)
+    })
+
+    it('takes back the seats a refunded payment bought, and removes nobody', async () => {
+      await send('evt_team_ref', 'charge.refunded', { payment_intent: 'pi_cs_team_1', refunded: true })
+      expect(await plan()).toMatchObject({ plan: 'team', seats: 1, bought: [{ seats: 1 }] })
+      expect(await people()).toBe(3)
+      const di = joiners[3]
+      expect(await checkCanInvite(team, di.email)).toContain('Your team’s only seat is taken')
+      expect(await join(await invite(di.email), di)).toEqual({ ok: false, reason: 'full' })
+      await send('evt_team_ref2', 'charge.refunded', { payment_intent: 'pi_cs_team_2', refunded: true })
+      expect(await plan()).toMatchObject({ plan: 'free', seats: 1, bought: [] })
+      expect(await people()).toBe(3)
     })
   })
 
@@ -531,15 +631,6 @@ describe.skipIf(!DB_URL)('row-level security', () => {
         sql`SELECT 1 FROM public.bookings WHERE host_user_id = ${ivy}`, sql`SELECT 1 FROM public.inquiries WHERE business_id = ${studio}`, sql`SELECT 1 FROM public.google_calendar_tokens WHERE user_id = ${ivy}`]) expect(await gone).toHaveLength(0)
       expect(await sql`SELECT status FROM public.bookings WHERE id = ${kept}`).toEqual([{ status: 'confirmed' }])
       await sql`DELETE FROM public.bookings WHERE id = ${kept}`
-    })
-
-    it('takes Stripe’s last word on a subscription whose business is gone', async () => {
-      const item = { price: { lookup_key: 'schedulefast_solo_month' }, quantity: 1, current_period_end: 1_900_000_000 }
-      const ended = { id: 'sub_ivy', status: 'canceled', livemode: false, customer: 'cus_ivy', metadata: { business_id: studio }, cancel_at_period_end: false, cancel_at: null, items: { data: [item] } }
-      outside.subscription.mockResolvedValue(ended)
-      const event = { id: 'evt_ivy_ended', type: 'customer.subscription.deleted', livemode: false, created: 1_900_000_000, data: { object: ended } }
-      expect(await processStripeEvent(event as never)).toBe(true)
-      expect(await sql`SELECT 1 FROM public.workspace_subscriptions WHERE stripe_subscription_id = 'sub_ivy'`).toHaveLength(0)
     })
   })
 
@@ -714,19 +805,21 @@ describe.skipIf(!DB_URL)('row-level security', () => {
   })
 
   it('stops outsiders from joining or editing a business', async () => {
-    await expect(as(sql, outsider, (tx) => tx`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${outsider}, 'coach')`)).rejects.toThrow(/row-level security/)
+    await expect(as(sql, outsider, (tx) => tx`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${outsider}, 'coach')`)).rejects.toThrow(/permission denied/)
     const updated = await as(sql, outsider, (tx) => tx`UPDATE public.businesses SET name = 'Hijacked' WHERE id = ${willow} RETURNING id`)
     expect(updated).toHaveLength(0)
   })
 
-  it('lets the owner add staff, who then see colleagues but cannot manage the team', async () => {
-    await as(sql, eleni, (tx) => tx`INSERT INTO public.memberships (business_id, user_id, role, title) VALUES (${willow}, ${marcus}, 'admin', 'Operations')`)
+  it('adds staff only through the server, and they see colleagues but cannot manage the team', async () => {
+    // Not even the owner: an invitation has to be accepted, and needs a free seat (D-086).
+    await expect(as(sql, eleni, (tx) => tx`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${marcus}, 'admin')`)).rejects.toThrow(/permission denied/)
+    await sql`INSERT INTO public.memberships (business_id, user_id, role, title) VALUES (${willow}, ${marcus}, 'admin', 'Operations')`
     const team = await as(sql, marcus, (tx) => tx`SELECT user_id FROM public.memberships WHERE business_id = ${willow}`)
     expect(team).toHaveLength(2)
     const colleague = await as(sql, marcus, (tx) => tx`SELECT full_name FROM public.profiles WHERE id = ${eleni}`)
     expect(colleague).toEqual([{ full_name: 'Eleni Morgan' }])
     expect(await as(sql, marcus, (tx) => tx`UPDATE public.businesses SET name = 'Renamed' WHERE id = ${willow} RETURNING id`)).toHaveLength(0)
-    await expect(as(sql, marcus, (tx) => tx`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${outsider}, 'coach')`)).rejects.toThrow(/row-level security/)
+    await expect(as(sql, marcus, (tx) => tx`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${outsider}, 'coach')`)).rejects.toThrow(/permission denied/)
   })
 
   it('lets only the owner set opening hours for everyone (D-059)', async () => {
@@ -740,7 +833,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
   })
 
   it('never lets anyone become an owner or remove themselves through the API', async () => {
-    await expect(as(sql, eleni, (tx) => tx`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${outsider}, 'owner')`)).rejects.toThrow(/row-level security/)
+    await expect(as(sql, eleni, (tx) => tx`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${outsider}, 'owner')`)).rejects.toThrow(/permission denied/)
     await expect(as(sql, eleni, (tx) => tx`UPDATE public.memberships SET role = 'owner' WHERE business_id = ${willow} AND user_id = ${marcus}`)).rejects.toThrow(/row-level security/)
     expect(await as(sql, eleni, (tx) => tx`DELETE FROM public.memberships WHERE user_id = ${eleni} RETURNING id`)).toHaveLength(0)
   })
@@ -748,6 +841,9 @@ describe.skipIf(!DB_URL)('row-level security', () => {
   it('removes access as soon as a member is made inactive', async () => {
     await as(sql, eleni, (tx) => tx`UPDATE public.memberships SET status = 'inactive' WHERE business_id = ${willow} AND user_id = ${marcus}`)
     expect(await as(sql, marcus, (tx) => tx`SELECT id FROM public.businesses WHERE id = ${willow}`)).toHaveLength(0)
+    // Coming back takes an invitation, and a member can't be swapped for someone else or moved to another business.
+    await expect(as(sql, eleni, (tx) => tx`UPDATE public.memberships SET status = 'active' WHERE business_id = ${willow} AND user_id = ${marcus}`)).rejects.toThrow(/Invite this person/)
+    await expect(as(sql, eleni, (tx) => tx`UPDATE public.memberships SET user_id = ${outsider} WHERE business_id = ${willow} AND user_id = ${marcus}`)).rejects.toThrow(/permission denied/)
   })
 
   it('protects package prices and restricts changes to financial staff in the business', async () => {
@@ -1525,10 +1621,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     beforeAll(async () => {
       admin = await createUser(sql, 'ada@example.com', 'Ada Admin')
       coach = await createUser(sql, 'cole@example.com', 'Cole Coach')
-      await as(sql, eleni, async (tx) => {
-        await tx`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${admin}, 'admin')`
-        await tx`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${willow}, ${coach}, 'coach', true)`
-      })
+      await sql`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${willow}, ${admin}, 'admin', false), (${willow}, ${coach}, 'coach', true)`
       // The server writes these rows with its own connection (no RLS), like onboarding and webhooks do.
       await sql`INSERT INTO public.stripe_accounts (business_id, stripe_account_id, livemode) VALUES (${willow}, 'acct_willow', false)`
       await sql`INSERT INTO public.stripe_events (id, type, account, livemode, stripe_created_at) VALUES ('evt_1', 'account.updated', 'acct_willow', false, now())`
@@ -1687,7 +1780,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       it('never double-books a person across the businesses they work for (D-057)', async () => {
         // Cole coaches for Willow and now also for Other Coaching.
         const [{ id: other }] = await sql<{ id: string }[]>`SELECT id FROM public.businesses WHERE slug = 'other-coaching'`
-        await as(sql, outsider, (tx) => tx`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${other}, ${coach}, 'coach', true)`)
+        await sql`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${other}, ${coach}, 'coach', true)`
         const atWillow = await membershipOf(coach)
         const atOther = await membershipOf(coach, other)
         const book = (business: string, membership: string, host: string, start: string, end: string) =>
@@ -1726,8 +1819,10 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       db = drizzle(client, { schema })
       priya = await createUser(sql, 'priya@example.com', 'Priya Shah')
       sam = await createUser(sql, 'sam@example.com', 'Sam Lee')
+      await sql`INSERT INTO public.licenses (business_id, product, seats, source, livemode) VALUES (${willow}, 'team', 50, 'complimentary', false)`
     })
     afterAll(async () => {
+      await sql`DELETE FROM public.licenses WHERE business_id = ${willow}`
       await client?.end()
     })
 

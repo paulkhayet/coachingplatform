@@ -7,9 +7,9 @@ import { BookingPageForm } from '../form'
 import { createBookingPage } from '../actions'
 import { paymentAccount } from '@/lib/booking/server'
 import { meetForHost } from '@/lib/google/server'
-import { isZoomConfigured } from '@/lib/zoom/server'
+import { zoomForHost } from '@/lib/zoom/server'
 import { canAssignHosts } from '@/lib/roles'
-import { PLAN_PATH, SUBSCRIPTION_PATH } from '@/lib/settings-paths'
+import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { coachOptions } from '../hosts'
 
@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: 'New event type' }
 
 export default async function NewBookingPage() {
   const { user, business, membership } = await requireWorkspace()
-  const [meet, plan] = await Promise.all([meetForHost(user), workspacePlan(business.id)])
+  const [meet, zoom, plan] = await Promise.all([meetForHost(user), zoomForHost(user.id), workspacePlan(business.id)])
   const paymentsReady = Boolean(await paymentAccount(business.id))
   const personal = business.kind === 'personal'
   // A personal account has one host: its owner.
@@ -34,7 +34,7 @@ export default async function NewBookingPage() {
       </div>
       <Card>
         <CardContent>
-          <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} businessSlug={business.slug} submitLabel="Create event type" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={isZoomConfigured && !personal} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} takesPayments={!personal} questionsUpgrade={plan.limits.customQuestions ? undefined : personal ? { plan: 'Pro', href: PLAN_PATH } : { plan: 'Solo and Team', href: SUBSCRIPTION_PATH }} />
+          <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} businessSlug={business.slug} submitLabel="Create event type" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
         </CardContent>
       </Card>
     </div>

@@ -6,9 +6,7 @@ import { stripeAccounts, stripeEvents } from '@/db/schema'
 import { accountFields } from '@/lib/payments'
 import { afterPaidCheckout, confirmPaidCheckout, expireCheckout } from '@/lib/booking/server'
 import { LICENSE_METADATA_KIND, endRefundedLicense, recordLicensePurchase } from '@/lib/billing/license'
-import { syncStripeSubscription } from '@/lib/billing/server'
 import { PACKAGE_METADATA_KIND, applyPackageCheckout, applyPackageInvoice, applyPackageRefund, applyPackageSubscription } from '@/lib/clients/card-payments'
-import { stripe } from '@/lib/stripe/server'
 
 /** Work to do after the event's database changes are committed (emails, calendar), at most once. */
 type AfterCommit = (() => Promise<void>) | void
@@ -57,32 +55,20 @@ async function applyEvent(tx: Tx, event: Stripe.Event): Promise<AfterCommit> {
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted': {
-      // On a business's account: a family's instalment plan for a package (D-076).
-      if (event.account) {
-        await applyPackageSubscription(tx, event.data.object)
-        return
-      }
-      // A business's schedulefa.st plan (D-072): only on our own account.
-      // Read it fresh: the event's shape follows the endpoint's API version, not this SDK's.
-      await syncStripeSubscription(await stripe().subscriptions.retrieve(event.data.object.id), tx)
+      // On a business's account: a family's instalment plan for a package (D-076). We sell no subscriptions
+      // ourselves (D-086).
+      if (event.account) await applyPackageSubscription(tx, event.data.object)
       return
     }
     case 'checkout.session.completed': {
       const session = event.data.object
       // A family paid for a package on the business's account (D-076).
       if (event.account && session.metadata?.kind === PACKAGE_METADATA_KIND) return applyPackageCheckout(tx, session, event.account)
-      // Someone bought Pro (D-083). Only on our own account: a business could put anything on its own sessions.
+      // Someone bought Pro (D-083) or seats for their team (D-086). Only on our own account: a business could put anything on its own sessions.
       if (!event.account && session.metadata?.kind === LICENSE_METADATA_KIND) return recordLicensePurchase(session.id, tx)
-      if (session.mode === 'subscription') {
-        // Plan checkout on our own account: record the new subscription straight away.
-        if (event.account || !session.subscription) return
-        const subId = typeof session.subscription === 'string' ? session.subscription : session.subscription.id
-        await syncStripeSubscription(await stripe().subscriptions.retrieve(subId), tx)
-        return
-      }
       // A guest paid for a booked call on the business's Stripe account. Confirm it (once), then
       // add it to the calendar and send emails after the commit.
-      if (session.payment_status !== 'paid') return
+      if (session.mode !== 'payment' || session.payment_status !== 'paid') return
       const paymentIntent = typeof session.payment_intent === 'string' ? session.payment_intent : (session.payment_intent?.id ?? null)
       const result = await confirmPaidCheckout(session.id, paymentIntent, tx)
       return result.confirmed || result.refundLate ? () => afterPaidCheckout(result) : undefined
@@ -114,7 +100,7 @@ async function applyEvent(tx: Tx, event: Stripe.Event): Promise<AfterCommit> {
       return applyPackageInvoice(tx, event.data.object, event.account)
     }
     case 'charge.refunded': {
-      // On our own account: a refunded Pro purchase (D-083).
+      // On our own account: a refund of Pro or of a team's seats (D-083, D-086).
       if (!event.account) return endRefundedLicense(event.data.object, tx)
       // A refund made in the business's Stripe Dashboard: note it on the package payment, if it was one.
       await applyPackageRefund(tx, event.data.object)

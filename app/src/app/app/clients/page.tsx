@@ -35,7 +35,7 @@ export default async function ClientsPage() {
         </div>
         {manager && limits.clients && <Button asChild><Link href="/app/clients/new"><Plus /> New client</Link></Button>}
       </div>
-      {!limits.clients && <UpgradeNotice title="Clients are on the Solo and Team plans" owner={membership.role === 'owner'}>Keep client and guardian records, packages, credits and files in one place.</UpgradeNotice>}
+      {!limits.clients && <UpgradeNotice title="Clients come with Team" owner={membership.role === 'owner'}>Keep client and guardian records, packages, credits and files in one place.</UpgradeNotice>}
       {error ? (
         <Alert variant="destructive"><AlertDescription>Couldn’t load clients. Refresh the page to try again.</AlertDescription></Alert>
       ) : !data?.length ? (

@@ -1,6 +1,6 @@
 import 'server-only'
 import { notFound, redirect } from 'next/navigation'
-import { UPGRADE_MESSAGES } from '@/lib/billing/plans'
+import { upgradeMessage } from '@/lib/billing/plans'
 import { dashboardAccess } from '@/lib/insights/server'
 
 // Who may open what on the team dashboard (D-074). Pages call requireDashboard; server actions call
@@ -27,7 +27,7 @@ export async function requireDashboard(level: DashboardLevel) {
 export async function actionAccess(businessId: string, level: DashboardLevel) {
   const access = await dashboardAccess()
   if (access.business.id !== businessId) return { ok: false as const, message: 'You switched businesses. Reload the page and try again.' }
-  if (!access.enabled) return { ok: false as const, message: UPGRADE_MESSAGES.teamDashboard }
+  if (!access.enabled) return { ok: false as const, message: upgradeMessage('teamDashboard', false) }
   if (level === 'owner' && !access.owner) return { ok: false as const, message: 'Only the owner can do this.' }
   if (level === 'manager' && !access.manager) return { ok: false as const, message: 'Only owners and administrators can do this.' }
   return { ok: true as const, access, actor: { businessId: access.business.id, userId: access.user.id } }

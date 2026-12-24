@@ -28,8 +28,9 @@ export default async function AccountPage() {
     ...plans.map((b) => `${b.name}${b.kind === 'business' ? ' (business)' : ''}: its booking links, event types, bookings and settings.`),
     ...(upcoming ? [`${upcoming === 1 ? 'Your 1 upcoming booking is' : `Your ${upcoming} upcoming bookings are`} cancelled, and the guests are told.`] : []),
     'Your Google Calendar and Zoom connections, if you have any. Past events stay on your calendar.',
-    ...plans.flatMap((b) => (b.plan.source === 'stripe' && b.plan.plan !== 'free' ? [`${b.name}’s subscription ends straight away, without a refund for the time left.`] : [])),
-    ...plans.flatMap((b) => (b.plan.license ? [`Your Pro plan. It can’t be moved to a new account. If you paid for it in the last 14 days and want your money back, email ${CONTACT_EMAIL} before you delete.`] : [])),
+    ...plans.flatMap(({ name, plan }) => (plan.plan === 'free' ? [] : [
+      `${plan.personal ? 'Your Pro plan' : `${name}’s Team plan and its ${plan.seats === 1 ? 'seat' : `${plan.seats} seats`}`}. It can’t be moved to a new account.${plan.bought.length ? ` If you paid in the last 14 days and want your money back, email ${CONTACT_EMAIL} before you delete.` : ''}`,
+    ])),
   ]
   return (
     <div className="grid max-w-3xl gap-5">

@@ -5,7 +5,7 @@ import { isSupabaseConfigured } from '@/lib/env'
 import { getUser } from '@/lib/workspace'
 
 const title = 'schedulefa.st: share your link, get booked'
-const description = 'A free booking page that checks your Google Calendar, adds a Google Meet link and emails everyone the details. Pro is one payment, not a subscription.'
+const description = 'A free booking page that checks your Google Calendar, adds a Google Meet link and emails everyone the details. Pro and Team are one payment, not a subscription.'
 
 export const metadata: Metadata = {
   title: { absolute: title },

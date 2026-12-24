@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { UpgradeNotice } from '@/components/upgrade-notice'
-import { PRO } from '@/lib/billing/plans'
+import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import Link from 'next/link'
 import { ArrowRight, ExternalLink, Plus } from 'lucide-react'
@@ -127,8 +127,8 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       {plan.plan === 'free' && (pages?.filter((p) => p.active).length ?? 0) >= 1 && (
         <UpgradeNotice title="You’re using the free plan’s one active event type" owner={membership.role === 'owner'} personal={personal}>
           {personal
-            ? `Pro includes unlimited event types, reminder emails and your own questions for guests: ${formatCents(PRO.cents)}, once.`
-            : 'Solo and Team include unlimited event types, paid bookings, Zoom and reminder emails to guests.'} You can still add more and keep them turned off.
+            ? `Pro includes unlimited event types, reminder emails, your own questions and charging for bookings: ${formatCents(PRO.cents)}, once.`
+            : `Team includes unlimited event types, reminder emails, your own questions and charging for bookings: ${formatCents(TEAM.first.cents)} for the first person and ${formatCents(TEAM.extra.cents)} for each one after, once.`} You can still add more and keep them turned off.
         </UpgradeNotice>
       )}
       {error ? (
@@ -143,7 +143,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] gap-4">
           {pages.map((page) => (
-            <BookingPageCard key={page.id} page={page} host={personal ? null : hostLabel(page)} showPrice={!personal} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} />
+            <BookingPageCard key={page.id} page={page} host={personal ? null : hostLabel(page)} showPrice={plan.limits.paidCalls || page.price_cents !== null} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} />
           ))}
         </div>
       )}

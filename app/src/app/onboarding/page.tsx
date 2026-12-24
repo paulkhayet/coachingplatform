@@ -19,7 +19,8 @@ export const metadata: Metadata = { title: 'Set up your booking link' }
 
 export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ another?: string; personal?: string }> }) {
   // New people get a personal account (D-077). From the account menu, someone who already runs or works for
-  // a business can add another one (?another=1, D-057), or their own personal page (?personal=1).
+  // a business can add another one (?another=1, D-057), or their own personal page (?personal=1). Someone who
+  // signed up for a team on the landing page also comes with ?another=1, and has no account yet (D-086).
   const params = await searchParams
   const another = params.another === '1'
   const addingPersonal = params.personal === '1'
@@ -33,6 +34,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   ])
   const hasPersonal = accounts?.some((a) => a.business?.kind === 'personal') ?? false
   if (accounts?.length && !another && !(addingPersonal && !hasPersonal)) redirect('/app')
+  const firstBusiness = another && !accounts?.length
   const name = profile?.full_name ?? ''
   // D-060: someone invited by email who signed up without the link can still join from here.
   const confirmedEmail = user.email_confirmed_at && user.email ? user.email : null
@@ -81,11 +83,12 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         )}
         <Card className="w-full">
           <CardHeader>
-            <CardTitle className="text-xl">{another ? 'Create another business' : 'Get your booking link'}</CardTitle>
-            <CardDescription>{another ? 'It gets its own team, event types and settings. Your availability and calendar are shared, so you can’t be double-booked.' : 'Check these three things and you’re ready to share it.'}</CardDescription>
+            <CardTitle className="text-xl">{firstBusiness ? 'Set up your team' : another ? 'Create another business' : 'Get your booking link'}</CardTitle>
+            <CardDescription>{firstBusiness ? 'Start with your business. It’s free until you add people.' : another ? 'It gets its own team, event types and settings. Your availability and calendar are shared, so you can’t be double-booked.' : 'Check these three things and you’re ready to share it.'}</CardDescription>
           </CardHeader>
           <CardContent>{another ? <BusinessForm /> : <PersonalAccountForm name={name} suggested={await suggestLink(name)} savedZone={schedule?.timezone} />}</CardContent>
         </Card>
+        {firstBusiness && <p className="text-muted-foreground text-sm">Just you? <Link href="/onboarding" className="text-primary font-medium hover:underline">Get a personal link instead</Link></p>}
       </div>
     </main>
   )
