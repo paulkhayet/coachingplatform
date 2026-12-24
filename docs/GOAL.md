@@ -19,7 +19,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done (D-091). Checked with unit and database tests, and on dev: a bad number was refused, then a real booking showed the number in the list, on the booking page and in the CSV. Both widths. The host's email and calendar text are covered by a test, because dev can't send email.
 - [x] 6. **Repairs in the background.** Retry calendar updates that failed, clear unpaid holds that ran out, and email the host once when Google needs reconnecting.
   - Done (D-092). Clearing unpaid holds and the one reconnect email already existed (D-079) and still pass their tests. New: failed calendar changes are tried again. Checked with unit and database tests (adding, moving, removing, a lost answer, cancelling while it's being added, waiting for a reconnect) and by looking at the messages on dev at both widths. Not tried against a real Google account, because dev has none connected.
-- [ ] 7. **Search bookings** by guest name or email, across upcoming, past and cancelled.
+- [x] 7. **Search bookings** by guest name or email, across upcoming, past and cancelled.
+  - Done (D-093). Checked with unit tests and on dev with upcoming, past and cancelled bookings, including names with quotes, commas, accents, % and _. Both widths.
 - [ ] 8. **Handing bookings over.** When someone leaves a team, the owner can give their upcoming bookings to someone who is free, instead of cancelling them. Guests are told.
 - [ ] 9. **Meetings that need everyone.** A team event type that offers only times when all its hosts are free, and blocks all of them. Update the landing page FAQ, which says this isn't possible yet.
 - [ ] 10. **Website embed.** A snippet that shows a booking page on another site. Only booking pages may be framed; the rest of the app stays protected.
@@ -65,6 +66,7 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - **5. Privacy Policy.** It now says we collect a phone number for phone-call bookings.
 - **6. Late Meet links** are emailed to the guest automatically, and the host is told they don't need to send their own.
 - **6. Deleted events.** If a host deletes a booking's event in Google Calendar and the booking is later moved, it's added again, since the booking is still on.
+- **7. One list of results.** While searching, the Upcoming, Past and Cancelled tabs step aside and each result says which it is, latest first. The search is in the list view, not in Week or Month.
 
 ## Noticed
 

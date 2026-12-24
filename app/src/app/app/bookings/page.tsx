@@ -1,11 +1,13 @@
 import type { Metadata } from 'next'
+import Form from 'next/form'
 import Link from 'next/link'
-import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, List, TriangleAlert, Video } from 'lucide-react'
+import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, List, Search, TriangleAlert, Video } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PhoneLink } from '@/components/phone-link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageBookings } from '@/lib/roles'
@@ -18,6 +20,7 @@ import { calendarRange, parseKey, shiftAnchor, toKey, todayIn, type CalendarDisp
 import { busyTimes } from '@/lib/google/calendar'
 import { lookupConnection } from '@/lib/google/server'
 import { merge, subtract, type Interval } from '@/lib/slots'
+import { guestFilter, searchWords } from '@/lib/booking/search'
 import { MonthView, WeekView, type CalendarEvent } from './calendar'
 
 export const metadata: Metadata = { title: 'Bookings' }
@@ -25,6 +28,7 @@ export const metadata: Metadata = { title: 'Bookings' }
 type Row = {
   id: string
   title: string
+  status: 'confirmed' | 'cancelled'
   starts_at: string
   ends_at: string
   guest_name: string
@@ -49,9 +53,9 @@ type Row = {
   business?: { name: string } | null
 }
 
-const COLUMNS = 'id, title, starts_at, ends_at, guest_name, guest_email, guest_phone, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, coaching_client_id, credit_covered_at'
+const COLUMNS = 'id, title, status, starts_at, ends_at, guest_name, guest_email, guest_phone, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, coaching_client_id, credit_covered_at'
 
-type Params = { view?: string; display?: string; date?: string; google?: string; tab?: string; page?: string }
+type Params = { view?: string; display?: string; date?: string; google?: string; tab?: string; page?: string; q?: string }
 
 // Past and cancelled bookings only ever grow, so they come a page at a time, newest first (D-082).
 const PAGE_SIZE = 25
@@ -74,7 +78,11 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const mine = multiBusiness && params.view === 'mine'
   const display: CalendarDisplay = params.display === 'week' || params.display === 'month' ? params.display : 'list'
   const tab: Tab = params.tab === 'past' || params.tab === 'cancelled' ? params.tab : 'upcoming'
-  const pageNumber = tab === 'upcoming' ? 1 : Math.min(1000, Math.max(1, Math.trunc(Number(params.page)) || 1))
+  // A search looks through all three, so it takes the place of the tabs (D-093).
+  const words = display === 'list' ? searchWords(params.q) : []
+  const searching = words.length > 0
+  const typed = words.join(' ')
+  const pageNumber = tab === 'upcoming' && !searching ? 1 : Math.min(1000, Math.max(1, Math.trunc(Number(params.page)) || 1))
   const supabase = await createClient()
   const now = new Date().toISOString()
   // Coaching sessions have pages only where coaching is on, so elsewhere they aren't listed (D-085).
@@ -97,15 +105,15 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const showGoogle = googleReady && params.google === '1' && Boolean(range)
 
   const list = () => {
-    if (tab === 'upcoming') return query().eq('status', 'confirmed').gt('ends_at', now).order('starts_at').limit(200).returns<Row[]>()
+    if (tab === 'upcoming' && !searching) return query().eq('status', 'confirmed').gt('ends_at', now).order('starts_at').limit(200).returns<Row[]>()
     const from = (pageNumber - 1) * PAGE_SIZE
-    const older = tab === 'past' ? query().eq('status', 'confirmed').lte('ends_at', now) : query().eq('status', 'cancelled')
+    const older = searching ? words.reduce((found, word) => found.or(guestFilter(word)), query().in('status', ['confirmed', 'cancelled'])) : tab === 'past' ? query().eq('status', 'confirmed').lte('ends_at', now) : query().eq('status', 'cancelled')
     // One more than a page, to know whether there's another.
     return older.order('starts_at', { ascending: false }).order('id').range(from, from + PAGE_SIZE).returns<Row[]>()
   }
   const [{ data: listed, error: listError }, { data: past }, { data: calendarRows, error: calendarError }] = await Promise.all([
     range ? Promise.resolve({ data: null, error: null }) : list(),
-    !range && tab === 'upcoming'
+    !range && tab === 'upcoming' && !searching
       ? query().eq('status', 'confirmed').not('coaching_client_id', 'is', null).is('attended_at', null).lte('ends_at', now)
         .order('starts_at', { ascending: false }).limit(50).returns<Row[]>()
       : Promise.resolve({ data: null }),
@@ -114,8 +122,9 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       : Promise.resolve({ data: null, error: null }),
   ])
 
-  const rows = tab === 'upcoming' ? listed : listed?.slice(0, PAGE_SIZE)
-  const hasOlder = tab !== 'upcoming' && (listed?.length ?? 0) > PAGE_SIZE
+  const paged = tab !== 'upcoming' || searching
+  const rows = paged ? listed?.slice(0, PAGE_SIZE) : listed
+  const hasOlder = paged && (listed?.length ?? 0) > PAGE_SIZE
 
   let busy: Interval[] = []
   let googleError = false
@@ -130,11 +139,12 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   }
 
   const href = (o: Partial<Params> = {}) => {
-    const next: Params = { view: mine ? 'mine' : undefined, display: display === 'list' ? undefined : display, date: params.date, google: showGoogle ? '1' : undefined, tab: tab === 'upcoming' ? undefined : tab, ...o }
+    const next: Params = { view: mine ? 'mine' : undefined, display: display === 'list' ? undefined : display, date: params.date, google: showGoogle ? '1' : undefined, tab: tab === 'upcoming' ? undefined : tab, q: typed || undefined, ...o }
     const q = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][])
     return `/app/bookings${q.size ? `?${q}` : ''}`
   }
   const nowDate = new Date()
+  const stateOf = (b: Row): Tab => (b.status === 'cancelled' ? 'cancelled' : new Date(b.ends_at) <= nowDate ? 'past' : 'upcoming')
   const detailHref = (b: Row) => (b.coaching_client_id ? `/app/bookings/coaching/${b.id}` : `/app/bookings/${b.id}`)
   const events: CalendarEvent[] = (calendarRows ?? []).map((b) => ({
     id: b.id,
@@ -180,20 +190,28 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       <div className="flex flex-wrap items-center gap-3">
         <nav className="bg-muted flex w-fit gap-1 rounded-lg p-1 text-sm" aria-label="How to show bookings">
           {(['list', 'week', 'month'] as const).map((d) => (
-            <Link key={d} href={href({ display: d === 'list' ? undefined : d, date: d === 'list' ? undefined : params.date, tab: undefined })} aria-current={display === d ? 'page' : undefined}
+            <Link key={d} href={href({ display: d === 'list' ? undefined : d, date: d === 'list' ? undefined : params.date, tab: undefined, q: undefined })} aria-current={display === d ? 'page' : undefined}
               className={cn('flex items-center gap-1.5 rounded-md px-3 py-1.5', display === d ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
               {d === 'list' ? <List className="size-4" /> : d === 'week' ? <CalendarRange className="size-4" /> : <CalendarDays className="size-4" />}
               {d === 'list' ? 'List' : d === 'week' ? 'Week' : 'Month'}
             </Link>
           ))}
         </nav>
-        {!range && (
+        {!range && !searching && (
           <nav className="flex gap-1 text-sm" aria-label="Which bookings to list">
             {(Object.keys(TABS) as Tab[]).map((t) => (
               <Link key={t} href={href({ tab: t === 'upcoming' ? undefined : t })} aria-current={tab === t ? 'page' : undefined}
                 className={cn('rounded-md px-3 py-1.5', tab === t ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:text-foreground')}>{TABS[t].label}</Link>
             ))}
           </nav>
+        )}
+        {!range && (
+          <Form action="/app/bookings" role="search" className={cn('flex w-full items-center gap-2 sm:w-auto', !searching && 'sm:ml-auto')}>
+            {mine && <input type="hidden" name="view" value="mine" />}
+            <Input key={typed} type="search" name="q" defaultValue={typed} maxLength={100} placeholder="Guest name or email" aria-label="Search bookings by guest name or email" className="sm:w-56" />
+            <Button type="submit" variant="outline" size="icon" aria-label="Search"><Search /></Button>
+            {searching && <Button asChild variant="ghost"><Link href={href({ q: undefined })}>Clear</Link></Button>}
+          </Form>
         )}
         {range && (
           <div className="flex items-center gap-1">
@@ -258,17 +276,20 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       ) : !rows?.length ? (
         <Card>
           <CardHeader>
-            <CardTitle>{pageNumber > 1 ? 'Nothing older than this' : TABS[tab].empty}</CardTitle>
-            {tab === 'upcoming' && <CardDescription>{mine ? 'When someone books you through any of your accounts, it shows up here.' : 'When someone books through your link, it shows up here.'}</CardDescription>}
+            <CardTitle>{pageNumber > 1 ? 'Nothing older than this' : searching ? 'No bookings found' : TABS[tab].empty}</CardTitle>
+            {searching ? pageNumber === 1 && <CardDescription>Nobody whose name or email matches “{typed}” has booked. Try just part of it.</CardDescription> : tab === 'upcoming' && <CardDescription>{mine ? 'When someone books you through any of your accounts, it shows up here.' : 'When someone books through your link, it shows up here.'}</CardDescription>}
           </CardHeader>
         </Card>
       ) : (
         <div className="grid gap-3">
-          {rows.map((b) => (
+          {searching && <p className="text-muted-foreground text-sm">Upcoming, past and cancelled bookings matching “{typed}”, latest first.</p>}
+          {rows.map((b) => {
+            const state = stateOf(b)
+            return (
             <Card key={b.id} className="py-4">
               <CardContent className="flex flex-wrap items-start gap-4">
                 <div className="w-32 shrink-0">
-                  <p className={cn('text-sm font-medium', tab === 'cancelled' && 'text-muted-foreground line-through')}>{dayOf(b.starts_at)}</p>
+                  <p className={cn('text-sm font-medium', state === 'cancelled' && 'text-muted-foreground line-through')}>{dayOf(b.starts_at)}</p>
                   <p className="text-muted-foreground text-xs">{time.format(new Date(b.starts_at))} – {time.format(new Date(b.ends_at))}</p>
                 </div>
                 <div className="grid min-w-0 flex-1 basis-48 gap-1">
@@ -280,25 +301,27 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                   {b.guest_notes && <p className="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">“{b.guest_notes}”</p>}
                   <div className="flex flex-wrap gap-1.5">
                     {b.payment_status === 'paid' && b.price_cents && <Badge variant="accent">Paid {formatCents(b.price_cents)}</Badge>}
-                    {tab === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? 'Cancelled by the guest' : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
+                    {searching && (state !== 'cancelled' || !b.cancelled_by) && <Badge variant="outline">{TABS[state].label}</Badge>}
+                    {state === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? 'Cancelled by the guest' : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
                     {b.payment_status === 'refunded' && <Badge variant="outline">Refunded</Badge>}
                     {b.payment_status === 'refund_failed' && <Badge variant="outline" className="text-warning"><TriangleAlert /> Refund failed</Badge>}
-                    {tab === 'upcoming' && b.google_event_id && !b.calendar_sync_error && <Badge variant="outline">On Google Calendar</Badge>}
-                    {tab === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> {b.google_event_id ? 'Google Calendar is out of date' : 'Not on Google Calendar yet'}</Badge>}
+                    {state === 'upcoming' && b.google_event_id && !b.calendar_sync_error && <Badge variant="outline">On Google Calendar</Badge>}
+                    {state === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> {b.google_event_id ? 'Google Calendar is out of date' : 'Not on Google Calendar yet'}</Badge>}
                     {b.coaching_client_id && <Badge variant="outline">Coaching session</Badge>}
                     {b.coaching_client_id && tab !== 'cancelled' && <StatusBadge tone={b.credit_covered_at ? 'success' : 'warning'}>{b.credit_covered_at ? 'Covered' : 'Payment needed'}</StatusBadge>}
                     {tab === 'upcoming' && b.zoom_meeting_id && <Badge variant="outline">{b.guest_email ? 'Zoom link sent' : 'Zoom link ready'}</Badge>}
                     {tab === 'upcoming' && b.location_type === 'google_meet' && isLink(b.location_detail) && <Badge variant="outline">Google Meet link sent</Badge>}
                   </div>
-                  {tab === 'upcoming' && b.meeting_error && <p className="text-warning flex items-start gap-1.5 text-xs"><TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" /> {b.meeting_error}</p>}
+                  {state === 'upcoming' && b.meeting_error && <p className="text-warning flex items-start gap-1.5 text-xs"><TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" /> {b.meeting_error}</p>}
                 </div>
-                {tab === 'upcoming' && !b.coaching_client_id && isLink(b.location_detail) && (
+                {state === 'upcoming' && !b.coaching_client_id && isLink(b.location_detail) && (
                   <Button asChild variant="outline" size="sm"><a href={b.location_detail} target="_blank" rel="noreferrer"><Video aria-hidden="true" /> Join</a></Button>
                 )}
                 <Button asChild variant="outline" size="sm"><Link href={detailHref(b)} aria-label={`View ${b.title} with ${b.guest_name}`}>{b.coaching_client_id ? 'View session' : 'View'}</Link></Button>
               </CardContent>
             </Card>
-          ))}
+            )
+          })}
         </div>
       )}
       {(pageNumber > 1 || hasOlder) && (
