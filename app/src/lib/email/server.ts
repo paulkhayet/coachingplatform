@@ -1,11 +1,12 @@
 import 'server-only'
 import type { EmailMessage } from '@/lib/booking/emails'
+import { EMAIL_SENDER } from '@/lib/site'
 
 // App emails through Resend's API (D-052, D-056), from the verified schedulefa.st domain.
 // Without RESEND_API_KEY (e.g. a fresh local setup) emails are skipped and logged instead.
 
 const apiKey = process.env.RESEND_API_KEY ?? ''
-const FROM = 'schedulefa.st <no-reply@schedulefa.st>'
+const FROM = `schedulefa.st <${EMAIL_SENDER}>`
 
 export const isEmailConfigured = Boolean(apiKey)
 
@@ -33,7 +34,8 @@ export async function deliverEmail(to: string, message: EmailMessage, opts: { re
           // Resend drops a repeat with the same key, so a retried job can't email twice.
           ...(opts.idempotencyKey ? { 'idempotency-key': opts.idempotencyKey } : {}),
         },
-        body: JSON.stringify({ from: FROM, to: [to], subject: message.subject, html: message.html, text: message.text, ...(opts.replyTo ? { reply_to: opts.replyTo } : {}) }),
+        body: JSON.stringify({ from: FROM, to: [to], subject: message.subject, html: message.html, text: message.text, ...(opts.replyTo ? { reply_to: opts.replyTo } : {}),
+          ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content).toString('base64'), content_type: a.contentType })) } : {}) }),
         signal: AbortSignal.timeout(10_000),
       })
       if (res.ok) return 'sent'

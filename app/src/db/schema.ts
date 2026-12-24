@@ -670,6 +670,8 @@ export const bookings = pgTable(
     googleCalendarId: text('google_calendar_id'),
     googleEventId: text('google_event_id'),
     calendarSyncError: text('calendar_sync_error'),
+    // How this reaches the guest's own calendar (D-087): Google invited them, or our emails carry a calendar file.
+    guestInvite: text('guest_invite', { enum: ['google', 'file'] }),
     // Zoom pages (D-038): the meeting on the host's Zoom account; its join link is in location_detail.
     zoomMeetingId: text('zoom_meeting_id'),
     // Why this booking has no Zoom or Google Meet link, for the host.
@@ -703,6 +705,7 @@ export const bookings = pgTable(
     check('bookings_status', sql`${t.status} in ('pending_payment', 'confirmed', 'cancelled', 'expired')`),
     check('bookings_payment_status', sql`${t.paymentStatus} in ('not_required', 'pending', 'paid', 'refunded', 'refund_failed')`),
     check('bookings_cancellation_note', sql`${t.cancellationNote} is null or (${t.status} = 'cancelled' and char_length(${t.cancellationNote}) between 1 and 500)`),
+    check('bookings_guest_invite', sql`${t.guestInvite} is null or ${t.guestInvite} in ('google', 'file')`),
     check('bookings_cancelled_by', sql`${t.cancelledBy} is null or ${t.cancelledBy} in ('guest', 'business')`),
     check('bookings_answers_array', sql`jsonb_typeof(${t.answers}) = 'array'`),
     index('bookings_business_starts_idx').on(t.businessId, t.startsAt),

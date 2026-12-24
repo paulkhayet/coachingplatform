@@ -2,11 +2,13 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CircleCheck } from 'lucide-react'
+import { AddToCalendar } from '@/components/booking/add-to-calendar'
 import { MeetingDetail } from '@/components/booking/meeting-detail'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { availableStarts, bookingIdFromToken, bookingView, bookingWindow } from '@/lib/booking/server'
 import { bookingPath } from '@/lib/booking/links'
+import { guestMeetingDetail } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange, refundOnCancel } from '@/lib/booking/policy'
 import { LocalTime } from '@/app/b/[business]/[page]/booked/[id]/local-time'
 import { cancelAsGuest, rescheduleAsGuest } from './actions'
@@ -58,6 +60,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
           <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
           {booking.cancellationNote && <p className="break-words whitespace-pre-line">{view.hostName}: “{booking.cancellationNote}”</p>}
           {booking.status === 'confirmed' && <MeetingDetail booking={booking} hostName={view.hostName} />}
+          {changeable && booking.guestInvite !== 'google' && <AddToCalendar booking={booking} hostName={view.hostName} location={guestMeetingDetail(booking, view.hostName)} fileUrl={`/m/${token}/calendar.ics`} />}
           {!changeable && booking.status === 'confirmed' && <p className="text-muted-foreground">This has started or finished, so it can’t be changed here.</p>}
         </CardContent>
       </Card>

@@ -1,0 +1,53 @@
+# Goal: finish the scheduler features
+
+Work through the list in order. It runs from most to least useful, so stopping partway is fine.
+Background: `docs/PIVOT_AUDIT.md` (Progress), `docs/PRODUCT_PLAN.md` (decisions D-077 to D-086), `app/README.md`.
+
+## List
+
+Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how it was checked.
+
+- [x] 1. **Add to calendar.** Guests and hosts get a calendar file with the confirmation, reschedule and cancellation emails, and an "Add to calendar" link on the confirmation page. Most hosts can't connect Google until Google approves the app. No duplicate event when Google already sent an invitation.
+  - Done (D-087). Checked with unit and database tests (new, moved, cancelled, Google connected, Google down) and a real guest booking on dev at both widths, including the downloaded file. Not checked: how Gmail, Outlook and Apple Mail show the emailed file, because dev can't send email.
+- [ ] 2. **Host picks a new time.** From a booking's page the host moves it to another free time, with an optional message. The guest is emailed, and the calendar event and meeting link are kept up to date.
+- [ ] 3. **Hours for one date.** Set different or extra hours on a chosen date, on top of weekly hours and time off. Covered by slot tests, including clock changes.
+- [ ] 4. **Daily limit.** An optional most-bookings-per-day on an event type, which holds when two people book at once.
+- [ ] 5. **Guest phone number.** Phone-call event types ask for it. It shows on the booking, in the host's email and in the CSV.
+- [ ] 6. **Repairs in the background.** Retry calendar updates that failed, clear unpaid holds that ran out, and email the host once when Google needs reconnecting.
+- [ ] 7. **Search bookings** by guest name or email, across upcoming, past and cancelled.
+- [ ] 8. **Handing bookings over.** When someone leaves a team, the owner can give their upcoming bookings to someone who is free, instead of cancelling them. Guests are told.
+- [ ] 9. **Meetings that need everyone.** A team event type that offers only times when all its hosts are free, and blocks all of them. Update the landing page FAQ, which says this isn't possible yet.
+- [ ] 10. **Website embed.** A snippet that shows a booking page on another site. Only booking pages may be framed; the rest of the app stays protected.
+- [ ] 11. **Search and sharing basics.** Sitemap, robots file and a share image for the home page. Booking pages stay out of search results unless they already appear there on purpose.
+
+## Rules
+
+- **Branch:** work on `goal/scheduler-features`, made from `main`. One commit per finished item. Never push, merge to `main`, deploy or open a pull request.
+- **Databases:** only the dev Supabase project (`agfwvmihdjmwftbvlefh`). Never production, never another project. New migrations are allowed on dev if they only add things; never edit one that's already applied, and never drop or rewrite data.
+- **Secrets:** never print, move or commit keys. Leave `.mcp.json` out of commits.
+- **Money and messages:** Stripe test mode only, with Stripe's test cards. No email to real people. Use example.com addresses.
+- **Test accounts:** throwaway accounts on dev are fine. Delete them afterwards, along with test bookings, and leave Paul's own data as it was.
+- **Coaching stays hidden.** No coaching words or screens where people can see them, and don't break the coaching code or its tests.
+- **Scope:** only what's on the list. No new paid services, and no new packages unless an item can't be done without one. Write other ideas under "Noticed" below.
+- **Decisions:** don't stop to ask. Pick the simplest sensible option and write it under "Decisions for Paul". If an item truly needs him, mark it blocked and go on to the next.
+- **Copy:** plain, short, and only what works today. Free, Pro and Team limits are in `app/src/lib/billing/plans.ts`; new features are on every plan unless they need a team.
+- **Cost:** work directly, without subagents. Read only what an item needs.
+
+## Before each commit
+
+From `app/`: `npm run typecheck`, `npx vitest run --project unit`, `npx vitest run --project db` and, with the dev server stopped, `npm run build`. New behaviour gets tests. Anything people can see is also tried in the browser on localhost:3100, at desktop and phone width.
+
+The database tests need a throwaway Postgres in `TEST_DATABASE_URL`, never Supabase. To make one with Homebrew's Postgres 14 (`/opt/homebrew/opt/postgresql@14/bin`), in a temporary folder:
+
+```bash
+initdb -D pgdata -U postgres && pg_ctl -D pgdata -o "-p 55432" -l pg.log start && createdb -h localhost -p 55432 -U postgres sf_test
+```
+
+Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and stop it at the end.
+
+## Decisions for Paul
+
+- **1. Who gets a file.** Guests get either Google's invitation or our file, never both. A host whose Google Calendar is connected gets no file. When a host cancels a booking themselves they get no email, as before, so someone who added it by hand has to remove it by hand.
+- **1. Links.** The confirmation page offers Google, Outlook and "Apple or other" (the file). The guest's private link is in the file, but not in the Google and Outlook links.
+
+## Noticed

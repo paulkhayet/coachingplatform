@@ -48,6 +48,15 @@ describe('sending email (D-079)', () => {
     expect(await deliver()).toBe('sent')
   })
 
+  it('sends calendar files with it (D-087)', async () => {
+    answers(200)
+    vi.useRealTimers()
+    expect(await deliverEmail('jo@example.com', { ...message, attachments: [{ filename: 'invite.ics', content: 'BEGIN:VCALENDAR é', contentType: 'text/calendar; method=REQUEST' }] })).toBe('sent')
+    const [attachment] = JSON.parse(resend.mock.lastCall![1]!.body as string).attachments
+    expect(attachment).toMatchObject({ filename: 'invite.ics', content_type: 'text/calendar; method=REQUEST' })
+    expect(Buffer.from(attachment.content, 'base64').toString('utf8')).toBe('BEGIN:VCALENDAR é')
+  })
+
   it('knows an email that will never be accepted from a problem of ours', async () => {
     answers(422)
     expect(await deliver({ idempotencyKey: 'k' })).toBe('refused')

@@ -1,0 +1,2 @@
+ALTER TABLE "bookings" ADD COLUMN "guest_invite" text;--> statement-breakpoint
+ALTER TABLE "bookings" ADD CONSTRAINT "bookings_guest_invite" CHECK ("bookings"."guest_invite" is null or "bookings"."guest_invite" in ('google', 'file'));

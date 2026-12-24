@@ -281,6 +281,13 @@
       "when": 1798142297975,
       "tag": "0039_team_seats",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798153192354,
+      "tag": "0040_guest_calendar_files",
+      "breakpoints": true
     }
   ]
 }

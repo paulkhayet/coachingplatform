@@ -1,4 +1,5 @@
 import { CONTACT_EMAIL } from '@/lib/site'
+import type { CalendarAttachment } from './calendar-file'
 
 // Booking emails (D-056). Pure templates: each returns a subject plus plain-text and HTML bodies.
 
@@ -6,6 +7,7 @@ export interface EmailMessage {
   subject: string
   text: string
   html: string
+  attachments?: CalendarAttachment[]
 }
 
 export interface CallDetails {
@@ -24,6 +26,8 @@ export interface CallDetails {
   logoUrl?: string | null
   /** Leaves out “Sent by schedulefa.st” (D-083). */
   hideBranding?: boolean
+  /** The email carries a calendar file (D-087). */
+  calendarFile?: boolean
 }
 
 /** Who an email is from: the business's logo (or its name, without one) heads the message. */
@@ -79,15 +83,17 @@ function detailRows(d: CallDetails): [string, string][] {
 const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.logoUrl, hideBranding: d.hideBranding })
 
 const changeFooter = (d: CallDetails) => (d.manageUrl ? 'You can reschedule or cancel with the button above until it starts. Reply to this email to reach the host.' : 'Reply to this email to reach the host.')
+/** For emails that carry a calendar file: what it's for. */
+const fileFooter = (d: CallDetails) => (d.calendarFile ? ' If this isn’t on your calendar yet, open the attached file to add it.' : '')
 
 export function guestConfirmation(d: CallDetails): EmailMessage {
   const subject = `Booked: ${d.title} with ${d.businessName}`
-  return { subject, ...render(`You’re booked, ${d.guestName}`, [`Your ${d.title} with ${d.businessName} is confirmed.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d), brandOf(d)) }
+  return { subject, ...render(`You’re booked, ${d.guestName}`, [`Your ${d.title} with ${d.businessName} is confirmed.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
 export function guestRescheduled(d: CallDetails): EmailMessage {
   const subject = `New time: ${d.title} with ${d.businessName}`
-  return { subject, ...render('Your booking has a new time', [`Your ${d.title} with ${d.businessName} has moved.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d), brandOf(d)) }
+  return { subject, ...render('Your booking has a new time', [`Your ${d.title} with ${d.businessName} has moved.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
 export function guestReminder(d: CallDetails): EmailMessage {
@@ -124,7 +130,7 @@ export function guestCancelled(d: CallDetails, by: 'guest' | 'business', refund:
 
 export function hostNewBooking(d: CallDetails & { guestEmail: string | null; staffBooked?: boolean; extras: [string, string][] }): EmailMessage {
   const subject = `New booking: ${d.title} with ${d.guestName}`
-  return { subject, ...render(d.staffBooked ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, 'See all bookings in schedulefa.st → Bookings.') }
+  return { subject, ...render(d.staffBooked ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
 }
 
 export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: boolean }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {

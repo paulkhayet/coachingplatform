@@ -19,6 +19,7 @@ import {
   type BookingPage,
 } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
+import { EMAIL_SENDER } from '@/lib/site'
 import { onPaidPlan, workspacePlan } from '@/lib/billing/server'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { isTimeZone } from '@/lib/time-zones'
@@ -31,11 +32,12 @@ import { getConnection } from '@/lib/google/server'
 import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
 import { createZoomMeeting, deleteZoomMeeting, updateZoomMeeting } from '@/lib/zoom/server'
+import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
 import { bookingPath } from './links'
 import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail } from './meeting'
 import { formatAnswer } from './questions'
 import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, refundOnCancel, verifyManageToken } from './policy'
-import { familySessionEmail, guestCancelled, guestConfirmation, guestReminder, guestRescheduled, hostGuestChange, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails } from './emails'
+import { familySessionEmail, guestCancelled, guestConfirmation, guestReminder, guestRescheduled, hostGuestChange, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails, type EmailMessage } from './emails'
 import type { GuestBookingInput } from './schemas'
 
 // Public booking (D-049, D-056). Guests have no account, so these run with the server's own database
@@ -584,7 +586,48 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
     logoUrl: businessLogoUrl(c.business.logoPath),
     hideBranding: c.hideBranding,
+    calendarFile: forGuest ? guestGetsFile(c.booking) : hostGetsFile(c.booking),
   }
+}
+
+// ── Calendar files (D-087) ───────────────────────────────────────────────────────────────────────────
+
+/** Guests hear from Google Calendar or get a file from us, never both, or the booking would be on their calendar twice. */
+const guestGetsFile = (b: Booking) => b.guestInvite === 'file'
+/** A host whose Google Calendar has the booking, or is due to get it, needs no file. */
+const hostGetsFile = (b: Booking) => b.guestInvite === 'file' && !b.googleEventId && !b.calendarSyncError
+
+function calendarEntry(c: Ctx, forGuest: boolean): CalendarEntry {
+  const b = c.booking
+  const host = c.hostName ?? c.business.name
+  const manage = forGuest && !b.coachingClientId ? manageUrl(b.id) : undefined
+  return {
+    bookingId: b.id,
+    createdAt: b.createdAt,
+    start: b.startsAt,
+    end: b.endsAt,
+    summary: `${b.title} with ${forGuest ? host : b.guestName}`,
+    description: forGuest ? [`Booked with ${c.business.name}.`, ...(manage ? [`Reschedule or cancel: ${manage}`] : [])].join('\n') : eventDescription(c),
+    location: forGuest ? guestMeetingDetail(b, host) : b.locationDetail,
+    organizer: { name: host, email: c.hostEmail, sentBy: EMAIL_SENDER },
+    attendee: forGuest && b.guestEmail ? { name: b.guestName, email: b.guestEmail } : null,
+  }
+}
+
+const attach = (message: EmailMessage, file: CalendarAttachment | false): EmailMessage => (file ? { ...message, attachments: [file] } : message)
+const guestFile = (c: Ctx, method: CalendarMethod, at: Date) => guestGetsFile(c.booking) && calendarAttachment(calendarEntry(c, true), method, at)
+const hostFile = (c: Ctx, method: CalendarMethod, at: Date) => hostGetsFile(c.booking) && calendarAttachment(calendarEntry(c, false), method, at)
+
+/** Google didn't invite the guest, so their emails carry a file from now on, even if Google can be reached later. */
+async function settleGuestInvite(bookingId: string) {
+  await adminDb().update(bookings).set({ guestInvite: 'file' })
+    .where(and(eq(bookings.id, bookingId), isNull(bookings.guestInvite), isNull(bookings.googleEventId), isNotNull(bookings.guestEmail)))
+}
+
+/** For the guest to download. Null once it's cancelled. */
+export async function guestCalendarFile(bookingId: string, now = new Date()) {
+  const c = await context(bookingId)
+  return c?.booking.status === 'confirmed' ? calendarFile(calendarEntry(c, true), 'publish', now) : null
 }
 
 /**
@@ -659,7 +702,8 @@ const eventFor = (c: Ctx) => ({
   start: c.booking.startsAt,
   end: c.booking.endsAt,
   timeZone: guestZone(c.booking) ?? c.business.timezone,
-  attendees: c.booking.guestEmail ? [{ email: c.booking.guestEmail, displayName: c.booking.guestName }] : [],
+  // Someone who already got a calendar file from us isn't invited again.
+  attendees: c.booking.guestEmail && c.booking.guestInvite !== 'file' ? [{ email: c.booking.guestEmail, displayName: c.booking.guestName }] : [],
   bookingId: c.booking.id,
   notify: true,
 })
@@ -685,6 +729,7 @@ async function addToGoogleCalendar(c: Ctx) {
       googleCalendarId: destination,
       googleEventId: event.id,
       calendarSyncError: null,
+      guestInvite: b.guestInvite ?? (b.guestEmail ? 'google' : null),
       ...(meet ? (event.meetUrl ? { locationDetail: event.meetUrl, meetingError: null } : { meetingError: NO_MEET_LINK.failed }) : {}),
     })
   } catch (error) {
@@ -702,16 +747,17 @@ export async function afterConfirmed(bookingId: string) {
   await addZoomMeeting(first)
   const linked = first.booking.locationType === 'zoom' ? ((await context(bookingId)) ?? first) : first
   await addToGoogleCalendar(linked)
-  // A Google Meet link comes from the calendar event, so the emails need the booking as it is now.
-  const c = linked.booking.locationType === 'google_meet' ? ((await context(bookingId)) ?? linked) : linked
+  await settleGuestInvite(bookingId)
+  // The calendar event may have brought a Google Meet link, and decides who gets a calendar file.
+  const c = (await context(bookingId)) ?? linked
   const b = c.booking
-  if (b.guestEmail) await sendEmail(b.guestEmail, guestConfirmation(details(c, true)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
+  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
   await emailFamily(c, 'booked', `confirm:${b.id}`)
   if (c.hostEmail) {
     const extras: [string, string][] = []
     for (const a of b.answers) extras.push([a.label, formatAnswer(a.value)])
     if (b.guestNotes) extras.push(['Note', b.guestNotes])
-    await sendEmail(c.hostEmail, hostNewBooking({ ...details(c, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), extras }), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}` })
+    await sendEmail(c.hostEmail, attach(hostNewBooking({ ...details(c, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), extras }), hostFile(c, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}` })
   }
 }
 
@@ -778,11 +824,11 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
     if (b.guestEmail) {
       const call = details(c, true)
       const message = b.unpaidCancelled ? reservationPaymentCancelled(call) : guestCancelled(call, by, decision, b.cancellationNote)
-      await sendEmail(b.guestEmail, message, { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}` })
+      await sendEmail(b.guestEmail, attach(message, guestFile(c, 'cancel', b.cancelledAt ?? new Date())), { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}` })
     }
     // Guardians only heard about sessions that were covered and confirmed, so only those get a cancellation.
     if (b.creditCoveredAt && !b.unpaidCancelled) await emailFamily(c, 'cancelled', `cancel:${b.id}`)
-    if (by === 'guest' && c.hostEmail) await sendEmail(c.hostEmail, hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail }, 'cancelled', decision), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${b.id}` })
+    if (by === 'guest' && c.hostEmail) await sendEmail(c.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail }, 'cancelled', decision), hostFile(c, 'cancel', b.cancelledAt ?? new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${b.id}` })
   }
 }
 
@@ -827,8 +873,9 @@ export async function afterBookingMoved(moved: Booking) {
   if (!c || c.booking.status !== 'confirmed' || c.booking.startsAt.getTime() !== moved.startsAt.getTime()) return
   // Booked before the host connected Google Calendar: this is a chance to get its Meet link.
   const addNow = c.booking.locationType === 'google_meet' && !c.booking.googleEventId
-  if (addNow) {
-    await addToGoogleCalendar(c)
+  if (addNow) await addToGoogleCalendar(c)
+  if (addNow || !c.booking.guestInvite) {
+    await settleGuestInvite(moved.id)
     c = (await context(moved.id)) ?? c
   }
   const b = c.booking
@@ -851,10 +898,11 @@ export async function afterBookingMoved(moved: Booking) {
       await db.update(bookings).set({ calendarSyncError: 'Couldn’t move this booking in Google Calendar.' }).where(eq(bookings.id, b.id))
     }
   }
-  const stamp = Date.now()
-  if (b.guestEmail) await sendEmail(b.guestEmail, guestRescheduled(details(c, true)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}` })
+  const at = new Date()
+  const stamp = at.getTime()
+  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestRescheduled(details(c, true)), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}` })
   await emailFamily(c, 'moved', `moved:${b.id}:${stamp}`)
-  if (c.hostEmail) await sendEmail(c.hostEmail, hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail, staffMoved: Boolean(b.coachingClientId) }, 'rescheduled'), { replyTo: b.guestEmail, idempotencyKey: `host-moved:${b.id}:${stamp}` })
+  if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail, staffMoved: Boolean(b.coachingClientId) }, 'rescheduled'), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `host-moved:${b.id}:${stamp}` })
 }
 
 /**

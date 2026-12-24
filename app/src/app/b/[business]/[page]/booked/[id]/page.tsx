@@ -3,11 +3,13 @@ import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
 import { CircleCheck, Loader, Mail } from 'lucide-react'
+import { AddToCalendar } from '@/components/booking/add-to-calendar'
 import { MeetingDetail } from '@/components/booking/meeting-detail'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, syncCheckout } from '@/lib/booking/server'
 import { bookingPath } from '@/lib/booking/links'
+import { guestMeetingDetail } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { LocalTime } from './local-time'
 
@@ -87,6 +89,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
         {booking.paymentStatus === 'paid' && booking.priceCents && <p className="text-muted-foreground">{formatCents(booking.priceCents)} paid by card.</p>}
         {booking.paymentStatus === 'refunded' && <p className="text-muted-foreground">Refunded in full.</p>}
         {!cancelled && <MeetingDetail booking={booking} hostName={view.hostName} />}
+        {!cancelled && <AddToCalendar booking={booking} hostName={view.hostName} location={guestMeetingDetail(booking, view.hostName)} fileUrl={`/m/${token}/calendar.ics`} />}
         {manage && <Button asChild variant="outline" className="justify-self-start"><a href={manage}>Reschedule or cancel</a></Button>}
         <Link href={bookingPath(business)} className="text-primary text-xs hover:underline">Back to {view.business.name}</Link>
       </CardContent>
