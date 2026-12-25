@@ -37,12 +37,13 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   const now = new Date()
   const changeable = booking.status === 'confirmed' && guestCanChange(booking.startsAt, now)
 
-  let starts: string[] = []
   const only = cancelOnlyFor(booking)
-  if (changeable && page && !only) {
+  // Checking calendars can take a moment, so this is sent on its own once it's known, and the page doesn't wait for it.
+  const otherTimes = async () => {
+    if (!page) return []
     const { from, to } = bookingWindow(page, now)
     const result = await availableStarts(pageForMoving(page, booking), from, to, now, { ignoreBookingId: booking.id, hosts: await bookingHosts(booking), recent: true })
-    starts = result.calendarUnavailable ? [] : result.starts.filter((s) => s.getTime() !== booking.startsAt.getTime()).map((s) => s.toISOString())
+    return result.calendarUnavailable ? [] : result.starts.filter((s) => s.getTime() !== booking.startsAt.getTime()).map((s) => s.toISOString())
   }
 
   const paid = booking.paymentStatus === 'paid'
@@ -117,7 +118,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
         {cancelled && <Button asChild variant="outline" className="justify-self-center"><Link href={bookingPath(view.business.slug)}>Choose another time</Link></Button>}
         {changeable && (
           <ManageActions
-            move={only ? undefined : { starts, note: paid ? 'There’s no extra charge.' : undefined, action: rescheduleAsGuest.bind(null, token) }}
+            move={only ? undefined : { starts: otherTimes(), note: paid ? 'There’s no extra charge.' : undefined, action: rescheduleAsGuest.bind(null, token) }}
             cancel={{
               label: only === 'place' ? 'Cancel your place' : undefined,
               why: only === 'place' ? 'To come at another time, cancel this one and book again.' : only ? 'The host agreed to this time. For another one, reply to your confirmation email, or cancel this and ask again.' : undefined,

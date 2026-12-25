@@ -1,4 +1,13 @@
+import { CalendarX2 } from 'lucide-react'
+
 /** Shown on someone's website when the event type has been turned off or taken down. */
 export default function EmbedNotFound() {
-  return <p className="text-muted-foreground p-6 text-center text-sm">Online booking isn’t available here right now.</p>
+  return (
+    <main className="p-1">
+      <div className="bg-card text-muted-foreground grid justify-items-center gap-3 rounded-xl border px-5 py-10 text-center text-sm">
+        <CalendarX2 aria-hidden="true" className="size-6 opacity-70" />
+        <p className="max-w-xs text-balance">Online booking isn’t available here right now.</p>
+      </div>
+    </main>
+  )
 }

@@ -1,9 +1,12 @@
+import { Suspense } from 'react'
 import { CalendarX2, CircleHelp, Clock, CreditCard, MapPin, Phone, Users, Video } from 'lucide-react'
 import Link from 'next/link'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Bar } from '@/components/ui/loading'
 import { GuestFrame } from '@/components/booking/guest-frame'
+import { SlotsLoading } from '@/components/booking/time-grid'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { availableStartsFor, bookingWindow, groupStarts, paymentAccount, type findPublicPage } from '@/lib/booking/server'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
@@ -27,15 +30,13 @@ function Fact({ icon: Icon, children }: { icon: React.ComponentType<{ className?
   return <span className="flex items-start gap-2.5"><Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0">{children}</span></span>
 }
 
-/** An event type's page, with its open times. `embedded` is for inside someone else's website (D-096). */
-export async function BookingPageView({ pub, prefill, paymentCancelled = false, embedded = false }: { pub: NonNullable<Awaited<ReturnType<typeof findPublicPage>>>; prefill: Prefill; paymentCancelled?: boolean; embedded?: boolean }) {
+type View = { pub: NonNullable<Awaited<ReturnType<typeof findPublicPage>>>; prefill: Prefill; paymentCancelled?: boolean; embedded?: boolean }
+
+/** An event type's page. `embedded` is for inside someone else's website (D-096). */
+export async function BookingPageView({ pub, prefill, paymentCancelled = false, embedded = false }: View) {
   const options = lengthOptions(pub.page)
   const price = priceText(options)
   const paymentsOff = price !== null && !(await paymentAccount(pub.business.id))
-  const { from, to } = bookingWindow(pub.page)
-  const group = pub.page.places && !paymentsOff ? await groupStarts(pub.page, from, to, new Date(), { recent: true }) : null
-  const found = paymentsOff ? [] : group ? [group] : await availableStartsFor(pub.page, options.map((o) => o.minutes), from, to, new Date(), { recent: true })
-  const nothing = found.every((f) => f.starts.length === 0)
   const W = where[pub.page.locationType]
   const personal = pub.business.kind === 'personal'
   const asks = pub.page.needsApproval && !pub.page.places
@@ -66,6 +67,29 @@ export async function BookingPageView({ pub, prefill, paymentCancelled = false, 
       {pub.page.description && <p className="text-sm break-words whitespace-pre-line">{pub.page.description}</p>}
     </>
   )
+  // Checking calendars can take a moment, so the rest of the page doesn't wait for it.
+  return (
+    <Suspense fallback={
+      <GuestFrame boxed={embedded} side={<>{info}{details}</>}>
+        <div className="grid gap-5">
+          <h2 className="text-lg font-semibold tracking-tight">Select a date & time</h2>
+          {options.length > 1 && <div aria-hidden="true" className="grid animate-pulse gap-2"><Bar className="w-40" /><Bar className="h-11 w-72 rounded-md" /></div>}
+          <SlotsLoading />
+        </div>
+      </GuestFrame>
+    }>
+      <Times {...{ pub, prefill, paymentCancelled, embedded, paymentsOff, asks, info, details }} />
+    </Suspense>
+  )
+}
+
+/** The same page once its open times are known. */
+async function Times({ pub, prefill, paymentCancelled, embedded = false, paymentsOff, asks, info, details }: View & { paymentsOff: boolean; asks: boolean; info: React.ReactNode; details: React.ReactNode }) {
+  const options = lengthOptions(pub.page)
+  const { from, to } = bookingWindow(pub.page)
+  const group = pub.page.places && !paymentsOff ? await groupStarts(pub.page, from, to, new Date(), { recent: true }) : null
+  const found = paymentsOff ? [] : group ? [group] : await availableStartsFor(pub.page, options.map((o) => o.minutes), from, to, new Date(), { recent: true })
+  const nothing = found.every((f) => f.starts.length === 0)
   const unavailable = paymentsOff
     ? `This can’t be booked online right now. Please contact ${pub.business.name}.`
     : nothing && found.some((f) => f.calendarUnavailable)

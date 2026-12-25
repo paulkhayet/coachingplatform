@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ArrowRight, Circle, CircleCheck, ExternalLink } from 'lucide-react'
+import { ArrowRight, CalendarCheck, Circle, CircleCheck, ExternalLink } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -185,7 +185,10 @@ export default async function TodayPage() {
             </CardHeader>
             <CardContent className="grid gap-4">
               {upcoming.length === 0
-                ? <p className="text-muted-foreground -mt-3 text-sm">Nothing booked yet. Share your link, and bookings show up here.</p>
+                ? <div className="grid justify-items-center gap-3 py-8 text-center text-sm">
+                  <span aria-hidden="true" className="bg-muted text-muted-foreground grid size-11 place-items-center rounded-full"><CalendarCheck className="size-5" /></span>
+                  <p className="text-muted-foreground max-w-xs text-balance"><span className="text-foreground block font-medium">Nothing booked yet</span> Share your link, and bookings show up here.</p>
+                </div>
                 : <>
                   <BookingDays bookings={upcoming} timeZone={tz} now={now} />
                   <Link href="/app/bookings" className="text-primary flex items-center gap-1 justify-self-start text-sm font-medium hover:underline">All bookings <ArrowRight className="size-4" /></Link>

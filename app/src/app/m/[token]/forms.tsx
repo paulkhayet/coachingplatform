@@ -1,10 +1,10 @@
 'use client'
 
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { Suspense, use, useActionState, useEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { TimeGrid, useGuestTimezone } from '@/components/booking/time-grid'
+import { SlotsLoading, TimeGrid, useGuestTimezone } from '@/components/booking/time-grid'
 import { timeZoneLabel } from '@/lib/time-zones'
 import type { ManageState } from './actions'
 
@@ -14,7 +14,7 @@ type Cancel = (prev: ManageState) => Promise<ManageState>
 /** What a guest can do with their booking. Each opens in place, so the page starts with the booking and nothing else. */
 export function ManageActions({ move, cancel }: {
   /** Left out when they can cancel but not move it. */
-  move?: { starts: string[]; note?: string; action: Change }
+  move?: { /** Still on its way when the page is shown. */ starts: Promise<string[]>; note?: string; action: Change }
   cancel: { label?: string; confirm?: string; /** Why it can only be cancelled. */ why?: string; refundNote?: string; action: Cancel }
 }) {
   const [open, setOpen] = useState<'move' | 'cancel' | null>(null)
@@ -22,7 +22,7 @@ export function ManageActions({ move, cancel }: {
   if (open === 'move' && move) {
     return (
       <Section title="Reschedule" note={`Pick a new time. ${move.note ?? ''}`} onBack={() => setOpen(null)}>
-        <RescheduleForm starts={move.starts} action={move.action} />
+        <Suspense fallback={<SlotsLoading />}><RescheduleForm times={move.starts} action={move.action} /></Suspense>
       </Section>
     )
   }
@@ -61,7 +61,8 @@ function Section({ title, note, onBack, children }: { title: string; note: strin
   )
 }
 
-function RescheduleForm({ starts, action }: { starts: string[]; action: Change }) {
+function RescheduleForm({ times, action }: { times: Promise<string[]>; action: Change }) {
+  const starts = use(times)
   const [state, formAction, pending] = useActionState<ManageState, FormData>(action, {})
   const tz = useGuestTimezone()
   const [chosen, setChosen] = useState<string | null>(null)

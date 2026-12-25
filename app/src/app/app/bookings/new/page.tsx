@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { LinkLine } from '@/components/ui/link-pending'
 import { PageHeader } from '@/components/ui/page-header'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { formatCents } from '@/lib/booking/policy'
@@ -28,7 +29,7 @@ function Choices({ label, choices }: { label: string; choices: Choice[] }) {
       <div className="flex flex-wrap gap-2">
         {choices.map((c) => (
           <Link key={c.href} href={c.href} scroll={false} prefetch={false} aria-current={c.current ? 'true' : undefined}
-            className={cn('max-w-full rounded-md border px-3 py-1.5 text-sm break-words transition-colors', c.current ? 'border-primary bg-primary text-primary-foreground' : 'hover:border-primary/50')}>{c.label}</Link>
+            className={cn('relative max-w-full rounded-md border px-3 py-1.5 text-sm break-words transition-colors', c.current ? 'border-primary bg-primary text-primary-foreground' : 'hover:border-primary/50')}>{c.label}<LinkLine /></Link>
         ))}
       </div>
     </nav>

@@ -1,25 +1,13 @@
 'use client'
 
-import { useEffect } from 'react'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { WentWrong, type Problem } from '@/components/went-wrong'
 
-/** Shown inside the app's layout (sidebar intact) when a page or action fails unexpectedly. */
-export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  useEffect(() => { console.error(error) }, [error])
+/** Inside the app's layout, so the menu is still there when a page or action fails. */
+export default function AppError(problem: Problem) {
   return (
-    <div className="grid max-w-xl gap-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Something went wrong</h1>
-      <Alert variant="destructive">
-        <AlertDescription>
-          That didn’t work. Your other changes are safe. Try again, and if it keeps happening, reload the page.
-          {error.digest && <span className="text-muted-foreground mt-1 block text-xs">Reference: {error.digest}</span>}
-        </AlertDescription>
-      </Alert>
-      <div className="flex gap-2">
-        <Button onClick={() => reset()}>Try again</Button>
-        <Button variant="outline" onClick={() => window.location.reload()}>Reload page</Button>
-      </div>
-    </div>
+    <Card className="mx-auto mt-4 max-w-md py-10 md:mt-16">
+      <CardContent><WentWrong {...problem}>What you’d already saved is safe. If it keeps happening, reload the page.</WentWrong></CardContent>
+    </Card>
   )
 }

@@ -6,19 +6,23 @@ import { BookingDays, RequestList, type BookingItem } from '@/components/booking
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CopyButton } from '@/components/copy-button'
 import { PhoneLink } from '@/components/phone-link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
+import { LinkIcon, LinkLine, SearchIcon } from '@/components/ui/link-pending'
 import { PageHeader } from '@/components/ui/page-header'
 import { Segments } from '@/components/ui/segments'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageBookings } from '@/lib/roles'
 import { placesTaken } from '@/lib/booking/group'
+import { bookingPath } from '@/lib/booking/links'
 import { isLink } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import type { BookingAnswer, BookingStatus } from '@/db/schema'
+import { siteUrl } from '@/lib/env'
 import { timeZoneLabel } from '@/lib/time-zones'
 import { cn } from '@/lib/utils'
 import { calendarRange, parseKey, sameDay, shiftAnchor, toKey, todayIn, type CalendarDisplay } from '@/lib/calendar-view'
@@ -73,9 +77,9 @@ type Params = { view?: string; display?: string; date?: string; google?: string;
 // Past and cancelled bookings only ever grow, so they come a page at a time, newest first (D-082).
 const PAGE_SIZE = 25
 const TABS = {
-  upcoming: { label: 'Upcoming', empty: 'No upcoming bookings' },
-  past: { label: 'Past', empty: 'No past bookings yet' },
-  cancelled: { label: 'Cancelled', empty: 'No cancelled bookings' },
+  upcoming: { label: 'Upcoming', empty: 'No upcoming bookings', next: 'Share your link. When someone books, it shows up here.' },
+  past: { label: 'Past', empty: 'No past bookings yet', next: 'Bookings move here once they’re over.' },
+  cancelled: { label: 'Cancelled', empty: 'No cancelled bookings', next: 'If you or a guest cancels one, it’s kept here.' },
 } as const
 type Tab = keyof typeof TABS
 
@@ -259,14 +263,14 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
             <nav className="flex gap-1 text-sm @max-2xl:w-full" aria-label="Which bookings to list">
               {(Object.keys(TABS) as Tab[]).map((t) => (
                 <Link key={t} href={href({ tab: t === 'upcoming' ? undefined : t })} aria-current={tab === t ? 'page' : undefined}
-                  className={cn('flex min-h-9 items-center rounded-md px-3 transition-colors', tab === t ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:text-foreground')}>{TABS[t].label}</Link>
+                  className={cn('relative flex min-h-9 items-center rounded-md px-3 transition-colors', tab === t ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:text-foreground')}>{TABS[t].label}<LinkLine /></Link>
               ))}
             </nav>
           )}
           {range && (
             <div className="flex items-center gap-1">
-              <Button asChild variant="outline" size="icon-sm"><Link href={href({ date: toKey(shiftAnchor(display as 'week' | 'month', anchor, -1)) })} aria-label={`Previous ${display}`}><ChevronLeft /></Link></Button>
-              <Button asChild variant="outline" size="icon-sm"><Link href={href({ date: toKey(shiftAnchor(display as 'week' | 'month', anchor, 1)) })} aria-label={`Next ${display}`}><ChevronRight /></Link></Button>
+              <Button asChild variant="outline" size="icon-sm"><Link href={href({ date: toKey(shiftAnchor(display as 'week' | 'month', anchor, -1)) })} aria-label={`Previous ${display}`}><LinkIcon><ChevronLeft /></LinkIcon></Link></Button>
+              <Button asChild variant="outline" size="icon-sm"><Link href={href({ date: toKey(shiftAnchor(display as 'week' | 'month', anchor, 1)) })} aria-label={`Next ${display}`}><LinkIcon><ChevronRight /></LinkIcon></Link></Button>
               {/* On a phone there’s only room for it when it does something. */}
               <Button asChild variant="ghost" size="sm" className={cn(range.days.some((d) => sameDay(d, today)) && '@max-2xl:hidden')}><Link href={href({ date: undefined })}>Today</Link></Button>
               <h2 className="ml-1 font-semibold @max-2xl:text-sm">{rangeLabel}</h2>
@@ -290,7 +294,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           {!range && (
             <Form action="/app/bookings" role="search" className={cn('flex min-w-0 flex-1 items-center gap-2 @2xl:max-w-64', searching ? '@2xl:mr-auto' : '@2xl:ml-auto')}>
               {mine && <input type="hidden" name="view" value="mine" />}
-              <Input key={typed} type="search" name="q" before={<Search className="size-4" aria-hidden="true" />} defaultValue={typed} maxLength={100} enterKeyHint="search" placeholder="Name or email" aria-label="Search bookings by guest name or email" />
+              <Input key={typed} type="search" name="q" before={<SearchIcon className="size-4"><Search className="size-4" aria-hidden="true" /></SearchIcon>} defaultValue={typed} maxLength={100} enterKeyHint="search" placeholder="Name or email" aria-label="Search bookings by guest name or email" />
               {searching && <Button asChild variant="ghost"><Link href={href({ q: undefined })}>Clear</Link></Button>}
             </Form>
           )}
@@ -357,8 +361,10 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       {listError ? (
         <Alert variant="destructive"><AlertDescription>Couldn’t load your bookings. Refresh the page to try again.</AlertDescription></Alert>
       ) : !rows?.length ? (
-        <Empty icon={searching ? Search : CalendarCheck} title={pageNumber > 1 ? 'Nothing older than this' : searching ? 'No bookings found' : TABS[tab].empty}>
-          {searching ? pageNumber === 1 && <>Nobody whose name or email matches “{typed}” has booked. Try just part of it.</> : tab === 'upcoming' && (mine ? 'When someone books you through any of your accounts, it shows up here.' : 'When someone books through your link, it shows up here.')}
+        <Empty icon={searching ? Search : CalendarCheck} title={pageNumber > 1 ? 'Nothing older than this' : searching ? 'No bookings found' : TABS[tab].empty}
+          action={pageNumber > 1 ? <Button asChild variant="outline" size="sm"><Link href={href({ page: undefined })}>Back to the latest</Link></Button>
+            : tab === 'upcoming' && !searching && <CopyButton text={`${siteUrl}${bookingPath(business.slug)}`} label="Copy your link" />}>
+          {searching ? pageNumber === 1 && <>Nobody whose name or email matches “{typed}” has booked. Try just part of it.</> : pageNumber === 1 && (mine && tab === 'upcoming' ? 'When someone books you through any of your accounts, it shows up here.' : TABS[tab].next)}
         </Empty>
       ) : (
         <div className="grid gap-4">
@@ -368,8 +374,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       )}
       {(pageNumber > 1 || hasOlder) && (
         <nav className="flex justify-between gap-2" aria-label="Pages of bookings">
-          {pageNumber > 1 ? <Button asChild variant="outline" size="sm"><Link href={href({ page: pageNumber > 2 ? String(pageNumber - 1) : undefined })}><ChevronLeft aria-hidden="true" /> Newer</Link></Button> : <span />}
-          {hasOlder && <Button asChild variant="outline" size="sm"><Link href={href({ page: String(pageNumber + 1) })}>Older <ChevronRight aria-hidden="true" /></Link></Button>}
+          {pageNumber > 1 ? <Button asChild variant="outline" size="sm"><Link href={href({ page: pageNumber > 2 ? String(pageNumber - 1) : undefined })}><LinkIcon><ChevronLeft aria-hidden="true" /></LinkIcon> Newer</Link></Button> : <span />}
+          {hasOlder && <Button asChild variant="outline" size="sm"><Link href={href({ page: String(pageNumber + 1) })}>Older <LinkIcon><ChevronRight aria-hidden="true" /></LinkIcon></Link></Button>}
         </nav>
       )}
       </>}

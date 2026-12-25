@@ -1,10 +1,11 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ChevronRight, Clock, Globe, Mail } from 'lucide-react'
+import { CalendarX2, ChevronRight, Clock, Globe, Mail } from 'lucide-react'
 import { GuestFrame } from '@/components/booking/guest-frame'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
+import { LinkIcon } from '@/components/ui/link-pending'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { forwardOldLink } from '@/lib/booking/forward'
 import { lengthOptions, lengthText } from '@/lib/booking/lengths'
@@ -68,7 +69,12 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
             ))}
           </ul>
         </>
-      ) : <p className="text-muted-foreground grid h-full min-h-40 place-items-center text-sm">There’s nothing to book here right now.</p>}
+      ) : (
+        <div className="text-muted-foreground grid h-full min-h-40 content-center justify-items-center gap-3 text-center text-sm">
+          <CalendarX2 aria-hidden="true" className="size-6 opacity-70" />
+          <p className="max-w-xs text-balance">There’s nothing to book here right now.{contactEmail ? ` You can email ${name} instead.` : ' Please check back later.'}</p>
+        </div>
+      )}
     </GuestFrame>
   )
 }
@@ -82,7 +88,7 @@ function Row({ href, title, text, children }: { href: string; title: string; tex
           {children && <span className="text-muted-foreground flex items-start gap-2 text-sm"><Clock aria-hidden="true" className="mt-0.75 size-3.5 shrink-0" /> <span>{children}</span></span>}
           {text && <span className="text-muted-foreground mt-0.5 line-clamp-2 text-sm">{text}</span>}
         </span>
-        <ChevronRight aria-hidden="true" className="text-muted-foreground group-hover:text-foreground size-5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" />
+        <LinkIcon className="text-muted-foreground size-5 shrink-0"><ChevronRight aria-hidden="true" className="text-muted-foreground group-hover:text-foreground size-5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" /></LinkIcon>
       </Link>
     </li>
   )

@@ -34,7 +34,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done 2026-12-24 (D-117). The home page is made from the app’s own buttons, colors and logo, and follows light and dark mode. The logo stays in the same spot on the home page, signing in, the first screens, contact, legal and “page not found”. Its pictures are the new booking page, event types, confirmation and bookings, and they rearrange on a phone instead of shrinking. Tried on dev: signing in and up with mistakes, the email link, and contact. Checked from 320 to 1280 px.
 - [x] 9. **Emails.** Confirmations, changes, cancellations, reminders and requests share one design that matches the booking pages, including the host's color. Checked at phone width, and still clear when an email app forces dark mode or blocks pictures.
   - Done 2026-12-24 (D-118). Every email shares one design made like the booking pages: who it’s from, what happened, the date as a small calendar leaf in the host’s color, the facts, then one button. Pictures of 18 kinds of email at 640 and 375 px, light and dark, plus phone width with dark forced on and with the logo blocked. They were looked at in a browser, not in real mail apps, and none were sent.
-- [ ] 10. **Waiting, empty and going wrong.** Pages show their shape while they load. Empty lists say what to do next. Errors and "not found" pages look like ours. (None of the 59 pages has a loading state.)
+- [x] 10. **Waiting, empty and going wrong.** Pages show their shape while they load. Empty lists say what to do next. Errors and "not found" pages look like ours. (None of the 59 pages has a loading state.)
+  - Done 2026-12-25 (D-119). Every page in the app shows its title and outline as soon as it’s pressed: about 20 ms in a production build on this Mac, where nothing changed for a second or more before. Tabs, search and guest links show they’re working. Booking pages show who and what first, and the open times follow. Error and “not found” pages share one look, in the app, outside it and inside embeds, and empty lists say what to do next. Tried on dev: moving between pages, booking inside an embed, moving a booking, and links that lead nowhere (still 404).
 - [ ] 11. **Last look.** Every screen in light and dark at 375, 768 and 1280 px, with no data, a lot of data, very long names and the host's own color. Working by keyboard with a visible focus, and text contrast of at least 4.5 to 1.
 
 ## Rules
@@ -87,6 +88,7 @@ At the very end, put the before and after pictures side by side on one page and 
 - **No menu button on the home page on phones:** Sign in and Get your link are always in view, and the links to parts of the page are at the bottom.
 - **“Reschedule or cancel” is a quiet button in emails,** as it is on the booking page. Buttons in the host’s color are kept for something that needs doing, such as paying or answering a request.
 - **A business’s logo sits on a white plate in dark mode,** because we can’t tell whether a logo is dark.
+- **Coaching pages use Today’s outline while they load,** rather than one each.
 
 ## Noticed
 
