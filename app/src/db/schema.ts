@@ -639,6 +639,8 @@ export const bookingPages = pgTable(
     allowOthers: boolean('allow_others').notNull().default(false),
     // Group events (D-102): how many guests can take the same time. Null means one at a time.
     places: integer('places'),
+    /** When this event type can be booked, in each host's own time zone, instead of their usual hours. Null uses those (D-103). */
+    hours: jsonb('hours').$type<WeeklyWindow[]>(),
     // Put away by its owner (D-082): off, and out of the way, but its bookings and link are kept.
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -650,6 +652,7 @@ export const bookingPages = pgTable(
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
     check('booking_pages_questions_array', sql`jsonb_typeof(${t.questions}) = 'array'`),
+    check('booking_pages_hours_array', sql`${t.hours} is null or jsonb_typeof(${t.hours}) = 'array'`),
     check('booking_pages_places', sql`${t.places} is null or (${t.places} between 2 and 50 and ${t.lengths} = '[]'::jsonb)`),
     check('booking_pages_lengths_array', sql`jsonb_typeof(${t.lengths}) = 'array'`),
     uniqueIndex('booking_pages_business_slug_key').on(t.businessId, t.slug),

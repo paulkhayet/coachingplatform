@@ -20,6 +20,7 @@ import {
   profiles,
   stripeAccounts,
   type Booking,
+  type WeeklyWindow,
   type BookingAnswer,
   type BookingPage,
 } from '@/db/schema'
@@ -211,9 +212,9 @@ export type SlotsResult = { starts: Date[]; calendarUnavailable: boolean }
  * their hours for that business inside its opening hours, minus time off) and everything that makes them busy (bookings and
  * payment holds in every business they work with, plus Google Calendar busy times). `unknown` when their
  * calendar can't be read: an unknown time is never treated as free. `recent` accepts what Google said up to
- * a minute ago, for showing times to guests (D-079).
+ * a minute ago, for showing times to guests (D-079). `hours` are the event type's own, if it has any (D-103).
  */
-async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false }: { ignoreBookingId?: string; recent?: boolean } = {}): Promise<{ open: Interval[]; busy: Interval[]; timezone: string } | 'unknown' | null> {
+async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false, hours }: { ignoreBookingId?: string; recent?: boolean; hours?: WeeklyWindow[] | null } = {}): Promise<{ open: Interval[]; busy: Interval[]; timezone: string } | 'unknown' | null> {
   const db = adminDb()
   const host = await hostContext(membershipId)
   if (!host) return null
@@ -256,6 +257,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
     defaultHours: parseWeeklyHours(schedule.weeklyHours),
     businessHours: host.businessHours ? parseWeeklyHours(host.businessHours) : null,
     openingHours: host.openingHours ? parseWeeklyHours(host.openingHours) : null,
+    eventHours: hours,
     businessTimezone: host.businessTimezone,
     from: open.from,
     to: open.to,
@@ -308,7 +310,7 @@ type PageStartOptions = { ignoreBookingId?: string; hosts?: string[]; recent?: b
 /** The same for several lengths (D-100), in the order given. Calendars are only read once. */
 export async function availableStartsFor(page: BookingPage, lengths: number[], from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots[]> {
   const hosts = opts.hosts ?? await pageHosts(page)
-  const look = (who: string | string[]) => hostStartsFor(page, lengths, who, from, to, now, { ...opts, limit: page })
+  const look = (who: string | string[]) => hostStartsFor(page, lengths, who, from, to, now, { ...opts, limit: page, hours: ownHours(page) })
   if (opts.hosts || page.needsEveryone) return (await look(hosts)).map((result) => ({ ...result, byHost: new Map(hosts.map((h) => [h, result.starts])) }))
   const found = await Promise.all(hosts.map(async (h) => [h, await look(h)] as const))
   return lengths.map((_, i) => {
@@ -324,7 +326,10 @@ export async function availableStartsFor(page: BookingPage, lengths: number[], f
 type SlotRules = Pick<BookingPage, 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>
 
 /** `limit` is the event type whose daily limit applies (D-090), if one does. */
-type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: Pick<BookingPage, 'id' | 'maxPerDay'> }
+type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: Pick<BookingPage, 'id' | 'maxPerDay'>; hours?: WeeklyWindow[] | null }
+
+/** An event type's own hours, or null when it uses its hosts' usual ones (D-103). Hours that can't be read are no hours: unknown isn't free. */
+const ownHours = (page: Pick<BookingPage, 'hours'> | undefined) => (page?.hours ? parseWeeklyHours(page.hours) : null)
 
 /** A booking that takes up its time: confirmed, or held while the guest pays. */
 const holding = (now: Date) => or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now)))
@@ -441,10 +446,10 @@ export async function availableMemberStarts(input: { coachId: string; durationMi
 
 /**
  * When a member is free for this business between `from` and `to` (D-058): the owner's team view.
- * Only free ranges come back, never what makes someone busy. Null if they haven't set hours.
+ * Only free ranges come back, never what makes someone busy. Null if they haven't set hours. `hours` are an event type's own (D-103).
  */
-export async function freeTimes(membershipId: string, from: Date, to: Date, now = new Date()): Promise<Interval[] | 'unknown' | null> {
-  const time = await memberTime(membershipId, { from, to }, { from, to }, now)
+export async function freeTimes(membershipId: string, from: Date, to: Date, now = new Date(), hours?: WeeklyWindow[] | null): Promise<Interval[] | 'unknown' | null> {
+  const time = await memberTime(membershipId, { from, to }, { from, to }, now, { hours })
   if (time === 'unknown' || time === null) return time
   return subtract(time.open, time.busy)
 }
@@ -1393,7 +1398,7 @@ const minutesOf = (b: Pick<Booking, 'startsAt' | 'endsAt'>) => Math.round((b.end
 export const pageForMoving = (page: BookingPage, b: Pick<Booking, 'startsAt' | 'endsAt'>): BookingPage => ({ ...page, durationMinutes: minutesOf(b) })
 
 /**
- * Times a host can move a booking to (D-088): when they're free in their own hours, with the event type's
+ * Times a host can move a booking to (D-088): when they're free in the event type's hours, with its
  * buffers. Its notice and booking window are for guests, so they don't apply.
  */
 export async function timesToMoveTo(b: Pick<Booking, 'id' | 'startsAt' | 'endsAt' | 'bookingPageId' | 'hostMembershipId'>, now = new Date(), only?: Date): Promise<SlotsResult> {
@@ -1401,7 +1406,7 @@ export async function timesToMoveTo(b: Pick<Booking, 'id' | 'startsAt' | 'endsAt
   const last = new Date(now.getTime() + MAX_LOOKAHEAD_DAYS * DAY_MS)
   if (only && (only <= now || only > last)) return { starts: [], calendarUnavailable: false }
   const result = await hostStarts({ durationMinutes: minutesOf(b), bufferBeforeMinutes: page?.bufferBeforeMinutes ?? 0, bufferAfterMinutes: page?.bufferAfterMinutes ?? 0, minNoticeMinutes: 0 },
-    await bookingHosts(b), only ?? now, only ?? last, now, { ignoreBookingId: b.id, recent: !only })
+    await bookingHosts(b), only ?? now, only ?? last, now, { ignoreBookingId: b.id, recent: !only, hours: ownHours(page) })
   return { ...result, starts: result.starts.filter((s) => s > now && s.getTime() !== b.startsAt.getTime()) }
 }
 
@@ -1518,15 +1523,16 @@ const underNewHost = (b: Booking, membershipId: string, userId: string) => ({
 })
 
 /**
- * Gives a booking to the first of `candidates` who's free at that time, in their hours (D-094). It keeps its
+ * Gives a booking to the first of `candidates` who's free at that time, in the hours it can be booked (D-094). It keeps its
  * time, price and answers, but gets a new meeting link and calendar event. Returns who took it, if anyone could.
  */
 async function handOver(b: Booking, candidates: string[], now: Date): Promise<string | null> {
   const db = adminDb()
   const before = await context(b.id)
   if (!before) return null
+  const [page] = b.bookingPageId ? await db.select({ hours: bookingPages.hours }).from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
   for (const membershipId of candidates) {
-    const free = await freeTimes(membershipId, b.startsAt, b.endsAt, now)
+    const free = await freeTimes(membershipId, b.startsAt, b.endsAt, now, ownHours(page))
     if (!Array.isArray(free) || !free.some((f) => f.start <= b.startsAt && f.end >= b.endsAt)) continue
     const host = await hostContext(membershipId)
     if (!host) continue

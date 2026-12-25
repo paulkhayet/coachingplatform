@@ -12,6 +12,7 @@ import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { formatCents } from '@/lib/booking/policy'
 import type { BookingPageInput } from '@/lib/booking/schemas'
+import { describeHours, parseWeeklyHours } from '@/lib/slots'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canAssignHosts } from '@/lib/roles'
@@ -34,6 +35,7 @@ type Row = {
   needs_everyone: boolean
   archived_at: string | null
   places: number | null
+  hours: unknown
 }
 
 const locationLabels = { google_meet: 'Google Meet', video_link: 'Video call', zoom: 'Zoom', phone: 'Phone call', in_person: 'In person' } satisfies Record<Row['location_type'], string>
@@ -71,6 +73,10 @@ function BookingPageCard({ page, host, publicPath, canEdit, showPrice }: { page:
             <dt className="text-muted-foreground text-xs">Group event</dt>
             <dd className="mt-0.5 text-sm font-medium">Up to {page.places} guests at a time</dd>
           </div>}
+          {page.hours !== null && <div className="col-span-2">
+            <dt className="text-muted-foreground text-xs">Hours</dt>
+            <dd className="mt-0.5 text-sm font-medium break-words">{describeHours(parseWeeklyHours(page.hours))}</dd>
+          </div>}
           {host && <div className="col-span-2">
             <dt className="text-muted-foreground text-xs">Host</dt>
             <dd className="mt-0.5 text-sm font-medium break-words">{host}</dd>
@@ -103,7 +109,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const supabase = await createClient()
   const [{ data: all, error }, coaches, shared, { archived: justArchived }] = await Promise.all([
     supabase.from('booking_pages')
-      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places')
+      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours')
       .eq('business_id', business.id)
       .order('created_at')
       .returns<Row[]>(),

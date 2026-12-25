@@ -351,6 +351,13 @@
       "when": 1798159518479,
       "tag": "0049_group_events",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798160331331,
+      "tag": "0050_event_type_hours",
+      "breakpoints": true
     }
   ]
 }

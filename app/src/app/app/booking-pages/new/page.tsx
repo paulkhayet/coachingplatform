@@ -11,7 +11,7 @@ import { zoomForHost } from '@/lib/zoom/server'
 import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
-import { coachOptions } from '../hosts'
+import { coachOptions, usualHours } from '../hosts'
 
 export const metadata: Metadata = { title: 'New event type' }
 
@@ -34,7 +34,7 @@ export default async function NewBookingPage() {
       </div>
       <Card>
         <CardContent>
-          <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} businessSlug={business.slug} submitLabel="Create event type" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+          <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Create event type" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
         </CardContent>
       </Card>
     </div>

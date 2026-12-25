@@ -779,6 +779,44 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
   })
 
+  describe('hours for one event type (D-103)', () => {
+    let hana: Person
+    beforeAll(async () => {
+      hana = await person('Hana Fox')
+      await sql`UPDATE public.booking_pages SET min_notice_minutes = 0, window_days = 60 WHERE id = ${hana.page}`
+    })
+    const setHours = (hours: unknown) => as(sql, hana.id, (tx) => tx`UPDATE public.booking_pages SET hours = ${hours === null ? null : tx.json(hours as never)} WHERE id = ${hana.page}`)
+    const day = async (date = '2031-06-04') => (await availableStarts((await findPublicPage(hana.slug, hana.pageSlug))!.page, new Date(`${date}T00:00:00Z`), new Date(`${date}T23:59:00Z`), now)).starts.map((s) => s.toISOString().slice(11, 16))
+
+    it('offers, takes and moves bookings only inside them', async () => {
+      expect(await day()).toHaveLength(16)
+      await setHours([{ day: 3, start: 18 * 60, end: 19 * 60 }])
+      expect(await day()).toEqual(['18:00', '18:30'])
+      expect(await day('2031-06-05')).toEqual([])
+      const { page, business } = (await findPublicPage(hana.slug, hana.pageSlug))!
+      const at = (start: string) => bookCall({ page, business } as Parameters<typeof bookCall>[0], { start, name: 'Gus', email: 'gus@example.com', phone: '555 0100', notes: '', timezone: 'UTC' } as Parameters<typeof bookCall>[1], { answers: [] } as never, now)
+      expect(await at('2031-06-04T10:00:00Z')).toMatchObject({ ok: false, reason: 'taken' })
+      const made = await at('2031-06-04T18:00:00Z')
+      if (!made.ok) throw new Error(made.reason)
+      // The guest and the host both move it inside those hours.
+      expect(await rescheduleBooking(made.bookingId, new Date('2031-06-11T10:00:00Z'), now)).toEqual({ ok: false, reason: 'taken' })
+      const b = await saved(made.bookingId)
+      const choices = await timesToMoveTo({ id: b.id, startsAt: b.starts_at, endsAt: b.ends_at, bookingPageId: b.booking_page_id, hostMembershipId: b.host_membership_id }, now)
+      expect(new Set(choices.starts.map((s) => s.toISOString().slice(11, 16)))).toEqual(new Set(['18:00', '18:30']))
+      expect(await rescheduleBooking(made.bookingId, new Date('2031-06-11T18:30:00Z'), now)).toEqual({ ok: true })
+      // Going back to usual hours.
+      await setHours(null)
+      expect(await day()).toHaveLength(16)
+    })
+
+    it('offers nothing when they can’t be read, and refuses anything that isn’t a list', async () => {
+      await setHours([{ day: 9, start: 'early' }])
+      expect(await day()).toEqual([])
+      await expect(setHours({ mornings: true })).rejects.toThrow('booking_pages_hours_array')
+      await setHours(null)
+    })
+  })
+
   describe('group events (D-102)', () => {
     let gia: Person
     beforeAll(async () => {

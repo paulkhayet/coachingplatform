@@ -17,7 +17,8 @@ import { MAX_QUESTIONS, QUESTION_TYPES, newQuestionId } from '@/lib/booking/ques
 import { keepChoices } from '@/lib/forms'
 import { PLAN_PATH } from '@/lib/settings-paths'
 import type { FieldErrors } from '@/lib/validation'
-import type { BookingQuestion } from '@/db/schema'
+import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
+import { DayRows, useDays } from '../availability/forms'
 import type { BookingPageState } from './actions'
 import type { PageDefaults } from './defaults'
 
@@ -140,9 +141,9 @@ function HostPicker({ choice, values, error }: { choice: HostChoice; values?: Re
   )
 }
 
-export function BookingPageForm({ action, defaults, businessSlug, submitLabel, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; businessSlug: string; submitLabel: string; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string }) {
+export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug: string; submitLabel: string; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string }) {
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
-  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths'>) => state.values?.[k] ?? String(defaults[k])
+  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours'>) => state.values?.[k] ?? String(defaults[k])
   const [price, setPrice] = useState(v('price'))
   const [questions, setQuestions] = useState<BookingQuestion[]>(() => {
     try {
@@ -159,6 +160,8 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
       return defaults.lengths
     }
   })
+  const [ownHours, setOwnHours] = useState(Boolean(state.values ? state.values.hours : defaults.hours))
+  const { days, update, weekly } = useDays(defaults.hours ?? usualHours)
   const [group, setGroup] = useState((state.values ? state.values.groupEvent : defaults.places) !== '')
   const several = lengths.length > 0
   const priced = several ? lengths.some((l) => l.price.trim() !== '') : price.trim() !== ''
@@ -226,6 +229,23 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
       ) : (
         <Field id="locationDetail" label="Location details" defaultValue={v('locationDetail')} hint={locationHint[locationType]} error={e.locationDetail} />
       )}
+      <fieldset className="grid gap-3 rounded-lg border p-4 text-sm">
+        <legend className="px-1 font-medium">Hours</legend>
+        <input type="hidden" name="hours" value={ownHours ? JSON.stringify(weekly) : ''} />
+        <label className="flex items-center gap-2">
+          <input type="radio" name="hoursMode" checked={!ownHours} onChange={() => setOwnHours(false)} className="accent-primary size-4" />
+          Use {hostChoice ? 'the host’s' : 'your'} usual hours
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="hoursMode" checked={ownHours} onChange={() => setOwnHours(true)} className="accent-primary size-4" />
+          Set hours just for this event type
+        </label>
+        {ownHours && <>
+          <DayRows days={days} update={update} offLabel="Not offered" className="max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0" />
+          {e.hours && <p className="text-destructive text-xs">{e.hours}</p>}
+          <p className="text-muted-foreground text-xs">In {hostChoice ? 'each host’s' : 'your'} own time zone. {hostChoice ? 'Opening hours, time' : 'Time'} off, hours set for one date and busy calendars still apply.</p>
+        </>}
+      </fieldset>
       <fieldset className="grid gap-4 rounded-lg border p-4">
         <legend className="px-1 text-sm font-medium">Scheduling rules</legend>
         <div className="grid gap-4 sm:grid-cols-2">

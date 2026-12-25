@@ -138,6 +138,32 @@ describe('hoursForBusiness (D-059)', () => {
   })
 })
 
+describe('an event type’s own hours (D-103)', () => {
+  const nineToFive = [1, 2, 3, 4, 5].map((day) => ({ day, start: 9 * 60, end: 17 * 60 }))
+  // Mon Nov 9 to Sun Nov 15 in Los Angeles (UTC-8).
+  const person = { personTimezone: LA, defaultHours: nineToFive, businessHours: null, openingHours: null, businessTimezone: LA, from: at('2026-11-09T08:00:00Z'), to: at('2026-11-16T08:00:00Z') }
+  const open = async (over: object) => (await import('./slots')).hoursForBusiness({ ...person, ...over }).map((i) => [iso(i.start), iso(i.end)])
+  const mornings = [1, 3].map((day) => ({ day, start: 9 * 60, end: 12 * 60 }))
+
+  it('replaces the person’s usual hours, and their hours for the business', async () => {
+    const both = [['2026-11-09T17:00:00.000Z', '2026-11-09T20:00:00.000Z'], ['2026-11-11T17:00:00.000Z', '2026-11-11T20:00:00.000Z']]
+    expect(await open({ eventHours: mornings })).toEqual(both)
+    expect(await open({ eventHours: mornings, businessHours: [] })).toEqual(both)
+    // Evenings they don't usually work count too.
+    expect(await open({ eventHours: [{ day: 6, start: 18 * 60, end: 1440 }, { day: 0, start: 0, end: 60 }] })).toEqual([['2026-11-15T02:00:00.000Z', '2026-11-15T09:00:00.000Z']])
+    expect(await open({ eventHours: [] })).toEqual([])
+    expect(await open({ eventHours: null })).toHaveLength(5)
+  })
+
+  it('still keeps to time off, opening hours and the hours set for a date', async () => {
+    expect(await open({ eventHours: mornings, timeOff: [{ start: at('2026-11-09T18:00:00Z'), end: at('2026-11-12T00:00:00Z') }] })).toEqual([['2026-11-09T17:00:00.000Z', '2026-11-09T18:00:00.000Z']])
+    expect(await open({ eventHours: mornings, openingHours: [{ day: 1, start: 10 * 60, end: 17 * 60 }] })).toEqual([['2026-11-09T18:00:00.000Z', '2026-11-09T20:00:00.000Z']])
+    // Monday they start at 11 and stay late; Wednesday they're off. Mornings stay mornings.
+    const dateHours = new Map([['2026-11-09', [{ start: 11 * 60, end: 20 * 60 }]], ['2026-11-11', []], ['2026-11-14', [{ start: 600, end: 840 }]]])
+    expect(await open({ eventHours: mornings, dateHours })).toEqual([['2026-11-09T19:00:00.000Z', '2026-11-09T20:00:00.000Z']])
+  })
+})
+
 describe('describeHours', () => {
   it('joins consecutive days with the same hours', async () => {
     const { describeHours } = await import('./slots')

@@ -1,0 +1,2 @@
+ALTER TABLE "booking_pages" ADD COLUMN "hours" jsonb;--> statement-breakpoint
+ALTER TABLE "booking_pages" ADD CONSTRAINT "booking_pages_hours_array" CHECK ("booking_pages"."hours" is null or jsonb_typeof("booking_pages"."hours") = 'array');

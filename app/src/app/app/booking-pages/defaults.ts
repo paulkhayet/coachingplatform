@@ -1,4 +1,4 @@
-import type { BookingQuestion } from '@/db/schema'
+import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 
 // Apart from form.tsx, because the server can't read values out of a 'use client' file.
 
@@ -26,6 +26,8 @@ export interface PageDefaults {
   allowOthers: boolean
   /** How many guests can take the same time, as typed; blank means one at a time (D-102). */
   places: string
+  /** Its own hours, or null to use its host's usual ones (D-103). */
+  hours: WeeklyWindow[] | null
 }
 
 export const NEW_PAGE: PageDefaults = {
@@ -48,4 +50,5 @@ export const NEW_PAGE: PageDefaults = {
   askNotes: true,
   allowOthers: false,
   places: '',
+  hours: null,
 }

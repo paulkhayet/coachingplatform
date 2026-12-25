@@ -23,7 +23,8 @@ import { parseQuestions } from '@/lib/booking/questions'
 import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
-import { coachOptions, sharedHosts } from '../hosts'
+import { parseWeeklyHours } from '@/lib/slots'
+import { coachOptions, sharedHosts, usualHours } from '../hosts'
 
 export const metadata: Metadata = { title: 'Edit event type' }
 
@@ -48,6 +49,7 @@ type Row = {
   ask_notes: boolean
   allow_others: boolean
   places: number | null
+  hours: unknown
   host_membership_id: string | null
   needs_everyone: boolean
   archived_at: string | null
@@ -101,6 +103,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
     askNotes: p.ask_notes,
     allowOthers: p.allow_others,
     places: String(p.places ?? ''),
+    hours: p.hours === null ? null : parseWeeklyHours(p.hours),
   }
   const paymentsReady = Boolean(await paymentAccount(business.id))
   // A personal account has one host: its owner.
@@ -156,7 +159,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
       </Card>
       <Card>
         <CardContent>
-          <BookingPageForm key={p.slug} action={updateBookingPage.bind(null, p.id)} defaults={defaults} businessSlug={business.slug} submitLabel="Save changes" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+          <BookingPageForm key={p.slug} action={updateBookingPage.bind(null, p.id)} defaults={defaults} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Save changes" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
         </CardContent>
       </Card>
     </div>

@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
+import { weeklyHoursSchema } from '@/lib/slots'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { bookingPageSchema } from '@/lib/booking/schemas'
@@ -41,10 +42,12 @@ const extraSchema = z.object({
   lengths: lengthsSchema,
   // Group events (D-102): null means one guest at a time.
   places: z.number(PLACES).int(PLACES).min(MIN_PLACES, PLACES).max(MAX_PLACES, PLACES).nullable(),
+  // Its own hours (D-103): null means the host's usual ones.
+  hours: weeklyHoursSchema.min(1, 'Choose at least one day').nullable(),
 })
 
 function read(formData: FormData) {
-  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'places', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
+  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'places', 'hours', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
   const active = formData.get('active') === 'on'
   const askNotes = formData.get('askNotes') === 'on'
   // A group event has one length, and everyone books their own place.
@@ -57,13 +60,16 @@ function read(formData: FormData) {
   const several = Array.isArray(lengths) && lengths.length > 0
   const base = bookingPageSchema.safeParse({ ...raw, active, ...(several ? { durationMinutes: 30 } : {}) })
   const price = several ? null : parseDollars(raw.price)
-  let questions: unknown = []
-  try {
-    questions = JSON.parse(raw.questions || '[]')
-  } catch {
-    questions = null
+  const json = (text: string, unreadable: unknown): unknown => {
+    try {
+      return JSON.parse(text)
+    } catch {
+      return unreadable
+    }
   }
-  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions, lengths, places: group ? Number(raw.places.trim() || Number.NaN) : null })
+  const questions = json(raw.questions || '[]', null)
+  const hours = raw.hours ? json(raw.hours, []) : null
+  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions, lengths, places: group ? Number(raw.places.trim() || Number.NaN) : null, hours })
   const errors: FieldErrors = { ...(base.success ? {} : fieldErrors(base.error)), ...(extra.success ? {} : fieldErrors(extra.error)) }
   if (Number.isNaN(price)) errors.priceCents = 'Enter a price like 45 or 45.50'
   if (raw.locationType === 'zoom' && !isZoomConfigured) errors.locationType = 'Zoom isn’t available yet. Choose another option.'
@@ -99,6 +105,7 @@ function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSche
     duration_minutes: d.durationMinutes,
     lengths: d.lengths,
     places: d.places,
+    hours: d.hours,
     location_type: d.locationType,
     // Zoom and Google Meet make a link per booking, not a fixed one.
     location_detail: makesOwnLink(d.locationType) ? null : d.locationDetail || null,
@@ -226,7 +233,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
 const notAllowed = { message: 'Only its host, an owner or an administrator can change this.' }
 const failed = { message: 'That didn’t work. Try again in a moment.' }
 
-const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'places'] as const
+const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'places', 'hours'] as const
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {

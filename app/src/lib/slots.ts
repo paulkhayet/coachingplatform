@@ -47,6 +47,9 @@ export function parseWeeklyHours(value: unknown): WeeklyWindow[] {
   return parsed.success ? parsed.data : []
 }
 
+/** Round the clock, every day. */
+const ALL_WEEK: WeeklyWindow[] = WEEKDAYS.map((_, day) => ({ day, start: 0, end: MINUTES_PER_DAY }))
+
 /** Until someone saves their own weekly hours they work weekdays 9 to 5, in their business's time zone. */
 export const DEFAULT_WEEKLY_HOURS: WeeklyWindow[] = [1, 2, 3, 4, 5].map((day) => ({ day, start: 9 * 60, end: 17 * 60 }))
 
@@ -195,6 +198,9 @@ export function openIntervals(weekly: WeeklyWindow[], timeZone: string, from: Da
  * The hours one business can book a person (D-059): their own hours for that business, or their default
  * hours if they haven't set any, kept inside the business's opening hours, minus their time off. Hours they
  * set for a date (D-089) replace either of theirs that day. Each schedule is wall-clock time in its own zone (the person's, the business's).
+ *
+ * An event type can have hours of its own (D-103), which replace the person's usual ones. On a date they've set
+ * hours for, it's only open inside both: "mornings only" stays true on a day they open late, and a short day stays short.
  */
 export function hoursForBusiness(opts: {
   personTimezone: string
@@ -203,13 +209,18 @@ export function hoursForBusiness(opts: {
   businessHours: WeeklyWindow[] | null
   /** When the business takes bookings at all; null = no limit. */
   openingHours: WeeklyWindow[] | null
+  /** An event type's own hours, in the person's time zone; null = the person's usual hours. */
+  eventHours?: WeeklyWindow[] | null
   businessTimezone: string
   from: Date
   to: Date
   timeOff?: Interval[]
   dateHours?: DateHours
 }): Interval[] {
-  const mine = openIntervals(opts.businessHours ?? opts.defaultHours, opts.personTimezone, opts.from, opts.to, opts.timeOff ?? [], opts.dateHours)
+  const { eventHours, personTimezone, from, to, timeOff = [], dateHours } = opts
+  const mine = eventHours
+    ? intersect(openIntervals(eventHours, personTimezone, from, to, timeOff), openIntervals(ALL_WEEK, personTimezone, from, to, [], dateHours))
+    : openIntervals(opts.businessHours ?? opts.defaultHours, personTimezone, from, to, timeOff, dateHours)
   return opts.openingHours ? intersect(mine, openIntervals(opts.openingHours, opts.businessTimezone, opts.from, opts.to)) : mine
 }
 

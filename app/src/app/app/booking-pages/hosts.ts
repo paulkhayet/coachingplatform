@@ -1,5 +1,6 @@
 import 'server-only'
 import { createClient } from '@/lib/supabase/server'
+import { DEFAULT_WEEKLY_HOURS, parseWeeklyHours } from '@/lib/slots'
 
 export interface CoachOption {
   id: string
@@ -23,4 +24,14 @@ export async function sharedHosts(businessId: string): Promise<Map<string, strin
   const map = new Map<string, string[]>()
   for (const r of data ?? []) map.set(r.booking_page_id, [...(map.get(r.booking_page_id) ?? []), r.membership_id])
   return map
+}
+
+/** The signed-in person's usual hours for this business: where an event type's own hours start from (D-103). */
+export async function usualHours(userId: string, membershipId: string) {
+  const supabase = await createClient()
+  const [{ data: mine }, { data: offer }] = await Promise.all([
+    supabase.from('availability_schedules').select('weekly_hours').eq('user_id', userId).maybeSingle<{ weekly_hours: unknown }>(),
+    supabase.from('membership_availability').select('offered_hours').eq('membership_id', membershipId).maybeSingle<{ offered_hours: unknown }>(),
+  ])
+  return parseWeeklyHours(offer?.offered_hours ?? mine?.weekly_hours ?? DEFAULT_WEEKLY_HOURS)
 }

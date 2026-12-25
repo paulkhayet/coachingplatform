@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TimeZoneSelect } from '@/components/time-zone-select'
+import { cn } from '@/lib/utils'
 import { MINUTES_PER_DAY, WEEKDAYS, formatClock, parseClock, weekdayOf } from '@/lib/slots'
 import type { TimeRange, WeeklyWindow } from '@/db/schema'
 import { addTimeOff, saveAvailability, saveBusinessOffer, saveDateHours, type AvailabilityState } from './actions'
@@ -34,16 +35,19 @@ export function useDays(initial: WeeklyWindow[]) {
   return { days, update, weekly }
 }
 
+// On a phone there's just room for two times side by side, without the clock icon. Tapping the time opens the picker anyway.
+const timeClass = 'w-32 min-w-0 max-sm:px-2 max-sm:[&::-webkit-calendar-picker-indicator]:hidden'
+
 /** From and until, as many times as needed, for one day. */
 function TimeRanges({ rows, label, onChange }: { rows: Row[]; label: string; onChange: (rows: Row[]) => void }) {
   const change = (i: number, part: Partial<Row>) => onChange(rows.map((x, j) => (j === i ? { ...x, ...part } : x)))
   return (
     <>
       {rows.map((r, i) => (
-        <div key={i} className="flex items-center gap-2">
-          <Input type="time" step={900} value={r.start} aria-label={`${label} start`} className="w-32" onChange={(e) => change(i, { start: e.target.value })} />
+        <div key={i} className="flex min-w-0 items-center gap-2">
+          <Input type="time" step={900} value={r.start} aria-label={`${label} start`} className={timeClass} onChange={(e) => change(i, { start: e.target.value })} />
           <span className="text-muted-foreground text-sm">to</span>
-          <Input type="time" step={900} value={r.end === '24:00' ? '00:00' : r.end} aria-label={`${label} end`} className="w-32" onChange={(e) => change(i, { end: e.target.value })} />
+          <Input type="time" step={900} value={r.end === '24:00' ? '00:00' : r.end} aria-label={`${label} end`} className={timeClass} onChange={(e) => change(i, { end: e.target.value })} />
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove these hours" onClick={() => onChange(rows.filter((_, j) => j !== i))}><X /></Button>
         </div>
       ))}
@@ -55,9 +59,9 @@ function TimeRanges({ rows, label, onChange }: { rows: Row[]; label: string; onC
 }
 
 /** One row per weekday with any number of time ranges. */
-export function DayRows({ days, update, offLabel = 'Unavailable' }: { days: Record<number, Row[]>; update: (day: number, rows: Row[]) => void; offLabel?: string }) {
+export function DayRows({ days, update, offLabel = 'Unavailable', className }: { className?: string; days: Record<number, Row[]>; update: (day: number, rows: Row[]) => void; offLabel?: string }) {
   return (
-    <div className="divide-y rounded-lg border">
+    <div className={cn('divide-y rounded-lg border', className)}>
       {DAY_ORDER.map((day) => {
         const rows = days[day] ?? []
         const on = rows.length > 0
@@ -67,7 +71,7 @@ export function DayRows({ days, update, offLabel = 'Unavailable' }: { days: Reco
               <input type="checkbox" className="accent-primary size-4" checked={on} onChange={(e) => update(day, e.target.checked ? [{ start: '09:00', end: '17:00' }] : [])} />
               {WEEKDAYS[day]}
             </label>
-            <div className="grid flex-1 gap-2">
+            <div className="grid min-w-0 flex-1 gap-2 max-sm:basis-full">
               {on ? <TimeRanges rows={rows} label={WEEKDAYS[day]} onChange={(next) => update(day, next)} /> : <span className="text-muted-foreground pt-1.5 text-sm">{offLabel}</span>}
             </div>
           </div>
