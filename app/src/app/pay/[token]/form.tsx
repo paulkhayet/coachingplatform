@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react'
 import { Lock } from 'lucide-react'
+import { Radio } from '@/components/ui/choice'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -21,7 +22,7 @@ export function PayForm({ action, choices }: { action: (state: PayState, data: F
           <legend className="mb-2 text-sm font-medium">How would you like to pay?</legend>
           {choices.map((c) => (
             <label key={c.value} className={cn('flex cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors', choice === c.value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50')}>
-              <input type="radio" name="choice" value={c.value} checked={choice === c.value} onChange={() => setChoice(c.value)} className="accent-primary mt-1 size-4" />
+              <Radio name="choice" value={c.value} checked={choice === c.value} onChange={() => setChoice(c.value)} className="mt-1" />
               <span className="grid gap-0.5">
                 <span className="text-sm font-medium">{c.title}</span>
                 <span className="text-muted-foreground text-sm">{c.detail}</span>

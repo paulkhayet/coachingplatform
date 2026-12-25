@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { CopyButton } from '@/components/copy-button'
+import { PageHeader } from '@/components/ui/page-header'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManagePayments, canManageTeam } from '@/lib/roles'
@@ -103,10 +104,9 @@ export default async function TodayPage() {
 
   return (
     <div className="grid gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{greeting(tz)}, {user.fullName.split(' ')[0]}</h1>
-        <p className="text-muted-foreground mt-1 text-sm">{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: tz }).format(now)}{personal ? '' : ` · ${business.name}`}</p>
-      </div>
+      <PageHeader title={`${greeting(tz)}, ${user.fullName.split(' ')[0]}`}>
+        {new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: tz }).format(now)}{personal ? '' : ` · ${business.name}`}
+      </PageHeader>
 
       {(requests.data ?? []).length > 0 && (
         <Card>

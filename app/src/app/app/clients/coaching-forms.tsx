@@ -1,6 +1,8 @@
 'use client'
 
 import { startTransition, useActionState, useState, type FormEvent } from 'react'
+import { Checkbox, Choice } from '@/components/ui/choice'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -10,8 +12,6 @@ import { MAX_WEEKLY_SESSIONS } from '@/lib/clients/session-policy'
 import type { CoachingBookingState, CoachingMoveState, CoachingOutcomeState, WeeklyPreview } from './coaching-actions'
 
 type Choice = { id: string; name: string }
-const selectClass = 'bg-background border-input focus-visible:ring-ring h-9 w-full rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60'
-
 // Date and time choices stay on screen while the server previews availability.
 function submitForm(event: FormEvent<HTMLFormElement>, dispatch: (data: FormData) => void) {
   event.preventDefault()
@@ -46,8 +46,8 @@ function WeeklyDates({ preview, pending, timezone }: { preview: WeeklyPreview; p
             <li key={date.start} className="py-2">
               <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="flex items-center gap-2">
-                  <input type="checkbox" name="selectedStarts" value={date.start} checked={checked} disabled={Boolean(date.issue) || (!checked && (atLimit || requiresPayment))}
-                    onChange={(e) => setSelected((current) => e.target.checked ? [...current, date.start] : current.filter((start) => start !== date.start))} className="accent-primary size-4" />
+                  <Checkbox name="selectedStarts" value={date.start} checked={checked} disabled={Boolean(date.issue) || (!checked && (atLimit || requiresPayment))}
+                    onChange={(e) => setSelected((current) => e.target.checked ? [...current, date.start] : current.filter((start) => start !== date.start))} />
                   {dateFormat.format(new Date(date.start))}
                 </span>
                 <StatusBadge tone={date.issue || requiresPayment || (checked && unpaid) || (!checked && atLimit) ? 'warning' : checked ? 'success' : 'neutral'}>
@@ -91,15 +91,15 @@ export function CoachingBookingForm({ action, formats, coaches, contacts, firstD
       <fieldset disabled={pending} className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor="coaching-format">Session format</Label>
-          <select id="coaching-format" name="formatIndex" className={selectClass} value={format} onChange={(e) => change(setFormat, e.target.value)} required>
+          <NativeSelect id="coaching-format" name="formatIndex" value={format} onChange={(e) => change(setFormat, e.target.value)} required>
             {formats.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
+          </NativeSelect>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="coaching-coach">Coach</Label>
-          <select id="coaching-coach" name="coachId" className={selectClass} value={coach} onChange={(e) => change(setCoach, e.target.value)} required>
+          <NativeSelect id="coaching-coach" name="coachId" value={coach} onChange={(e) => change(setCoach, e.target.value)} required>
             {coaches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
+          </NativeSelect>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="coaching-day">Date</Label>
@@ -114,18 +114,18 @@ export function CoachingBookingForm({ action, formats, coaches, contacts, firstD
       {slots.length > 0 && <fieldset disabled={pending} className="grid gap-4 border-t pt-4">
         <div className="grid gap-1.5">
           <Label htmlFor="coaching-time">Open time</Label>
-          <select id="coaching-time" name="startsAt" className={selectClass} value={slots.includes(start) ? start : ''} onChange={(e) => setStart(e.target.value)} required>
+          <NativeSelect id="coaching-time" name="startsAt" value={slots.includes(start) ? start : ''} onChange={(e) => setStart(e.target.value)} required>
             <option value="">Choose a time</option>
             {slots.map((slot) => <option key={slot} value={slot}>{time.format(new Date(slot))}</option>)}
-          </select>
+          </NativeSelect>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor="coaching-location">Meeting type</Label>
-            <select id="coaching-location" name="locationType" className={selectClass} value={location} onChange={(e) => { setLocation(e.target.value); setLocationDetail('') }}>
+            <NativeSelect id="coaching-location" name="locationType" value={location} onChange={(e) => { setLocation(e.target.value); setLocationDetail('') }}>
               <option value="video_link">Video link</option><option value="phone">Phone call</option><option value="in_person">In person</option>
               {zoomAvailable && <option value="zoom">Zoom</option>}
-            </select>
+            </NativeSelect>
           </div>
           {location !== 'zoom' && <div className="grid gap-1.5">
             <Label htmlFor="coaching-location-detail">{location === 'video_link' ? 'Meeting link' : location === 'phone' ? 'Call instructions' : 'Meeting location'}</Label>
@@ -134,10 +134,10 @@ export function CoachingBookingForm({ action, formats, coaches, contacts, firstD
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="coaching-contact">Send invitation and reminder to</Label>
-          <select id="coaching-contact" name="contact" className={selectClass} value={contact} onChange={(e) => setContact(e.target.value)}>
+          <NativeSelect id="coaching-contact" name="contact" value={contact} onChange={(e) => setContact(e.target.value)}>
             <option value="none">No email recipient</option>
             {contacts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
+          </NativeSelect>
           {contact !== 'none' && <p className="text-muted-foreground text-xs">The host can see the selected contact’s email on the invitation.</p>}
         </div>
         {(noticeHours === null || lateCancellation === 'inherit') && <div className="grid gap-3 rounded-lg border p-3">
@@ -149,12 +149,12 @@ export function CoachingBookingForm({ action, formats, coaches, contacts, firstD
           </div>}
           {lateCancellation === 'inherit' && <div className="grid gap-1.5">
             <Label htmlFor="coaching-late">Late family cancellation</Label>
-            <select id="coaching-late" name="lateCancellation" className={selectClass} value={late} onChange={(e) => setLate(e.target.value)} required>
+            <NativeSelect id="coaching-late" name="lateCancellation" value={late} onChange={(e) => setLate(e.target.value)} required>
               <option value="">Choose an outcome</option><option value="preserve">Release the credits</option><option value="forfeit">Forfeit the credits</option>
-            </select>
+            </NativeSelect>
           </div>}
         </div>}
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary size-4" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} /> Repeat weekly</label>
+        <Choice checked={weekly} onChange={(e) => setWeekly(e.target.checked)}>Repeat weekly</Choice>
         {weekly && <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
           <div className="grid gap-1.5">
             <Label htmlFor="coaching-week-count">Number of weekly dates</Label>
@@ -193,10 +193,10 @@ export function CoachingMoveForm({ action, initialDate, today, timezone }: {
       </fieldset>
       {slots.length > 0 && <div className="grid gap-1.5">
         <Label htmlFor="move-coaching-time">New time</Label>
-        <select id="move-coaching-time" name="startsAt" className={selectClass} value={slots.includes(start) ? start : ''} onChange={(event) => setStart(event.target.value)} required>
+        <NativeSelect id="move-coaching-time" name="startsAt" value={slots.includes(start) ? start : ''} onChange={(event) => setStart(event.target.value)} required>
           <option value="">Choose a time</option>
           {slots.map((slot) => <option key={slot} value={slot}>{time.format(new Date(slot))}</option>)}
-        </select>
+        </NativeSelect>
       </div>}
       {state.message && <Alert variant="info"><AlertDescription>{state.message}</AlertDescription></Alert>}
       {slots.length > 0 && <Button type="submit" name="intent" value="move" className="justify-self-start" disabled={pending || !slots.includes(start)}>{pending ? 'Moving…' : 'Move session'}</Button>}
@@ -223,9 +223,9 @@ export function CoachingOutcomeForm({ action, paid, canAttend, familyOutcome, cr
         <fieldset disabled={pending} className="mt-3 grid gap-3">
           <div className="grid gap-1.5">
             <Label htmlFor="coaching-cancel-by">Who cancelled?</Label>
-            <select id="coaching-cancel-by" name="by" className={selectClass} value={by} onChange={(e) => setBy(e.target.value)}>
+            <NativeSelect id="coaching-cancel-by" name="by" value={by} onChange={(e) => setBy(e.target.value)}>
               <option value="business">Coach or business</option><option value="guest">Client or family</option>
-            </select>
+            </NativeSelect>
           </div>
           <input type="hidden" name="expectedOutcome" value={outcome} />
           <p className="text-muted-foreground text-sm">{outcome === 'forfeited' ? `This late cancellation forfeits ${credits}.` : `This cancellation releases ${credits} back to the client’s balance.`}</p>

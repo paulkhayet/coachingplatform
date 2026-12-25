@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
+import { Choice } from '@/components/ui/choice'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -84,9 +85,7 @@ export function GuardianPortal({ access, hasEmail, invite, revoke, savePermissio
           <summary className="cursor-pointer text-xs font-medium">What they can do</summary>
           <form action={permAction} className="mt-2 grid gap-2">
             {PERMISSIONS.map(([field, column, text]) => (
-              <label key={field} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name={field} defaultChecked={access[column]} className="accent-primary size-4" /> {text}
-              </label>
+              <Choice key={field} name={field} defaultChecked={access[column]}>{text}</Choice>
             ))}
             <p className="text-muted-foreground text-xs">Families book only with the student’s coach, from paid credits, at least 12 hours ahead. They can move or cancel until 12 hours before a session, or the package’s notice if longer; late cancellations follow the package’s rule.</p>
             <Message state={permState} />

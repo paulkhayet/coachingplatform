@@ -2,8 +2,11 @@
 
 import { useActionState, useEffect, useState } from 'react'
 import { CircleCheck } from 'lucide-react'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Choice } from '@/components/ui/choice'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { BookingQuestion } from '@/db/schema'
@@ -60,9 +63,9 @@ export function InquiryPublicForm({ action, businessName, questions, timezones, 
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="relationship">You are the student’s</Label>
-            <select id="relationship" name="relationship" value={relationship} onChange={(ev) => setRelationship(ev.target.value)} className={`${fieldClass} h-9 w-full min-w-0`}>
+            <NativeSelect id="relationship" name="relationship" value={relationship} onChange={(ev) => setRelationship(ev.target.value)} className={`${fieldClass} h-9 w-full min-w-0`}>
               {RELATIONSHIPS.map((r) => <option key={r} value={r}>{r === 'Self' ? 'I’m the student' : r}</option>)}
-            </select>
+            </NativeSelect>
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="contactEmail">Email</Label>
@@ -100,7 +103,7 @@ export function InquiryPublicForm({ action, businessName, questions, timezones, 
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="goals">What would you like help with? {optional}</Label>
-          <textarea id="goals" name="goals" rows={4} maxLength={2000} defaultValue={one('goals')} className={`${fieldClass} py-2`} aria-invalid={!!e.goals} />
+          <Textarea id="goals" name="goals" rows={4} maxLength={2000} defaultValue={one('goals')} className={`${fieldClass} py-2`} aria-invalid={!!e.goals} />
           {err('goals')}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -111,9 +114,9 @@ export function InquiryPublicForm({ action, businessName, questions, timezones, 
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="timezone">Your time zone</Label>
-            <select id="timezone" name="timezone" value={timezone} onChange={(ev) => setTimezone(ev.target.value)} className={`${fieldClass} h-9 w-full min-w-0`}>
+            <NativeSelect id="timezone" name="timezone" value={timezone} onChange={(ev) => setTimezone(ev.target.value)} className={`${fieldClass} h-9 w-full min-w-0`}>
               {zones.map((z) => <option key={z.value} value={z.value}>{z.label}</option>)}
-            </select>
+            </NativeSelect>
           </div>
         </div>
       </fieldset>
@@ -130,7 +133,7 @@ export function InquiryPublicForm({ action, businessName, questions, timezones, 
                   <Label htmlFor={field}>{label}</Label>
                   {q.type === 'short'
                     ? <Input id={field} name={field} maxLength={200} defaultValue={one(field)} aria-invalid={!!e[field]} />
-                    : <textarea id={field} name={field} rows={3} maxLength={2000} defaultValue={one(field)} className={`${fieldClass} py-2`} aria-invalid={!!e[field]} />}
+                    : <Textarea id={field} name={field} rows={3} maxLength={2000} defaultValue={one(field)} className={`${fieldClass} py-2`} aria-invalid={!!e[field]} />}
                   {err(field)}
                 </div>
               )
@@ -139,10 +142,7 @@ export function InquiryPublicForm({ action, businessName, questions, timezones, 
               <fieldset key={q.id} className="grid gap-1.5">
                 <legend className="mb-1 text-sm font-medium">{label}</legend>
                 {q.options.map((o) => (
-                  <label key={o} className="flex items-center gap-2 text-sm">
-                    <input type={q.type === 'single' ? 'radio' : 'checkbox'} name={field} value={o} defaultChecked={state.values?.[field]?.includes(o) ?? false} className="accent-primary size-4" />
-                    {o}
-                  </label>
+                  <Choice key={o} type={q.type === 'single' ? 'radio' : 'checkbox'} name={field} value={o} defaultChecked={state.values?.[field]?.includes(o) ?? false}>{o}</Choice>
                 ))}
                 {err(field)}
               </fieldset>

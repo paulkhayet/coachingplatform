@@ -1,54 +1,56 @@
-# Goal: what people expect when they switch from Calendly
+# Goal: make schedulefa.st beautiful
 
-Work through the list in order. It runs from most to least useful, so stopping partway is fine.
-Background: `docs/PRODUCT_PLAN.md` (decisions D-077 to D-098), `app/README.md`. The last list is `docs/goals/2026-12-scheduler-features.md`.
+A design pass over every screen people see. Work through the list in order. It runs from most to least useful, so stopping partway is fine.
+Background: `docs/PRODUCT_PLAN.md` (decisions D-077 to D-109), `app/README.md`. The last list is `docs/goals/2026-12-switching-from-calendly.md`.
+
+## What beautiful means here
+
+- **The same brand, better made.** Keep the logo, DM Sans, the indigo and the calm, light feel. This is a refinement, not a new look.
+- **One thing leads.** On each screen it's obvious what to look at first. Fewer boxes inside boxes, and fewer lines.
+- **Quiet.** Say less. Help appears where and when it's needed, not under every field.
+- **Consistent.** The same thing looks the same everywhere: spacing, headings, page widths, buttons, fields, messages.
+- **Good on a phone.** Phone width is designed, not just squeezed. Dark mode gets the same care as light.
+- **Quick and gentle.** Small movements under 200 ms that explain what changed, and none for people who ask for less motion.
 
 ## List
 
-Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how it was checked.
+Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how it was checked. What was seen on 2026-12-24 is in brackets, as a starting point. Look at each screen first and fix what's there, not only what's listed.
 
-- [x] 1. **Old links keep working.** When someone changes their own link or an event type's link, the old address forwards to the new one, in shared links and in website embeds. Nobody else can take an old link while it still forwards, so guests never land on a stranger's page.
-  - Done (D-099). Checked with database tests (renaming either link, both, changing back, someone else asking for an old link even at the same moment, booking from a page that was already open) and on dev by renaming both links in the app: the ordinary, `/b/` and `/embed/` addresses all forward and keep whatever followed the `?`.
-- [x] 2. **Several lengths for one event type** (Pro and Team). The host decides, for each event type: one length, as now and by default, or a choice they set, such as 15, 30 and 60 minutes. Guests only pick from the host's list and can't type their own. They choose the length first, then see only times with room for it. On paid event types each length has its own price. Emails, calendar entries, the CSV and link previews show the length that was booked.
-  - Done (D-100). Checked with unit tests (which lengths and prices are allowed, how they’re worded) and database tests (times with room for each length, booking, moving, price at checkout, lengths that aren’t offered), and on dev: locked on Free, set up on Pro with a mistake along the way, then a 60-minute booking on an embedded page at phone width.
-- [x] 3. **Guests can bring others.** When booking, a guest can add a few email addresses. Those people get the invitation, and hear about changes and cancellations, but can't change the booking. The host sees who's coming. It can't be used to send email to strangers in bulk.
-  - Done (D-101). Checked with unit tests (reading addresses, what the emails say and leave out) and database tests (invitation, new time and cancellation, no way to change the booking, the limits), and on dev at phone and desktop width: a mistyped address, then a booking with two others, and how the guest and the host see it.
-- [x] 4. **Group events.** Several guests can book the same time, up to a limit the host sets, for classes and webinars. The page shows how many places are left. Each guest can cancel their own place, and never sees who else is coming. The host can cancel the whole session. The last place can't be taken twice.
-  - D-102
-- [x] 5. **Different hours for different event types.** An event type uses the host's usual hours, or hours of its own, such as sales calls only in the mornings. Time off, hours for one date and busy calendars still apply.
-  - D-103
-- [x] 6. **Reminders the host controls** (Pro and Team). For each event type: when reminders go out, up to three, and a few words of the host's own. The day-before reminder stays the default. None is sent twice, or for a time that's already passed when they book.
-  - D-104
-- [x] 7. **Approve bookings first.** An event type can ask the host to say yes. A request holds the time, the guest is told it isn't confirmed yet, and the host accepts or declines from the app or the email. Requests nobody answers run out before the meeting, and the guest is told. On paid event types nobody is charged for a request that's declined or runs out.
-  - Done, D-105. “Accept each booking yourself” on an event type turns bookings into requests. Accept or decline in the app, or from a button in the email that works without signing in. The real Stripe page wasn’t opened for this one: the only connected test account on dev is Coach Paul’s, so payment after accepting is covered by tests with Stripe faked. Worth one try with a test card.
-- [x] 8. **Book for a guest.** The host adds a booking themselves, for example after a phone call, by picking a free time and entering the guest's name and email. The guest gets the usual confirmation and can move or cancel it. The host isn't asked to pay.
-  - Done, D-106. “Book for a guest” on the Bookings page: pick the event type, a free time, and the guest’s name and email.
-- [x] 9. **Pre-filled links.** `?name=` and `?email=` on a booking link or embed fill in the guest's details, which they can still change. Nothing is booked or sent until they press the button.
-  - Done, D-107. Works on event type links, embeds, the main booking link (which passes the details on) and old links that forward. Each event type’s page shows an example.
-- [x] 10. **The host's own color** (Pro and Team) on booking pages, embeds and guest emails. Text on it stays readable whatever color they pick, in light and dark.
-  - Done, D-108. In Settings → Booking page (Business, for a business). Used on the booking pages, embeds, the pages guests get by email, and emails to guests.
-- [x] 11. **Small fixes.** Email a host when an owner or administrator cancels their booking. Try failed Zoom changes again, the way Google Calendar ones are (D-092). Add `/favicon.ico`.
-  - Done, D-109. All three. Zoom itself was faked in the tests, because no test account on dev has Zoom connected.
+- [x] 1. **One set of controls.** Dropdowns, checkboxes, radio buttons, switches, time, date and number fields, messages, and page headings and widths that match everywhere. Later items use these. (15 files use the browser's own dropdowns and 16 its own checkboxes or radio buttons, so they look different in each browser. Settings starts further left than other pages, and the event type form is narrower.)
+  - Done 2026-12-24 (D-110). Dropdowns, checkboxes, radio buttons, switches, longer answers, times, dates, units ($, minutes), messages and page headings each have one shared version, and every screen uses them. Settings now starts where other pages do. Checked in light and dark at desktop and phone width, with the menus open; unit tests cover reading typed times.
+- [ ] 2. **The booking pages guests see.** The list of event types, choosing a length, day and time, the details form, the confirmation, requests, payment, moving and cancelling, and the same pages inside someone's website. This is what most people will ever see of us. (In dark mode the calendar sits in a darker box. The list page is one thin card on an empty page.)
+- [ ] 3. **The event type form.** The most-used settings come first. The rest are folded away, each with a short summary, such as "4 hours' notice, up to 30 days ahead". Saving is always in reach, and a mistake opens the part it's in. (It's one very long page of boxes inside a box, and notice is typed as "240" minutes.)
+- [ ] 4. **Availability.** The whole week fits on one screen, and each day is easy to read. Same for time off, single dates and an event type's own hours. (Each day takes two rows because "Add hours" has its own, and the times are the browser's own fields.)
+- [ ] 5. **Today.** Your next bookings and your link lead. (A finished setup list still fills the top half, and "10:00 AM – 11:00 AM" breaks across two lines.)
+- [ ] 6. **Bookings.** The list, week and month views, one booking's own page, and booking for a guest. Days are easy to scan and each booking's state is clear at a glance.
+- [ ] 7. **The rest of the app.** Event types, Team, Settings, Plan, the menu, and the first screens after signing up. At most one upgrade message on a screen. (Event types shows two.)
+- [ ] 8. **Home page and signing in.** Going from the home page to signing in, and into the app, feels like one product. (The home page has black buttons and is always light. The next page has indigo buttons and may be dark.) The home page also looks right between phone and desktop width, and its pictures match the new screens.
+- [ ] 9. **Emails.** Confirmations, changes, cancellations, reminders and requests share one design that matches the booking pages, including the host's color. Checked at phone width, and still clear when an email app forces dark mode or blocks pictures.
+- [ ] 10. **Waiting, empty and going wrong.** Pages show their shape while they load. Empty lists say what to do next. Errors and "not found" pages look like ours. (None of the 59 pages has a loading state.)
+- [ ] 11. **Last look.** Every screen in light and dark at 375, 768 and 1280 px, with no data, a lot of data, very long names and the host's own color. Working by keyboard with a visible focus, and text contrast of at least 4.5 to 1.
 
 ## Rules
 
-- **Branch:** work on `goal/switching-from-calendly`, made from `main`. This file and the move of the old list aren't committed yet, so include them in the first commit. One commit per finished item. Never push, merge to `main`, deploy or open a pull request.
-- **Databases:** only the dev Supabase project (`agfwvmihdjmwftbvlefh`). Never production, never another project. New migrations are allowed on dev if they only add things. Replacing a rule with one that allows more, such as a new booking status, is fine too. Never edit a migration that's already applied, and never drop or rewrite data.
-- **Double bookings:** `bookings_no_overlap` must keep protecting every ordinary booking as strictly as it does now. Group events and requests have to work with it, not around it.
-- **Existing accounts:** nothing changes for an event type until its host turns something on.
-- **Secrets:** never print, move or commit keys. Leave `.mcp.json` out of commits.
-- **Money and messages:** Stripe test mode only, with Stripe's test cards. No email to real people. Use example.com addresses.
-- **Test accounts:** throwaway accounts on dev are fine. Delete them afterwards, along with test bookings, and leave Paul's own data as it was, including Coach Paul, Test Tutoring Agency, `test@example.com` and `qa.coach@example.com`.
-- **Coaching stays hidden.** No coaching words or screens where people can see them, and don't break the coaching code or its tests.
-- **Embeds:** anything new on a booking page also has to work in `/embed/…` (D-096), where our cookies and other pages don't.
-- **Scope:** only what's on the list. No Outlook calendar and no text messages. No new paid services, and no new packages unless an item can't be done without one. Write other ideas under "Noticed" below.
-- **Decisions:** don't stop to ask. Pick the simplest sensible option and write it under "Decisions for Paul". If an item truly needs him, mark it blocked and go on to the next.
-- **Copy:** plain, short, and only what works today. Limits are in `app/src/lib/billing/plans.ts`. New features are on every plan unless the list says Pro and Team. For those, update the plan table, the landing page's pricing and the message people on Free see.
-- **Cost:** work directly, without subagents. Read only what an item needs.
+- **Branch:** work on `goal/beautiful`, made from `main`. This file, the move of the old list and `docs/GOOGLE_REVIEW.md` aren't committed yet, so include them in the first commit. One commit per finished item. Never push, merge to `main`, deploy or open a pull request.
+- **Design only.** Everything that works today still works the same way, and every setting is still there. No new features. Write ideas under "Noticed".
+- **No database changes.** If an item seems to need one, find another way or write it under "Noticed".
+- **Databases:** only the dev Supabase project (`agfwvmihdjmwftbvlefh`), for looking at screens. Never production.
+- **Google's review:** don't change the app's name, logo, or the home page's links to the privacy policy and terms. Keep the wording on the Google Calendar card in Settings → Integrations, and what the home page says the app does. If a button named in `docs/GOOGLE_REVIEW.md` changes, update that file.
+- **Coaching stays hidden.** No coaching words or screens where people can see them, and don't break the coaching code or its tests. Coaching screens can pick up the shared controls, but don't spend time on them.
+- **Embeds:** booking page changes also have to work in `/embed/…` (D-096), and stay light there.
+- **The host's color** (D-108) keeps working on guest pages and emails, and stays readable.
+- **Speed:** pages don't get slower. No new packages unless an item can't be done without one, no new fonts, and no large pictures.
+- **Secrets, money and messages:** never print, move or commit keys. Leave `.mcp.json` out of commits. Stripe test mode only. No email to real people. Use example.com addresses.
+- **Test accounts:** throwaway accounts on dev are fine. Fill one with a realistic busy week. Delete them afterwards, along with their bookings, and leave Paul's own data as it was, including Coach Paul, Test Tutoring Agency, `test@example.com` and `qa.coach@example.com`.
+- **Decisions:** don't stop to ask. Pick the simplest option that fits "What beautiful means here" and write it under "Decisions for Paul". If an item truly needs him, mark it blocked and go on to the next.
+- **Copy:** plain and short. Shorten it where it helps, without changing what's promised.
+- **Cost:** work directly, without subagents. Read only what an item needs, and use small screenshots.
 
 ## Before each commit
 
-From `app/`, side by side to save time: `npm run typecheck`, `npx vitest run --project unit`, `npx vitest run --project db` and, with the dev server stopped, `npm run build`. New behaviour gets tests. Anything people can see is also tried in the browser on localhost:3100, at desktop and phone width.
+1. **Pictures.** Take the item's main screens before starting and after finishing, at desktop and phone width. Look at the "after" ones critically, and do at least one more round of fixes. Keep the pairs in a temporary folder, not in the repo.
+2. **Try it.** Use the changed screens in the browser on localhost:3100: fill them in, make a mistake, save, and use the keyboard.
+3. **Run the checks.** From `app/`, side by side: `npm run typecheck`, `npx vitest run --project unit` and, with the dev server stopped, `npm run build`. Run `npx vitest run --project db` if server code changed, and once at the end.
 
 The database tests need a throwaway Postgres in `TEST_DATABASE_URL`, never Supabase. To make one with Homebrew's Postgres 14 (`/opt/homebrew/opt/postgresql@14/bin`), in a temporary folder:
 
@@ -58,37 +60,11 @@ initdb -D pgdata -U postgres && pg_ctl -D pgdata -o "-p 55432" -l pg.log start &
 
 Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and stop it at the end.
 
+At the very end, put the before and after pictures side by side on one page and show it to Paul.
+
 ## Decisions for Paul
 
-- **2. Several lengths are part of Pro and Team.** Free includes one active event type, and three lengths in one would give away most of what more event types are for. (Decided when the list was written.)
-- **1. An account’s last 10 old links forward.** Older ones are let go, and someone else could then take them. An event type’s old links forward for as long as it exists.
-- **2. The shortest length is already chosen when a guest arrives.** They see times straight away and can change it above the calendar. Every email about such a booking says which length it was, and the bookings download has a new “Minutes” column.
-- **3. Guests can only bring others once the host ticks “Let guests bring others”.** It’s off for every event type, new ones included, because extra people in a one-to-one meeting should be the host’s choice. The people they bring don’t get the day-before reminder; only the guest who booked does.
-- Group events: a guest can cancel their place but not move it to another session (they cancel and book again), and a host can cancel a session but not move it. Moving is worth adding if hosts ask.
-- Group events have one length, no "bring others", and at most 50 places. The same person can book more than one place (up to the usual three upcoming bookings), so a parent can book two children with one email address.
-- With Google Meet, group guests aren't on the Google event (it would show them each other), so they ask to join and the host lets them in. The form says so.
-- Hours for one event type: on a date with its own hours, the event type is open only where the two overlap. The other choice was letting the date win, but that would offer a mornings-only call in the afternoon.
-- Reminders are chosen from a list (30 minutes, 1, 2, 4 or 12 hours, 1, 2 or 3 days, a week) instead of typing any number. The schedule runs every 15 minutes, so nothing shorter than 30 minutes is offered.
-- The host’s words are one note per event type, added to every reminder for it, up to 500 characters.
-- Requests wait up to 3 days, or until an hour before the meeting. If the meeting is less than 2 hours away, the host has half the time that’s left.
-- On paid event types the guest pays after the host accepts, and has a day to do it. The other choice was taking card details with the request and charging later, which is more to go wrong and scarier for guests.
-- When several people host together, one of them accepting or declining answers for all of them. Owners and administrators can answer too.
-- A guest can cancel a booking the host accepted, but can’t move it, because the host agreed to that one time. The host can still move it.
-- Accepting bookings first doesn’t work with group events. The form hides it for them.
-- Anyone who has the host’s email can answer the request from its link, without signing in. The email says not to forward it.
-- A booking the host adds is free, even on a paid event type. The page says so, and to collect the money themselves.
-- The host isn’t asked the event type’s questions for guests, because they often won’t know the answers. A phone call still needs the guest’s number.
-- On event types where the host accepts each booking, a guest the host booked can cancel but not move it, the same as any other booking there.
-- A host who books a guest themselves only gets the “New booking” email if they need it to put the booking on their calendar, so not when Google Calendar is connected.
-- Only the name and email can be filled in, as the list says. Answers to an event type’s own questions can’t.
-- One color for the whole account, not one for each event type.
-- Very pale colors on a light page, and very dark ones on a dark page, are moved slightly on buttons, or guests couldn’t see the button.
-- Someone who never connected Zoom is told to send their own link, and we don’t keep trying.
+- **Refine, not redesign.** Paul chose this on 2026-12-24, before the work started.
+- **Times are typed or picked in 15-minute steps.** Without am or pm it guesses the working day: “9” is 9 AM, “5” after 9 AM is 5 PM.
 
 ## Noticed
-
-- Event types that only the removed person hosted are turned off, not handed over. The owner can turn them back on by picking another host. (From the last list.)
-- Before D-104, moving a booking to a time less than a day away sent a “day before” reminder minutes after the “new time” email. That’s fixed as part of it.
-- An accepted request the guest takes back before paying shows as “Cancelled by the guest”, not “Request taken back”.
-- If Zoom makes a meeting but its answer never reaches us, trying again makes a second one. The guest only gets one link, but the host may see an unused meeting in Zoom. Google has a way to avoid this, and Zoom doesn’t.
-- A coach isn’t emailed when an owner cancels their coaching session. Coaching is hidden, so that’s unchanged.

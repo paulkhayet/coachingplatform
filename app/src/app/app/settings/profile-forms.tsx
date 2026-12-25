@@ -2,14 +2,14 @@
 
 import { useActionState, useState } from 'react'
 import { ImageUpload } from '@/components/image-upload'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { saveProfileName, type ProfileState } from './actions'
 
 function Feedback({ state }: { state: ProfileState }) {
-  return state.message ? <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert> : null
+  return <FormMessage state={state} />
 }
 
 export function ProfileNameForm({ name, email }: { name: string; email: string }) {

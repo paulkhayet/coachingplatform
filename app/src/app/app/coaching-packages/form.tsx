@@ -2,6 +2,9 @@
 
 import { useActionState, useRef, useState, type ComponentProps } from 'react'
 import { Archive, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { Choice } from '@/components/ui/choice'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,7 +17,6 @@ type FormAction = (state: PackageFormState, form: FormData) => Promise<PackageFo
 type Coach = { id: string; name: string }
 type FormatDraft = { key: number; name: string; durationMinutes: string; credits: string }
 
-const selectClass = 'bg-background border-input focus-visible:ring-ring h-9 w-full rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60'
 const newFormat = { name: '', durationMinutes: '60', credits: '1' }
 
 function Field({ id, label, error, hint, ...props }: ComponentProps<typeof Input> & { id: string; label: string; error?: string; hint?: string }) {
@@ -84,16 +86,16 @@ export function PackageForm({ action, pkg, coaches, readOnly = false }: { action
             <Field id="name" label="Name" value={values.name} onChange={(e) => set('name', e.target.value)} maxLength={100} placeholder="Eight-week coaching bundle" error={errors.name} required />
             <div className="grid gap-1.5">
               <Label htmlFor="description">Description <span className="text-muted-foreground font-normal">(optional)</span></Label>
-              <textarea id="description" name="description" value={values.description} onChange={(e) => set('description', e.target.value)} rows={3} maxLength={1000} aria-invalid={Boolean(errors.description)} aria-describedby={errors.description ? 'description-error' : undefined} className="bg-background border-input focus-visible:ring-ring rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60" />
+              <Textarea id="description" name="description" value={values.description} onChange={(e) => set('description', e.target.value)} rows={3} maxLength={1000} aria-invalid={Boolean(errors.description)} aria-describedby={errors.description ? 'description-error' : undefined} className="bg-background border-input focus-visible:ring-ring rounded-md border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60" />
               {errors.description && <p id="description-error" className="text-destructive text-xs">{errors.description}</p>}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="kind">Package type</Label>
-                <select id="kind" name="kind" value={values.kind} onChange={(e) => set('kind', e.target.value as typeof values.kind)} className={selectClass}>
+                <NativeSelect id="kind" name="kind" value={values.kind} onChange={(e) => set('kind', e.target.value as typeof values.kind)}>
                   <option value="fixed">Fixed-term bundle</option>
                   <option value="monthly">Ongoing monthly plan</option>
-                </select>
+                </NativeSelect>
               </div>
               {!monthly && <Field id="termWeeks" label="Length in weeks" type="number" min={1} max={260} step={1} placeholder="8" value={values.termWeeks} onChange={(e) => set('termWeeks', e.target.value)} error={errors.termWeeks} required />}
               <Field id="credits" label={monthly ? 'Credits per month' : 'Credits in the bundle'} inputMode="decimal" maxLength={8} placeholder={monthly ? '4' : '8'} value={values.credits} onChange={(e) => set('credits', e.target.value)} error={errors.creditUnits} required />
@@ -128,14 +130,14 @@ export function PackageForm({ action, pkg, coaches, readOnly = false }: { action
           <CardContent className="grid gap-4">
             <Field id="price" label={monthly ? 'Monthly price (USD)' : 'Total price (USD)'} inputMode="decimal" maxLength={16} placeholder={monthly ? '400.00' : '1200.00'} value={values.price} onChange={(e) => set('price', e.target.value)} error={errors.priceCents} required />
             {!monthly && <>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="installments" checked={values.installments} onChange={(e) => set('installments', e.target.checked)} className="accent-primary size-4" /> Offer installments</label>
+              <Choice name="installments" checked={values.installments} onChange={(e) => set('installments', e.target.checked)}>Offer installments</Choice>
               {values.installments && <div className="grid gap-4 sm:grid-cols-2">
                 <Field id="installmentCount" label="Number of payments" type="number" min={2} max={24} step={1} value={values.installmentCount} onChange={(e) => set('installmentCount', e.target.value)} error={errors.installmentCount} required />
                 <div className="grid gap-1.5">
                   <Label htmlFor="installmentCadence">Payment frequency</Label>
-                  <select id="installmentCadence" name="installmentCadence" value={values.installmentCadence} onChange={(e) => set('installmentCadence', e.target.value as typeof values.installmentCadence)} className={selectClass}>
+                  <NativeSelect id="installmentCadence" name="installmentCadence" value={values.installmentCadence} onChange={(e) => set('installmentCadence', e.target.value as typeof values.installmentCadence)}>
                     <option value="weekly">Weekly</option><option value="monthly">Monthly</option>
-                  </select>
+                  </NativeSelect>
                 </div>
               </div>}
             </>}
@@ -146,15 +148,13 @@ export function PackageForm({ action, pkg, coaches, readOnly = false }: { action
           <CardHeader><CardTitle>Eligible coaches</CardTitle></CardHeader>
           <CardContent className="grid gap-3">
             <Label htmlFor="coachMode">Who can deliver this package?</Label>
-            <select id="coachMode" name="coachMode" value={values.coachMode} onChange={(e) => set('coachMode', e.target.value)} className={selectClass} aria-invalid={Boolean(errors.eligibleCoachIds)} aria-describedby={errors.eligibleCoachIds ? 'coach-error' : undefined}>
+            <NativeSelect id="coachMode" name="coachMode" value={values.coachMode} onChange={(e) => set('coachMode', e.target.value)} aria-invalid={Boolean(errors.eligibleCoachIds)} aria-describedby={errors.eligibleCoachIds ? 'coach-error' : undefined}>
               <option value="any">Any active coach in this business</option><option value="selected">Selected coaches</option>
-            </select>
+            </NativeSelect>
             {values.coachMode === 'selected' && <fieldset className="grid gap-2" aria-label="Select eligible coaches">
               {coaches.length === 0 && <p className="text-muted-foreground text-sm">There are no active coaches to select.</p>}
               {[...coaches, ...missingCoaches.map((id) => ({ id, name: 'Unavailable coach' }))].map((coach) => (
-                <label key={coach.id} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" name="coachId" value={coach.id} checked={selectedCoaches.includes(coach.id)} onChange={(e) => toggleCoach(coach.id, e.target.checked)} className="accent-primary size-4" /> {coach.name}
-                </label>
+                <Choice key={coach.id} name="coachId" value={coach.id} checked={selectedCoaches.includes(coach.id)} onChange={(e) => toggleCoach(coach.id, e.target.checked)}>{coach.name}</Choice>
               ))}
               {missingCoaches.length > 0 && <p className="text-muted-foreground text-xs">Remove unavailable coaches before using this package.</p>}
             </fieldset>}
@@ -171,15 +171,15 @@ export function PackageForm({ action, pkg, coaches, readOnly = false }: { action
             <Field id="cancellationNoticeHours" label="Cancellation notice in hours" type="number" min={0} max={720} step={1} placeholder="Use business policy" value={values.cancellationNoticeHours} onChange={(e) => set('cancellationNoticeHours', e.target.value)} error={errors.cancellationNoticeHours} />
             <div className="grid gap-1.5">
               <Label htmlFor="lateCancellation">Late cancellation</Label>
-              <select id="lateCancellation" name="lateCancellation" value={values.lateCancellation} onChange={(e) => set('lateCancellation', e.target.value as typeof values.lateCancellation)} className={selectClass}>
+              <NativeSelect id="lateCancellation" name="lateCancellation" value={values.lateCancellation} onChange={(e) => set('lateCancellation', e.target.value as typeof values.lateCancellation)}>
                 <option value="inherit">Use business policy</option><option value="preserve">Preserve the session credits</option><option value="forfeit">Forfeit the session credits</option>
-              </select>
+              </NativeSelect>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="expiration">Unused credits</Label>
-              <select id="expiration" name="expiration" value={values.expiration} onChange={(e) => set('expiration', e.target.value as typeof values.expiration)} className={selectClass}>
+              <NativeSelect id="expiration" name="expiration" value={values.expiration} onChange={(e) => set('expiration', e.target.value as typeof values.expiration)}>
                 <option value="inherit">Use business policy</option><option value="end_of_term">Expire at the end of {monthly ? 'each month' : 'the bundle'}</option>
-              </select>
+              </NativeSelect>
             </div>
             <Field id="makeupExtensionDays" label="Extra days for eligible makeups" type="number" min={0} max={365} step={1} placeholder="Use business policy" hint={`Days after the ${monthly ? 'monthly period' : 'bundle'} ends. Enter 0 to keep makeups within the term.`} value={values.makeupExtensionDays} onChange={(e) => set('makeupExtensionDays', e.target.value)} error={errors.makeupExtensionDays} />
           </CardContent>

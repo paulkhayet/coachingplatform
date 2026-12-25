@@ -4,8 +4,7 @@ import Link from 'next/link'
 import { useActionState, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { TextField } from '@/components/ui/field'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { requestPasswordReset, saveNewPassword, sendSignInLink, signIn, signInWithGoogle, signUp, type FormState } from './actions'
@@ -46,16 +45,6 @@ function GoogleSignIn({ next }: { next: string }) {
   )
 }
 
-function Field({ id, label, error, ...props }: { id: string; label: string; error?: string } & React.ComponentProps<typeof Input>) {
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input id={id} name={id} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} {...props} />
-      {error && <p id={`${id}-error`} className="text-destructive text-xs">{error}</p>}
-    </div>
-  )
-}
-
 export function SignInForm({ next, notice, done }: { next?: string; notice?: string; done?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(signIn, {})
   const [linkState, linkAction, linkPending] = useActionState<FormState, FormData>(sendSignInLink, {})
@@ -76,11 +65,11 @@ export function SignInForm({ next, notice, done }: { next?: string; notice?: str
         <form action={mode === 'password' ? action : linkAction} className="grid gap-4" noValidate>
           {shown.message && <Alert variant="destructive"><AlertDescription>{shown.message}</AlertDescription></Alert>}
           <input type="hidden" name="next" value={next ?? ''} />
-          <Field id="email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={shown.errors?.email} />
+          <TextField id="email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={shown.errors?.email} />
           {mode === 'password' ? (
             <>
               <div className="grid gap-1.5">
-                <Field id="password" label="Password" type="password" autoComplete="current-password" error={state.errors?.password} />
+                <TextField id="password" label="Password" type="password" autoComplete="current-password" error={state.errors?.password} />
                 <Link href="/forgot-password" className="text-muted-foreground hover:text-foreground justify-self-end text-xs underline-offset-4 hover:underline">Forgot your password?</Link>
               </div>
               <Button type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</Button>
@@ -114,9 +103,9 @@ export function SignUpForm({ next, invite }: { next?: string; invite?: { busines
         <form action={action} className="grid gap-4" noValidate>
           {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
           <input type="hidden" name="next" value={next ?? ''} />
-          <Field id="fullName" label="Full name" autoComplete="name" defaultValue={state.values?.fullName} error={state.errors?.fullName} />
-          <Field id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? invite?.email} error={state.errors?.email} />
-          <Field id="password" label="Password" type="password" autoComplete="new-password" error={state.errors?.password} />
+          <TextField id="fullName" label="Full name" autoComplete="name" defaultValue={state.values?.fullName} error={state.errors?.fullName} />
+          <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? invite?.email} error={state.errors?.email} />
+          <TextField id="password" label="Password" type="password" autoComplete="new-password" error={state.errors?.password} />
           <Button type="submit" disabled={pending}>{pending ? 'Creating account…' : 'Create account'}</Button>
           <p className="text-muted-foreground text-center text-xs">
             By creating an account you agree to the <Link href="/terms" className="hover:text-foreground underline">Terms of Service</Link> and{' '}
@@ -140,7 +129,7 @@ export function ForgotPasswordForm({ email, notice }: { email?: string; notice?:
       <CardContent>
         <form action={action} className="grid gap-4" noValidate>
           {(state.message ?? notice) && <Alert variant="destructive"><AlertDescription>{state.message ?? notice}</AlertDescription></Alert>}
-          <Field id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? email} error={state.errors?.email} />
+          <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? email} error={state.errors?.email} />
           <Button type="submit" disabled={pending}>{pending ? 'Sending…' : 'Email me a link'}</Button>
           <p className="text-muted-foreground text-center text-sm"><Link href="/sign-in" className="text-primary font-medium hover:underline">Back to sign in</Link></p>
         </form>
@@ -163,7 +152,7 @@ export function NewPasswordForm({ email }: { email: string }) {
             {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
             {/* Lets password managers file the new password under the right account. */}
             <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
-            <Field id="password" label="New password" type="password" autoComplete="new-password" error={state.errors?.password} autoFocus />
+            <TextField id="password" label="New password" type="password" autoComplete="new-password" error={state.errors?.password} autoFocus />
             <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save password'}</Button>
           </form>
         )}

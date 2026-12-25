@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { PhoneLink } from '@/components/phone-link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { PageHeader } from '@/components/ui/page-header'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageBookings } from '@/lib/roles'
@@ -205,16 +206,10 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const fillWindow = display === 'week'
   return (
     <div className={cn('grid gap-6', fillWindow && 'md:flex md:h-[calc(100svh-7.5rem)] md:min-h-[34rem] md:flex-col')}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-64">
-          <h1 className="text-2xl font-semibold tracking-tight">Bookings</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
+      {/* It books into the account that’s open. */}
+      <PageHeader title="Bookings" actions={!mine && <Button asChild><Link href="/app/bookings/new"><Plus aria-hidden="true" /> Book for a guest</Link></Button>}>
             {mine ? `Everything people have booked with you, across your accounts. Times are in your time zone (${zone}).` : personal ? `What people have booked with you. Times are in your time zone (${zone}).` : `Bookings${coaching ? ' and coaching sessions' : ''} for ${business.name}. Times are in the business time zone (${zone}).`}
-          </p>
-        </div>
-        {/* It books into the account that’s open. */}
-        {!mine && <Button asChild variant="outline"><Link href="/app/bookings/new"><Plus aria-hidden="true" /> Book for a guest</Link></Button>}
-      </div>
+      </PageHeader>
       {multiBusiness && (
         <nav className="bg-muted flex w-fit gap-1 rounded-lg p-1 text-sm" aria-label="Which bookings">
           <Link href="/app/bookings" className={cn('rounded-md px-3 py-1.5', !mine ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')} aria-current={!mine ? 'page' : undefined}>{business.name}</Link>

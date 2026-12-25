@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useId, useState, type ComponentProps } from 'react'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,8 +11,6 @@ import { paymentMethodLabels, type ClientRow, type GuardianRow } from './data'
 
 type FormAction = (state: ClientActionState, data: FormData) => Promise<ClientActionState>
 type Choice = { id: string; name: string }
-const selectClass = 'bg-background border-input focus-visible:ring-ring h-9 w-full rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60'
-
 function InputField({ label, error, hint, ...props }: ComponentProps<typeof Input> & { label: string; error?: string; hint?: string }) {
   const id = useId()
   return (
@@ -28,7 +27,7 @@ function SelectField({ label, error, children, ...props }: ComponentProps<'selec
   return (
     <div className="grid gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <select {...props} id={id} className={selectClass} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}>{children}</select>
+      <NativeSelect {...props} id={id} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}>{children}</NativeSelect>
       {error && <p id={`${id}-error`} className="text-destructive text-xs">{error}</p>}
     </div>
   )

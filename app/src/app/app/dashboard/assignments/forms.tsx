@@ -1,11 +1,13 @@
 'use client'
 
 import { useActionState, useId, useState } from 'react'
+import { Choice } from '@/components/ui/choice'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { manualSubmit, selectClass, type Choice } from '../intake/forms'
+import { manualSubmit, type Choice as Option } from '../intake/forms'
 import type { AssignmentState } from './actions'
 
 type Action = (state: AssignmentState, data: FormData) => Promise<AssignmentState>
@@ -23,17 +25,17 @@ export function AssignCoachButton({ action, coachId, label = 'Assign' }: { actio
 }
 
 /** Move one client to another coach. */
-export function ReassignSelect({ action, coachId, coaches, clientName }: { action: Action; coachId: string | null; coaches: Choice[]; clientName: string }) {
+export function ReassignSelect({ action, coachId, coaches, clientName }: { action: Action; coachId: string | null; coaches: Option[]; clientName: string }) {
   const [state, submit, pending] = useActionState(action, {})
   const [value, setValue] = useState(coachId ?? '')
   return (
     <form onSubmit={manualSubmit(submit)} className="grid gap-1">
       <div className="flex items-center gap-2">
-        <select name="coachId" aria-label={`Coach for ${clientName}`} value={value} onChange={(ev) => setValue(ev.target.value)} className={`${selectClass} h-8 w-44 text-xs`}>
+        <NativeSelect name="coachId" aria-label={`Coach for ${clientName}`} value={value} onChange={(ev) => setValue(ev.target.value)} className="h-8 w-44 text-xs">
           <option value="">Unassigned</option>
           {coachId && !coaches.some((c) => c.id === coachId) && <option value={coachId}>Former coach</option>}
           {coaches.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        </NativeSelect>
         <Button type="submit" variant="outline" size="sm" disabled={pending || value === (coachId ?? '')}>{pending ? 'Moving…' : 'Move'}</Button>
       </div>
       {state.message && <p role="alert" className="text-destructive text-xs">{state.message}</p>}
@@ -41,7 +43,7 @@ export function ReassignSelect({ action, coachId, coaches, clientName }: { actio
   )
 }
 
-export function MoveAllForm({ action, fromName, count, coaches }: { action: Action; fromName: string; count: number; coaches: Choice[] }) {
+export function MoveAllForm({ action, fromName, count, coaches }: { action: Action; fromName: string; count: number; coaches: Option[] }) {
   const [state, submit, pending] = useActionState(action, {})
   const [to, setTo] = useState('')
   const [sure, setSure] = useState(false)
@@ -49,15 +51,12 @@ export function MoveAllForm({ action, fromName, count, coaches }: { action: Acti
     <form onSubmit={manualSubmit(submit)} className="grid gap-3">
       <div className="grid gap-1.5 sm:max-w-xs">
         <Label htmlFor="toCoachId">Move all {count} of {fromName}’s clients to</Label>
-        <select id="toCoachId" name="toCoachId" value={to} onChange={(ev) => setTo(ev.target.value)} className={selectClass}>
+        <NativeSelect id="toCoachId" name="toCoachId" value={to} onChange={(ev) => setTo(ev.target.value)}>
           <option value="">Unassigned (choose coaches later)</option>
           {coaches.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        </NativeSelect>
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="confirm" checked={sure} onChange={(ev) => setSure(ev.target.checked)} className="accent-primary size-4" />
-        Yes, move them all
-      </label>
+      <Choice name="confirm" checked={sure} onChange={(ev) => setSure(ev.target.checked)}>Yes, move them all</Choice>
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       {state.done && <p role="status" className="text-success text-xs">{state.done}</p>}
       <Button type="submit" variant="outline" size="sm" className="justify-self-start" disabled={pending || !sure}>{pending ? 'Moving…' : 'Move clients'}</Button>

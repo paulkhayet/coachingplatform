@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { formatCents } from '@/lib/booking/policy'
 import { findPublicPage, timesToBook } from '@/lib/booking/server'
@@ -51,12 +52,8 @@ export default async function AddBookingPage({ searchParams }: { searchParams: P
   }
 
   return (
-    <div className="grid max-w-2xl gap-5">
-      <div>
-        <Link href="/app/bookings" className="text-muted-foreground text-sm hover:underline">← Bookings</Link>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">Book for a guest</h1>
-        <p className="text-muted-foreground mt-1 text-sm">For someone who asked you directly, like on the phone. We’ll email them the confirmation, with a link to change or cancel it.</p>
-      </div>
+    <div className="grid max-w-2xl gap-6">
+      <PageHeader title="Book for a guest" back={{ href: '/app/bookings', label: 'Bookings' }}>For someone who asked you directly, like on the phone. We’ll email them the confirmation, with a link to change or cancel it.</PageHeader>
       {types.length === 0 ? (
         <Card>
           <CardHeader>

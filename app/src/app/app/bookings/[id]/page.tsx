@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { PhoneLink } from '@/components/phone-link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { AnswerRequest } from '@/components/booking/answer-request'
+import { PageHeader } from '@/components/ui/page-header'
 import type { BookingAnswer, BookingStatus } from '@/db/schema'
 import { placesTaken } from '@/lib/booking/group'
 import { byText, isLink } from '@/lib/booking/meeting'
@@ -149,16 +150,15 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const firstName = b.guest_name.split(' ')[0]
 
   return (
-    <div className="grid max-w-2xl gap-5">
-      <div>
-        <Link href={elsewhere ? `${back}${back.includes('?') ? '&' : '?'}view=mine` : back} className="text-muted-foreground text-sm hover:underline">← Bookings</Link>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">{b.places ? b.title : `${b.title} with ${b.guest_name}`}</h1>
-          <StatusBadge tone={upcoming ? 'success' : asked || unpaid ? 'warning' : 'neutral'}>{badge}</StatusBadge>
-        </div>
-        {elsewhere && <p className="text-muted-foreground mt-1 text-sm">{b.business.name}</p>}
-        {b.session_id && <p className="mt-1 text-sm">One place at a group event. <Link href={`/app/bookings/${b.session_id}`} className="text-primary hover:underline">See the whole session</Link></p>}
-      </div>
+    <div className="grid max-w-2xl gap-6">
+      <PageHeader
+        title={b.places ? b.title : `${b.title} with ${b.guest_name}`}
+        back={{ href: elsewhere ? `${back}${back.includes('?') ? '&' : '?'}view=mine` : back, label: 'Bookings' }}
+        actions={<StatusBadge tone={upcoming ? 'success' : asked || unpaid ? 'warning' : 'neutral'}>{badge}</StatusBadge>}
+      >
+        {elsewhere && <p>{b.business.name}</p>}
+        {b.session_id && <p>One place at a group event. <Link href={`/app/bookings/${b.session_id}`} className="text-primary hover:underline">See the whole session</Link></p>}
+      </PageHeader>
 
       {done === 'cancelled' && cancelled && (
         <Alert variant={b.payment_status === 'refund_failed' ? 'warning' : 'success'}><AlertDescription>

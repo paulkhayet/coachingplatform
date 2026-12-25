@@ -1,4 +1,4 @@
-import { CalendarDays, TriangleAlert } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -30,7 +30,7 @@ export async function CalendarCard({ userId, email, outcome, personal = false }:
           <CardTitle className="flex items-center gap-2"><CalendarDays className="size-5" /> Google Calendar</CardTitle>
         </CardHeader>
         <CardContent>
-          <Alert variant="warning"><TriangleAlert /><AlertDescription>We couldn’t check your Google Calendar connection just now. Refresh to try again.</AlertDescription></Alert>
+          <Alert variant="warning"><AlertDescription>We couldn’t check your Google Calendar connection just now. Refresh to try again.</AlertDescription></Alert>
         </CardContent>
       </Card>
     )
@@ -70,7 +70,7 @@ export async function CalendarCard({ userId, email, outcome, personal = false }:
           </>
         ) : connection.status !== 'active' ? (
           <>
-            <Alert variant="warning"><TriangleAlert /><AlertDescription>{connection.lastError ?? 'Google Calendar needs to be reconnected.'} Until then, bookings can’t see your busy times.</AlertDescription></Alert>
+            <Alert variant="warning"><AlertDescription>{connection.lastError ?? 'Google Calendar needs to be reconnected.'} Until then, bookings can’t see your busy times.</AlertDescription></Alert>
             <div className="flex flex-wrap gap-2">
               <Button asChild><a href="/api/google/connect">Reconnect Google Calendar</a></Button>
               <form action={disconnectCalendar}><Button type="submit" variant="ghost">Disconnect</Button></form>
@@ -87,7 +87,7 @@ export async function CalendarCard({ userId, email, outcome, personal = false }:
                 destination={connection.destinationCalendarId ? resolve(connection.destinationCalendarId) : (primaryId ?? '')}
               />
             ) : (
-              <Alert variant="warning"><TriangleAlert /><AlertDescription>We couldn’t load your calendars from Google just now. Refresh to try again.</AlertDescription></Alert>
+              <Alert variant="warning"><AlertDescription>We couldn’t load your calendars from Google just now. Refresh to try again.</AlertDescription></Alert>
             )}
             <form action={disconnectCalendar}><Button type="submit" variant="outline" size="sm">Disconnect Google Calendar</Button></form>
           </>

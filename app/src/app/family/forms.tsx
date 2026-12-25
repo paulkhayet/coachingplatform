@@ -1,14 +1,13 @@
 'use client'
 
 import { startTransition, useActionState, useState, type FormEvent } from 'react'
+import { NativeSelect } from '@/components/ui/native-select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import type { FamilyCancelState, FamilyTimesState } from './actions'
-
-const selectClass = 'bg-background border-input focus-visible:ring-ring dark:bg-input/30 h-9 w-full min-w-0 rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none'
 
 /** Submits by hand, so the form keeps every choice on screen while the times load. */
 function manualSubmit(event: FormEvent<HTMLFormElement>, submit: (data: FormData) => void) {
@@ -53,17 +52,17 @@ export function FamilyBookForm({ action, periods, timeZone, today }: { action: (
       {periods.length > 1 ? (
         <div className="grid gap-1.5">
           <Label htmlFor="periodId">Package</Label>
-          <select id="periodId" name="periodId" value={periodId} onChange={(ev) => { const next = periods.find((p) => p.id === ev.target.value)!; setPeriodId(next.id); setFormatIndex(String(next.formats[0].index)); setStartsAt('') }} className={selectClass}>
+          <NativeSelect id="periodId" name="periodId" value={periodId} onChange={(ev) => { const next = periods.find((p) => p.id === ev.target.value)!; setPeriodId(next.id); setFormatIndex(String(next.formats[0].index)); setStartsAt('') }}>
             {periods.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.availableLabel}</option>)}
-          </select>
+          </NativeSelect>
         </div>
       ) : <input type="hidden" name="periodId" value={periodId} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor="formatIndex">Session</Label>
-          <select id="formatIndex" name="formatIndex" value={formatIndex} onChange={(ev) => { setFormatIndex(ev.target.value); setStartsAt('') }} className={selectClass}>
+          <NativeSelect id="formatIndex" name="formatIndex" value={formatIndex} onChange={(ev) => { setFormatIndex(ev.target.value); setStartsAt('') }}>
             {period.formats.map((f) => <option key={f.index} value={f.index}>{f.label}</option>)}
-          </select>
+          </NativeSelect>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="day">Date</Label>

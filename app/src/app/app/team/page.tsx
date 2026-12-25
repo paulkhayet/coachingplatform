@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Avatar } from '@/components/ui/avatar'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { PageHeader } from '@/components/ui/page-header'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageTeam, roleLabel } from '@/lib/roles'
@@ -51,10 +52,9 @@ export default async function TeamPage() {
 
   return (
     <div className="grid gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Team</h1>
-        <p className="text-muted-foreground mt-1 text-sm">Everyone with access to {business.name}.{isOwner ? ' Invite people by email; anyone who already uses schedulefa.st keeps one account for everything.' : ''}</p>
-      </div>
+      <PageHeader title="Team">
+        Everyone with access to {business.name}.{isOwner ? ' Invite people by email; anyone who already uses schedulefa.st keeps one account for everything.' : ''}
+      </PageHeader>
       <Card className="pb-0">
         <CardHeader>
           <CardTitle>{members?.length ?? 0} {members?.length === 1 ? 'member' : 'members'}</CardTitle>

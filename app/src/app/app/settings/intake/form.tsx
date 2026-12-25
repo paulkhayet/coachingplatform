@@ -1,14 +1,14 @@
 'use client'
 
 import { startTransition, useActionState, useState } from 'react'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Checkbox, Choice } from '@/components/ui/choice'
+import { Textarea } from '@/components/ui/textarea'
+import { FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import type { BookingQuestion } from '@/db/schema'
 import { QuestionsEditor } from '../../booking-pages/form'
 import type { IntakeSettingsState } from './actions'
-
-const textareaClass = 'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
 
 export function IntakeSettingsForm({ save, initial, staff }: {
   save: (state: IntakeSettingsState, data: FormData) => Promise<IntakeSettingsState>
@@ -35,13 +35,13 @@ export function IntakeSettingsForm({ save, initial, staff }: {
   return (
     <form onSubmit={submit} className="grid gap-6">
       <label className="flex items-start gap-2.5 text-sm">
-        <input type="checkbox" name="enabled" checked={enabled} onChange={(ev) => setEnabled(ev.target.checked)} className="accent-primary mt-0.5 size-4" />
+        <Checkbox name="enabled" checked={enabled} onChange={(ev) => setEnabled(ev.target.checked)} className="mt-0.5" />
         <span><span className="font-medium">Take inquiries online</span><span className="text-muted-foreground block">Families fill in the form without an account. Each one lands in Intake as a new inquiry.</span></span>
       </label>
 
       <div className="grid gap-1.5">
         <Label htmlFor="intro">Introduction <span className="text-muted-foreground font-normal">(optional)</span></Label>
-        <textarea id="intro" name="intro" rows={3} maxLength={1000} defaultValue={initial.intro} className={textareaClass}
+        <Textarea id="intro" name="intro" rows={3} maxLength={1000} defaultValue={initial.intro}
           placeholder="Tell us a little about your student and we’ll be in touch within a day." />
         <p className="text-muted-foreground text-xs">Shown at the top of the form.</p>
       </div>
@@ -57,20 +57,17 @@ export function IntakeSettingsForm({ save, initial, staff }: {
 
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">Who gets an email about new inquiries</legend>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="notifyAll" checked={everyone} onChange={(ev) => setEveryone(ev.target.checked)} className="accent-primary size-4" />
-          Every owner and administrator
-        </label>
+        <Choice name="notifyAll" checked={everyone} onChange={(ev) => setEveryone(ev.target.checked)}>Every owner and administrator</Choice>
         {!everyone && staff.map((s) => (
           <label key={s.id} className="ml-6 flex items-center gap-2 text-sm">
-            <input type="checkbox" name="notify" value={s.id} checked={notify.has(s.id)} onChange={(ev) => toggle(s.id, ev.target.checked)} className="accent-primary size-4" />
+            <Checkbox name="notify" value={s.id} checked={notify.has(s.id)} onChange={(ev) => toggle(s.id, ev.target.checked)} />
             {s.name} <span className="text-muted-foreground text-xs">{s.role}</span>
           </label>
         ))}
         {!everyone && notify.size === 0 && <p className="text-muted-foreground ml-6 text-xs">With nobody ticked, every owner and administrator is emailed.</p>}
       </fieldset>
 
-      {state.message && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
+      <FormMessage state={state} />
       <Button type="submit" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>
     </form>
   )

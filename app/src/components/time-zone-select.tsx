@@ -1,5 +1,6 @@
 'use client'
 
+import { NativeSelect } from '@/components/ui/native-select'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { US_TIME_ZONES, isTimeZone, timeZoneCity, timeZoneGroups, timeZoneLabel, timeZoneOffset } from '@/lib/time-zones'
 import { cn } from '@/lib/utils'
@@ -35,7 +36,7 @@ export function TimeZoneSelect({ id = 'timezone', name = 'timezone', defaultValu
     return { common, regions: timeZoneGroups() }
   }, [detected, defaultValue])
   return (
-    <select
+    <NativeSelect
       ref={select}
       id={id}
       name={name}
@@ -56,6 +57,6 @@ export function TimeZoneSelect({ id = 'timezone', name = 'timezone', defaultValu
           ))}
         </>
       )}
-    </select>
+    </NativeSelect>
   )
 }

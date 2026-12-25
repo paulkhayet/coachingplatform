@@ -2,7 +2,9 @@
 
 import { startTransition, useActionState, useId, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Checkbox } from '@/components/ui/choice'
+import { NativeSelect } from '@/components/ui/native-select'
+import { FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,8 +13,6 @@ import { PAY_METHOD_LABELS } from '@/lib/insights/finance'
 import type { CoachPayState } from './actions'
 
 type Action = (state: CoachPayState, data: FormData) => Promise<CoachPayState>
-const selectClass = 'bg-background border-input focus-visible:ring-ring dark:bg-input/30 h-9 w-full min-w-0 rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none'
-
 const AMOUNT_LABEL: Record<Exclude<PayMethod, 'percent'>, string> = { hourly: 'Per hour ($)', per_session: 'Per session ($)', salary: 'Per month ($)' }
 const METHOD_HELP: Record<PayMethod, string> = {
   hourly: 'Paid for the length of each delivered session.',
@@ -49,9 +49,9 @@ export function CoachPayForm({ save, defaults, today, formatNames }: { save: Act
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="grid gap-1.5">
           <Label htmlFor={`${uid}-method`}>Paid</Label>
-          <select id={`${uid}-method`} name="method" value={method} onChange={(ev) => setMethod(ev.target.value as PayMethod)} className={selectClass}>
+          <NativeSelect id={`${uid}-method`} name="method" value={method} onChange={(ev) => setMethod(ev.target.value as PayMethod)}>
             {(Object.keys(PAY_METHOD_LABELS) as PayMethod[]).map((m) => <option key={m} value={m}>{PAY_METHOD_LABELS[m]}</option>)}
-          </select>
+          </NativeSelect>
         </div>
         {method === 'percent' ? (
           <div className="grid gap-1.5">
@@ -97,12 +97,12 @@ export function CoachPayForm({ save, defaults, today, formatNames }: { save: Act
 
       {method !== 'salary' && (
         <label className="flex items-start gap-2.5 text-sm">
-          <input type="checkbox" name="payForfeited" checked={forfeited} onChange={(ev) => setForfeited(ev.target.checked)} className="accent-primary mt-0.5 size-4" />
+          <Checkbox name="payForfeited" checked={forfeited} onChange={(ev) => setForfeited(ev.target.checked)} className="mt-0.5" />
           <span>Pay for late cancellations<span className="text-muted-foreground block text-xs">When a family cancels too late and loses the credit, the coach is still paid for the session.</span></span>
         </label>
       )}
 
-      {state.message && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
+      <FormMessage state={state} />
       <Button type="submit" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Save pay rate'}</Button>
     </form>
   )

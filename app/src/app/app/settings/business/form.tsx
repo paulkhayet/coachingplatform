@@ -3,7 +3,9 @@
 import { startTransition, useActionState, useState } from 'react'
 import { BusinessMark } from '@/components/business-mark'
 import { ImageUpload } from '@/components/image-upload'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Choice } from '@/components/ui/choice'
+import { Textarea } from '@/components/ui/textarea'
+import { FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -20,16 +22,10 @@ export function OpeningHoursForm({ initial, businessName }: { initial: WeeklyWin
   return (
     <form action={action} className="grid gap-5">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
-      {state.message && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
+      <FormMessage state={state} />
       <fieldset className="grid gap-2 text-sm">
-        <label className="flex items-center gap-2">
-          <input type="radio" name="mode" value="none" checked={mode === 'none'} onChange={() => setMode('none')} className="accent-primary size-4" />
-          No limit: each person’s own hours decide
-        </label>
-        <label className="flex items-center gap-2">
-          <input type="radio" name="mode" value="some" checked={mode === 'some'} onChange={() => setMode('some')} className="accent-primary size-4" />
-          {businessName} is only open at these times
-        </label>
+        <Choice type="radio" name="mode" value="none" checked={mode === 'none'} onChange={() => setMode('none')}>No limit: each person’s own hours decide</Choice>
+        <Choice type="radio" name="mode" value="some" checked={mode === 'some'} onChange={() => setMode('some')}>{businessName} is only open at these times</Choice>
       </fieldset>
       {mode === 'some' && <DayRows days={days} update={update} offLabel="Closed" />}
       <Button type="submit" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Save opening hours'}</Button>
@@ -54,10 +50,7 @@ export function ReservationSettingsForm({ initial, save }: {
   }
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="advanceReservations" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} className="accent-primary size-4" />
-        Allow reservations before payment
-      </label>
+      <Choice name="advanceReservations" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}>Allow reservations before payment</Choice>
       <div className="grid max-w-lg gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor="payment-reminder-hours">Remind before session (hours)</Label>
@@ -71,14 +64,14 @@ export function ReservationSettingsForm({ initial, save }: {
         </div>
       </div>
       <p className="text-muted-foreground text-xs">Leave either field blank to turn it off. Payment reminders go to the selected client or guardian. These settings apply to new reservations.</p>
-      {state.message && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
+      <FormMessage state={state} />
       <Button type="submit" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Save reservation settings'}</Button>
     </form>
   )
 }
 
 function Feedback({ state }: { state: OpeningHoursState }) {
-  return state.message ? <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert> : null
+  return <FormMessage state={state} />
 }
 
 export function BusinessLogoForm({ name, logoUrl, save }: {
@@ -136,9 +129,8 @@ export function BusinessProfileForm({ initial, save, aboutHint = 'What you do, w
     <form onSubmit={submit} className="grid gap-4">
       <div className="grid gap-1.5">
         <Label htmlFor="business-about">About</Label>
-        <textarea id="business-about" name="about" defaultValue={initial.about ?? ''} maxLength={600} rows={4}
-          placeholder={aboutHint}
-          className="border-input bg-background focus-visible:ring-ring/50 focus-visible:border-ring rounded-md border px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]" />
+        <Textarea id="business-about" name="about" defaultValue={initial.about ?? ''} maxLength={600} rows={4}
+          placeholder={aboutHint} />
         <p className="text-muted-foreground text-xs">Shown on your booking pages. Up to 600 characters.</p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -170,7 +162,7 @@ export function BusinessNameForm({ name, save }: {
         <Input id="business-name" name="name" autoComplete="organization" value={value} onChange={(event) => setValue(event.target.value)}
           minLength={2} maxLength={80} required />
       </div>
-      {state.message && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
+      <FormMessage state={state} />
       <Button type="submit" variant="outline" className="justify-self-start" disabled={pending || name === value}>{pending ? 'Saving…' : 'Save business name'}</Button>
     </form>
   )

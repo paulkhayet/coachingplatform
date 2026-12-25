@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { formatCents } from '@/lib/booking/policy'
@@ -137,13 +138,9 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
 
   return (
     <div className="grid gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Event types</h1>
-          <p className="text-muted-foreground mt-1 text-sm">{manager && !personal ? 'What people can book with you or your team. Each one has its own link.' : 'What people can book with you. Each one has its own link.'}</p>
-        </div>
-        <Button asChild><Link href="/app/booking-pages/new"><Plus /> New event type</Link></Button>
-      </div>
+      <PageHeader title="Event types" actions={<Button asChild><Link href="/app/booking-pages/new"><Plus /> New event type</Link></Button>}>
+        {manager && !personal ? 'What people can book with you or your team. Each one has its own link.' : 'What people can book with you. Each one has its own link.'}
+      </PageHeader>
       {putAway && <Alert variant="success"><AlertDescription>“{putAway.title}” is archived, and its link no longer takes bookings. Bookings you already have aren’t affected.</AlertDescription></Alert>}
       {plan.plan === 'free' && (pages?.filter((p) => p.active).length ?? 0) >= 1 && (
         <UpgradeNotice title="You’re using the free plan’s one active event type" owner={membership.role === 'owner'} personal={personal}>

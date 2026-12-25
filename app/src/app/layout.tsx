@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import { Toaster } from 'sonner'
 import { ThemeSync } from '@/components/theme-sync'
 import './globals.css'
 
@@ -23,7 +22,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <ThemeSync />
         {children}
-        <Toaster position="bottom-right" richColors closeButton />
       </body>
     </html>
   )

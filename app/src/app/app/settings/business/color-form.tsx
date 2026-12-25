@@ -1,7 +1,7 @@
 'use client'
 
 import { startTransition, useActionState, useState } from 'react'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -65,7 +65,7 @@ export function BrandColorForm({ initial, save }: {
           <p className="text-muted-foreground max-w-lg text-xs">Your buttons get black or white text, whichever is easier to read. Links use a darker or lighter shade when they need it.</p>
         </div>
       )}
-      {state.message && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
+      <FormMessage state={state} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending || !value.trim() || color === initial}>{pending ? 'Saving…' : 'Save color'}</Button>
         {initial && <Button type="button" variant="outline" disabled={pending} onClick={() => { setValue(''); submit('') }}>Go back to our color</Button>}

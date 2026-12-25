@@ -2,6 +2,8 @@
 
 import { useActionState } from 'react'
 import { CircleCheck } from 'lucide-react'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -51,17 +53,17 @@ export function ContactForm({ plan }: { plan: string }) {
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="teamSize">Team size</Label>
-            <select id="teamSize" name="teamSize" defaultValue={v.teamSize ?? ''} className={`${fieldClass} h-9 w-full min-w-0`} aria-invalid={!!e.teamSize}>
+            <NativeSelect id="teamSize" name="teamSize" defaultValue={v.teamSize ?? ''} className={`${fieldClass} h-9 w-full min-w-0`} aria-invalid={!!e.teamSize}>
               <option value="" disabled>Choose…</option>
               {TEAM_SIZES.map((s) => <option key={s} value={s}>{s} people</option>)}
-            </select>
+            </NativeSelect>
             {err('teamSize')}
           </div>
         </div>
       )}
       <div className="grid gap-1.5">
         <Label htmlFor="message">{team ? <>What would you like to know? <span className="text-muted-foreground font-normal">(optional)</span></> : 'Your message'}</Label>
-        <textarea id="message" name="message" rows={4} maxLength={4000} defaultValue={v.message} className={`${fieldClass} py-2`} aria-invalid={!!e.message} />
+        <Textarea id="message" name="message" rows={4} maxLength={4000} defaultValue={v.message} className={`${fieldClass} py-2`} aria-invalid={!!e.message} />
         {err('message')}
       </div>
       <Button type="submit" disabled={pending}>{pending ? 'Sending…' : 'Send'}</Button>

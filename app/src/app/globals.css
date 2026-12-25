@@ -10,20 +10,6 @@
   font-style: normal;
   font-display: swap;
 }
-@font-face {
-  font-family: 'Instrument Serif';
-  src: url('/fonts/instrument-serif-regular.woff2') format('woff2');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  src: url('/fonts/instrument-serif-italic.woff2') format('woff2');
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
 
 :root {
   --radius: 0.45rem;
@@ -43,7 +29,8 @@
   --accent-foreground: oklch(0.42 0.17 268);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0.004 265);
-  --input: oklch(0.912 0.004 265);
+  --input: oklch(0.885 0.006 265);
+  --control: oklch(0.68 0.012 265);
   --ring: oklch(0.55 0.21 268);
   --success: oklch(0.55 0.14 152);
   --warning: oklch(0.66 0.15 65);
@@ -72,7 +59,8 @@
   --accent-foreground: oklch(0.85 0.08 270);
   --destructive: oklch(0.7 0.19 22);
   --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 14%);
+  --input: oklch(1 0 0 / 16%);
+  --control: oklch(1 0 0 / 38%);
   --ring: oklch(0.66 0.17 270);
   --success: oklch(0.72 0.14 152);
   --warning: oklch(0.78 0.14 75);
@@ -85,7 +73,6 @@
 
 @theme inline {
   --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
-  --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
   --radius-sm: calc(var(--radius) - 3px);
   --radius-md: calc(var(--radius) - 1px);
   --radius-lg: var(--radius);
@@ -124,4 +111,119 @@
   body { @apply bg-background text-foreground antialiased; font-feature-settings: "ss01"; }
   * { scrollbar-width: thin; }
   button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
+}
+
+/* Checkboxes, radio buttons, switches and dropdowns, drawn here so they look the same in every browser (D-110).
+   They're still the browser's own controls underneath. */
+@layer components {
+  .check, .switch {
+    appearance: none;
+    flex-shrink: 0;
+    display: inline-grid;
+    cursor: pointer;
+    outline: none;
+    transition: background-color 120ms, border-color 120ms, box-shadow 120ms;
+    &:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 35%, transparent); }
+    &:disabled { cursor: not-allowed; }
+  }
+  .check {
+    place-content: center;
+    width: 1rem;
+    height: 1rem;
+    border: 1px solid var(--control);
+    border-radius: 0.25rem;
+    background-color: var(--background);
+    &::before {
+      content: '';
+      width: 0.625rem;
+      height: 0.625rem;
+      transform: scale(0);
+      transition: transform 120ms ease-out;
+      background-color: var(--primary-foreground);
+      clip-path: polygon(14% 47%, 3% 60%, 40% 92%, 98% 22%, 86% 10%, 39% 67%);
+    }
+    &:hover:not(:disabled) { border-color: var(--primary); }
+    &:checked { background-color: var(--primary); border-color: var(--primary); }
+    &:checked::before { transform: scale(1); }
+    &[aria-invalid='true'] { border-color: var(--destructive); }
+  }
+  .check-round {
+    border-radius: 50%;
+    &::before { width: 0.375rem; height: 0.375rem; border-radius: 50%; clip-path: none; }
+  }
+  .switch {
+    align-content: center;
+    width: 2.125rem;
+    height: 1.25rem;
+    padding: 0.125rem;
+    border-radius: 1rem;
+    background-color: var(--control);
+    &::before {
+      content: '';
+      width: 1rem;
+      height: 1rem;
+      border-radius: 50%;
+      background-color: white;
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+      transition: transform 140ms ease-out;
+    }
+    &:checked { background-color: var(--primary); }
+    &:checked::before { transform: translateX(0.875rem); }
+  }
+
+  .select {
+    appearance: none;
+    cursor: pointer;
+    text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f99' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.625rem center;
+    background-size: 1rem;
+    option, optgroup { background-color: var(--popover); color: var(--popover-foreground); }
+  }
+  /* With a mouse, browsers that let us draw the menu too. Phones keep their own, which suit fingers better. */
+  @supports (appearance: base-select) {
+    @media (hover: hover) and (pointer: fine) {
+      .select, .select::picker(select) { appearance: base-select; }
+      .select { align-items: center; white-space: nowrap; overflow: clip; overflow-clip-margin: content-box; }
+      .select::picker-icon { display: none; }
+      .select::picker(select) {
+        margin-block: 0.25rem;
+        padding: 0.25rem;
+        max-height: 20rem;
+        min-width: anchor-size(width);
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) + 2px);
+        background-color: var(--popover);
+        color: var(--popover-foreground);
+        box-shadow: 0 10px 24px -6px rgb(0 0 0 / 0.16), 0 2px 6px -2px rgb(0 0 0 / 0.1);
+        scrollbar-width: thin;
+      }
+      .select option {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.375rem 0.5rem;
+        min-height: 0;
+        border-radius: calc(var(--radius) - 2px);
+        font-size: 0.875rem;
+        outline: none;
+        &:hover, &:focus-visible { background-color: var(--accent); color: var(--accent-foreground); }
+        &:checked { font-weight: 500; }
+        &:disabled { opacity: 0.45; background: none; }
+        &::checkmark { order: 1; margin-left: auto; font-size: 0.75rem; color: var(--primary); }
+      }
+      .select optgroup { padding: 0; font-size: 0.75rem; font-weight: 500; color: var(--muted-foreground); }
+    }
+  }
+
+  /* The little arrows in number fields get in the way of the unit, and are too small to use. */
+  input[type='number'] {
+    appearance: textfield;
+    &::-webkit-inner-spin-button, &::-webkit-outer-spin-button { appearance: none; margin: 0; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

@@ -4,9 +4,11 @@ import { useActionState, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, CalendarDays, CircleCheck, Clock, ExternalLink, Globe, Plus } from 'lucide-react'
 import type { DayButton } from 'react-day-picker'
+import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Calendar, CalendarDayButton } from '@/components/ui/calendar'
+import { Choice } from '@/components/ui/choice'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -24,9 +26,6 @@ import type { GuestBookingState } from './actions'
 // The public booking flow (Calendly-style): the call's details stay on the left; on the right a month
 // calendar (days with open times highlighted) and a time zone picker, then that day's times beside it,
 // then the guest's details form in place of the calendar once a time is chosen.
-
-const textareaClass =
-  'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
 
 const WORLD_ZONES = [
   { value: 'America/Halifax', label: 'Atlantic Time' },
@@ -360,7 +359,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
       {askOthers && (bringing ? (
         <div className="grid gap-1.5">
           <Label htmlFor="others">Who else is coming? <span className="text-muted-foreground font-normal">(optional)</span></Label>
-          <textarea id="others" name="others" rows={2} maxLength={600} autoCapitalize="none" spellCheck={false} placeholder="sam@example.com, alex@example.com" defaultValue={val('others')} className={textareaClass} aria-invalid={!!e.others} />
+          <Textarea id="others" name="others" rows={2} maxLength={600} autoCapitalize="none" spellCheck={false} placeholder="sam@example.com, alex@example.com" defaultValue={val('others')} aria-invalid={!!e.others} />
           {e.others ? err('others') : <p className="text-muted-foreground text-xs">Up to {MAX_OTHERS} email addresses. We’ll send them the invitation{asks ? ' once the host accepts,' : ''} and any changes.</p>}
         </div>
       ) : (
@@ -383,7 +382,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
               {q.type === 'short' ? (
                 <Input id={field} name={field} maxLength={200} defaultValue={(state.values?.[field] as string[] | undefined)?.[0] ?? ''} aria-invalid={!!e[field]} />
               ) : (
-                <textarea id={field} name={field} rows={3} maxLength={2000} defaultValue={(state.values?.[field] as string[] | undefined)?.[0] ?? ''} className={textareaClass} aria-invalid={!!e[field]} />
+                <Textarea id={field} name={field} rows={3} maxLength={2000} defaultValue={(state.values?.[field] as string[] | undefined)?.[0] ?? ''} aria-invalid={!!e[field]} />
               )}
               {err(field)}
             </div>
@@ -393,10 +392,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
           <fieldset key={q.id} className="grid gap-1.5">
             <legend className="mb-1 text-sm font-medium">{label}</legend>
             {q.options.map((o) => (
-              <label key={o} className="flex items-center gap-2 text-sm">
-                <input type={q.type === 'single' ? 'radio' : 'checkbox'} name={field} value={o} defaultChecked={picked(field, o)} className="accent-primary size-4" />
-                {o}
-              </label>
+              <Choice key={o} type={q.type === 'single' ? 'radio' : 'checkbox'} name={field} value={o} defaultChecked={picked(field, o)} className="py-0.5">{o}</Choice>
             ))}
             {err(field)}
           </fieldset>
@@ -405,7 +401,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
       {askNotes && (
         <div className="grid gap-1.5">
           <Label htmlFor="notes">Anything else you’d like to share? <span className="text-muted-foreground font-normal">(optional)</span></Label>
-          <textarea id="notes" name="notes" rows={3} maxLength={2000} defaultValue={val('notes')} className={textareaClass} />
+          <Textarea id="notes" name="notes" rows={3} maxLength={2000} defaultValue={val('notes')} />
         </div>
       )}
       {asks && <p className="text-muted-foreground text-sm">The host confirms each booking.{priceLabel ? ` You’ll only pay the ${priceLabel} if they accept.` : ''}</p>}

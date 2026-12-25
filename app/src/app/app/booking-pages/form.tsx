@@ -3,6 +3,9 @@
 import { useActionState, useState } from 'react'
 import Link from 'next/link'
 import { Plus, Trash2 } from 'lucide-react'
+import { Choice } from '@/components/ui/choice'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,12 +26,6 @@ import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { DayRows, useDays } from '../availability/forms'
 import type { BookingPageState } from './actions'
 import type { PageDefaults } from './defaults'
-
-const selectClass =
-  'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
-
-const textareaClass =
-  'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
 
 const locationHint: Record<string, string> = {
   video_link: 'Your meeting link, or how you’ll send one. Guests see it once they’ve booked.',
@@ -78,14 +75,11 @@ function LengthPicker({ minutes, onMinutes, lengths, onLengths, errors, upgradeT
       {group ? null : upgradeTo && !several ? (
         <p className="text-muted-foreground text-xs">Letting guests choose from several lengths is part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></p>
       ) : (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={several} onChange={(ev) => {
+        <Choice checked={several} onChange={(ev) => {
             const first = Number(minutes) || 30
             if (!ev.target.checked) onMinutes(lengths[0].minutes)
             onLengths(ev.target.checked ? [{ minutes: String(first), price: '' }, { minutes: String(Math.min(first * 2, 480)), price: '' }] : [])
-          }} className="accent-primary size-4" />
-          Let guests choose from several lengths
-        </label>
+          }}>Let guests choose from several lengths</Choice>
       )}
     </div>
   )
@@ -110,10 +104,7 @@ function HostPicker({ choice, values, error }: { choice: HostChoice; values?: Re
     <div className="ml-6 grid gap-2">
       <p className="text-muted-foreground text-xs">{explanation}</p>
       {choice.options.map((o) => (
-        <label key={o.id} className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="poolHost" value={o.id} checked={pool.includes(o.id)} onChange={(ev) => setPool(ev.target.checked ? [...pool, o.id] : pool.filter((x) => x !== o.id))} className="accent-primary size-4" />
-          {o.name}
-        </label>
+        <Choice key={o.id} name="poolHost" value={o.id} checked={pool.includes(o.id)} onChange={(ev) => setPool(ev.target.checked ? [...pool, o.id] : pool.filter((x) => x !== o.id))}>{o.name}</Choice>
       ))}
     </div>
   )
@@ -121,24 +112,15 @@ function HostPicker({ choice, values, error }: { choice: HostChoice; values?: Re
     <fieldset className="grid gap-3 rounded-lg border p-4">
       <legend className="px-1 text-sm font-medium">Who hosts?</legend>
       <input type="hidden" name="hostMode" value={mode} />
-      <label className="flex items-center gap-2 text-sm">
-        <input type="radio" checked={mode === 'one'} onChange={() => setMode('one')} className="accent-primary size-4" />
-        One person
-      </label>
+      <Choice type="radio" checked={mode === 'one'} onChange={() => setMode('one')}>One person</Choice>
       {mode === 'one' && (
-        <select name="hostMembershipId" defaultValue={hostId} aria-label="Host" className={`${selectClass} ml-6 max-w-xs`}>
+        <NativeSelect name="hostMembershipId" defaultValue={hostId} aria-label="Host" className="ml-6 max-w-xs">
           {choice.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </select>
+        </NativeSelect>
       )}
-      <label className="flex items-center gap-2 text-sm">
-        <input type="radio" checked={mode === 'shared'} onChange={() => setMode('shared')} className="accent-primary size-4" />
-        Whoever’s free from a group
-      </label>
+      <Choice type="radio" checked={mode === 'shared'} onChange={() => setMode('shared')}>Whoever’s free from a group</Choice>
       {mode === 'shared' && people('Guests see every time at least one of these people is free. Each booking goes to someone who is, shared out evenly, and stays with them if it’s moved.')}
-      <label className="flex items-center gap-2 text-sm">
-        <input type="radio" checked={mode === 'everyone'} onChange={() => setMode('everyone')} className="accent-primary size-4" />
-        Several people together
-      </label>
+      <Choice type="radio" checked={mode === 'everyone'} onChange={() => setMode('everyone')}>Several people together</Choice>
       {mode === 'everyone' && people('Guests only see times when all of these people are free. Each booking goes on everyone’s schedule.')}
       {choice.options.length <= 1 && <p className="text-muted-foreground text-xs">Only people who take bookings can host. Invite others from Team.</p>}
       {error && <p className="text-destructive text-xs">{error}</p>}
@@ -200,7 +182,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="description">Description <span className="text-muted-foreground font-normal">(optional)</span></Label>
-        <textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder="What it’s for, and anything guests should bring." className={textareaClass} />
+        <Textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder="What it’s for, and anything guests should bring." />
         {e.description && <p className="text-destructive text-xs">{e.description}</p>}
       </div>
       {hostChoice && <HostPicker choice={hostChoice} values={state.values} error={e.host} />}
@@ -208,24 +190,21 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
         <LengthPicker minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={setLengths} errors={e} upgradeTo={upgradeTo} group={group} />
         <div className="grid min-w-0 content-start gap-1.5">
           <Label htmlFor="locationType">Where</Label>
-          <select id="locationType" name="locationType" value={locationType} onChange={(ev) => setLocationType(ev.target.value)} className={`${selectClass} w-full min-w-0`}>
+          <NativeSelect id="locationType" name="locationType" value={locationType} onChange={(ev) => setLocationType(ev.target.value)} className="w-full min-w-0">
             {LOCATION_TYPES.filter((l) => offered(l.value)).map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-          </select>
+          </NativeSelect>
           {e.locationType && <p className="text-destructive text-xs">{e.locationType}</p>}
         </div>
       </div>
       <div className="grid gap-2">
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" name="groupEvent" checked={group} onChange={(ev) => {
+        <Choice name="groupEvent" checked={group} onChange={(ev) => {
             setGroup(ev.target.checked)
             // One length for everyone who comes.
             if (ev.target.checked && several) {
               setMinutes(lengths[0].minutes)
               setLengths([])
             }
-          }} className="accent-primary mt-0.5 size-4 shrink-0" />
-          <span>Let several guests book the same time<span className="text-muted-foreground block text-xs">For classes, workshops and open sessions. Guests see how many places are left, never who else is coming.</span></span>
-        </label>
+          }} hint="For classes, workshops and open sessions. Guests see how many places are left, never who else is coming.">Let several guests book the same time</Choice>
         {group && (
           <div className="ml-6 max-w-48">
             <Field id="places" label="Most guests at a time" type="number" min={MIN_PLACES} max={MAX_PLACES} defaultValue={v('places') || '10'} error={e.places} />
@@ -246,14 +225,8 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       <fieldset className="grid gap-3 rounded-lg border p-4 text-sm">
         <legend className="px-1 font-medium">Hours</legend>
         <input type="hidden" name="hours" value={ownHours ? JSON.stringify(weekly) : ''} />
-        <label className="flex items-center gap-2">
-          <input type="radio" name="hoursMode" checked={!ownHours} onChange={() => setOwnHours(false)} className="accent-primary size-4" />
-          Use {hostChoice ? 'the host’s' : 'your'} usual hours
-        </label>
-        <label className="flex items-center gap-2">
-          <input type="radio" name="hoursMode" checked={ownHours} onChange={() => setOwnHours(true)} className="accent-primary size-4" />
-          Set hours just for this event type
-        </label>
+        <Choice type="radio" name="hoursMode" checked={!ownHours} onChange={() => setOwnHours(false)}>Use {hostChoice ? 'the host’s' : 'your'} usual hours</Choice>
+        <Choice type="radio" name="hoursMode" checked={ownHours} onChange={() => setOwnHours(true)}>Set hours just for this event type</Choice>
         {ownHours && <>
           <DayRows days={days} update={update} offLabel="Not offered" className="max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0" />
           {e.hours && <p className="text-destructive text-xs">{e.hours}</p>}
@@ -273,10 +246,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       {!group && (
         <fieldset className="grid gap-3 rounded-lg border p-4">
           <legend className="px-1 text-sm font-medium">Approval</legend>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" name="needsApproval" checked={approval} onChange={(ev) => setApproval(ev.target.checked)} className="accent-primary mt-0.5 size-4 shrink-0" />
-            <span>Accept each booking {hostChoice ? 'first' : 'yourself'}<span className="text-muted-foreground block text-xs">Guests send a request, and it’s only booked once {hostChoice ? 'a host' : 'you'} accept{hostChoice ? 's' : ''}. We hold the time for up to {ANSWER_DAYS} days while {hostChoice ? 'they' : 'you'} decide.</span></span>
-          </label>
+          <Choice name="needsApproval" checked={approval} onChange={(ev) => setApproval(ev.target.checked)} hint={<>Guests send a request, and it’s only booked once {hostChoice ? 'a host' : 'you'} accept{hostChoice ? 's' : ''}. We hold the time for up to {ANSWER_DAYS} days while {hostChoice ? 'they' : 'you'} decide.</>}>Accept each booking {hostChoice ? 'first' : 'yourself'}</Choice>
         </fieldset>
       )}
       <fieldset className="grid gap-4 rounded-lg border p-4">
@@ -306,14 +276,8 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       <fieldset className="grid gap-4 rounded-lg border p-4">
         <legend className="px-1 text-sm font-medium">Questions for guests</legend>
         <p className="text-muted-foreground -mt-1 text-xs">Guests always give their name and email.{upgradeTo ? '' : ' Ask anything else you need here.'}</p>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="askNotes" defaultChecked={state.values ? state.values.askNotes === 'on' : defaults.askNotes} className="accent-primary size-4" />
-          Let guests add an optional note (“Anything else you’d like to share?”)
-        </label>
-        {!group && <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" name="allowOthers" defaultChecked={state.values ? state.values.allowOthers === 'on' : defaults.allowOthers} className="accent-primary mt-0.5 size-4 shrink-0" />
-          <span>Let guests bring others<span className="text-muted-foreground block text-xs">They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only the guest who booked can move or cancel it.</span></span>
-        </label>}
+        <Choice name="askNotes" defaultChecked={state.values ? state.values.askNotes === 'on' : defaults.askNotes}>Let guests add an optional note (“Anything else you’d like to share?”)</Choice>
+        {!group && <Choice name="allowOthers" defaultChecked={state.values ? state.values.allowOthers === 'on' : defaults.allowOthers} hint={<>They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only the guest who booked can move or cancel it.</>}>Let guests bring others</Choice>}
         <input type="hidden" name="questions" value={JSON.stringify(questions)} />
         {upgradeTo && (
           <p className="text-sm">
@@ -336,9 +300,9 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           {reminders.length === 0 && <p className="text-sm">Guests won’t be reminded.</p>}
           {reminders.map((minutes, i) => (
             <div key={i} className="flex items-center gap-2 text-sm">
-              <select value={minutes} aria-label={`Reminder ${i + 1}`} className={selectClass} onChange={(ev) => setReminders(reminders.map((m, j) => (j === i ? Number(ev.target.value) : m)))}>
+              <NativeSelect value={minutes} aria-label={`Reminder ${i + 1}`} className="w-44" onChange={(ev) => setReminders(reminders.map((m, j) => (j === i ? Number(ev.target.value) : m)))}>
                 {[...new Set([...REMINDER_TIMES, minutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m} disabled={m !== minutes && reminders.includes(m)}>{reminderLabel(m)}</option>)}
-              </select>
+              </NativeSelect>
               before
               <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove reminder ${i + 1}`} onClick={() => setReminders(reminders.filter((_, j) => j !== i))}><Trash2 /></Button>
             </div>
@@ -349,17 +313,14 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           {reminders.length > 0 ? (
             <div className="grid gap-1.5">
               <Label htmlFor="reminderNote">Your own words <span className="text-muted-foreground font-normal">(optional)</span></Label>
-              <textarea id="reminderNote" name="reminderNote" defaultValue={v('reminderNote')} rows={2} maxLength={MAX_REMINDER_NOTE} placeholder="What to bring, or where to park." aria-invalid={!!e.reminderNote} className={textareaClass} />
+              <Textarea id="reminderNote" name="reminderNote" defaultValue={v('reminderNote')} rows={2} maxLength={MAX_REMINDER_NOTE} placeholder="What to bring, or where to park." aria-invalid={!!e.reminderNote} />
               {e.reminderNote ? <p className="text-destructive text-xs">{e.reminderNote}</p> : <p className="text-muted-foreground text-xs">Added to each reminder, with the time and place. Guests who book after a reminder’s time has passed don’t get that one.</p>}
             </div>
           ) : <input type="hidden" name="reminderNote" value={v('reminderNote')} />}
         </>}
         {e.reminders && <p className="text-destructive text-xs">{e.reminders}</p>}
       </fieldset>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="active" defaultChecked={state.values ? state.values.active === 'on' : defaults.active} className="accent-primary size-4" />
-        On (guests can book it)
-      </label>
+      <Choice name="active" defaultChecked={state.values ? state.values.active === 'on' : defaults.active}>On (guests can book it)</Choice>
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <Button type="submit" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : submitLabel}</Button>
     </form>
@@ -380,13 +341,10 @@ export function QuestionsEditor({ questions, onChange, locked = false }: { quest
               <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove question" onClick={() => onChange(questions.filter((_, j) => j !== i))}><Trash2 /></Button>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <select aria-label="Answer type" value={q.type} disabled={locked} className={selectClass} onChange={(ev) => update(i, { type: ev.target.value as BookingQuestion['type'], options: ev.target.value === 'single' || ev.target.value === 'multiple' ? (q.options.length ? q.options : ['', '']) : [] })}>
+              <NativeSelect aria-label="Answer type" value={q.type} disabled={locked} className="w-44" onChange={(ev) => update(i, { type: ev.target.value as BookingQuestion['type'], options: ev.target.value === 'single' || ev.target.value === 'multiple' ? (q.options.length ? q.options : ['', '']) : [] })}>
                 {QUESTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </select>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={q.required} disabled={locked} onChange={(ev) => update(i, { required: ev.target.checked })} className="accent-primary size-4" />
-                Required
-              </label>
+              </NativeSelect>
+              <Choice checked={q.required} disabled={locked} onChange={(ev) => update(i, { required: ev.target.checked })}>Required</Choice>
             </div>
             {choice && (
               <div className="grid gap-2">

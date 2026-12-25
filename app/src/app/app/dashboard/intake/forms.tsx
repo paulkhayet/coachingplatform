@@ -1,19 +1,19 @@
 'use client'
 
 import { startTransition, useActionState, useId, useState, useTransition, type ComponentProps } from 'react'
+import { Choice } from '@/components/ui/choice'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { FIRST_CALL_MINUTES, FIRST_CALL_OUTCOMES, LOST_REASONS, OPEN_STAGES, RELATIONSHIPS, STAGE_LABELS, isSelf, type OpenStage } from '@/lib/intake/shared'
-import { cn } from '@/lib/utils'
 import type { FirstCallState, IntakeState } from './actions'
 
 type Action = (state: IntakeState, data: FormData) => Promise<IntakeState>
 export type Choice = { id: string; name: string }
 
-export const selectClass = 'bg-background border-input focus-visible:ring-ring dark:bg-input/30 h-9 w-full min-w-0 rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60'
-export const textareaClass = 'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
 
 /**
  * Submits a form by hand. Letting React run the action would reset the form afterwards, which snaps
@@ -66,10 +66,10 @@ export function InquiryForm({ action, defaults, submitLabel, timezones }: { acti
           <Field name="contactName" label="Contact name" defaultValue={v('contactName')} maxLength={120} error={e.contactName} required />
           <div className="grid gap-1.5">
             <Label htmlFor="relationship">Relationship to the student</Label>
-            <select id="relationship" name="relationship" value={relationship} onChange={(ev) => setRelationship(ev.target.value)} className={selectClass}>
+            <NativeSelect id="relationship" name="relationship" value={relationship} onChange={(ev) => setRelationship(ev.target.value)}>
               {!known && <option value={relationship}>{relationship}</option>}
               {RELATIONSHIPS.map((r) => <option key={r} value={r}>{r === 'Self' ? 'Self (the student)' : r}</option>)}
-            </select>
+            </NativeSelect>
           </div>
           <Field name="contactEmail" label="Email" type="email" defaultValue={v('contactEmail')} maxLength={254} error={e.contactEmail} required />
           <Field name="contactPhone" label="Phone" type="tel" optional defaultValue={v('contactPhone')} maxLength={40} error={e.contactPhone} />
@@ -84,16 +84,16 @@ export function InquiryForm({ action, defaults, submitLabel, timezones }: { acti
         <Field name="subjects" label="Subjects" optional defaultValue={v('subjects')} maxLength={600} placeholder="SAT Math, essay writing" hint="Separate subjects with commas. They’re matched against each coach’s subjects." error={e.subjects} />
         <div className="grid gap-1.5">
           <Label htmlFor="goals">Goals <span className="text-muted-foreground font-normal">(optional)</span></Label>
-          <textarea id="goals" name="goals" rows={3} maxLength={2000} defaultValue={v('goals')} className={textareaClass} aria-invalid={Boolean(e.goals)} />
+          <Textarea id="goals" name="goals" rows={3} maxLength={2000} defaultValue={v('goals')} aria-invalid={Boolean(e.goals)} />
           {e.goals && <p className="text-destructive text-xs">{e.goals}</p>}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field name="availabilityNotes" label="When they’re free" optional defaultValue={v('availabilityNotes')} maxLength={1000} placeholder="Weekdays after 4" error={e.availabilityNotes} />
           <div className="grid gap-1.5">
             <Label htmlFor="timezone">Their time zone</Label>
-            <select id="timezone" name="timezone" defaultValue={v('timezone')} className={selectClass}>
+            <NativeSelect id="timezone" name="timezone" defaultValue={v('timezone')}>
               {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
-            </select>
+            </NativeSelect>
           </div>
         </div>
       </fieldset>
@@ -109,14 +109,14 @@ export function StageSelect({ action, stage, label }: { action: Action; stage: O
   const [error, setError] = useState<string>()
   return (
     <div className="grid gap-1">
-      <select aria-label={label} value={stage} disabled={pending} className={cn(selectClass, 'h-8 text-xs')}
+      <NativeSelect aria-label={label} value={stage} disabled={pending} className="h-8 text-xs md:h-8 md:text-xs"
         onChange={(ev) => {
           const data = new FormData()
           data.set('stage', ev.target.value)
           start(async () => setError((await action({}, data)).message))
         }}>
         {OPEN_STAGES.map((s) => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
-      </select>
+      </NativeSelect>
       {error && <p role="alert" className="text-destructive text-xs">{error}</p>}
     </div>
   )
@@ -143,10 +143,10 @@ export function LostForm({ action }: { action: Action }) {
       <input type="hidden" name="stage" value="lost" />
       <div className="grid gap-1.5">
         <Label htmlFor="lostReason">Why didn’t they enrol?</Label>
-        <select id="lostReason" name="lostReason" value={reason} onChange={(ev) => setReason(ev.target.value)} className={selectClass} required>
+        <NativeSelect id="lostReason" name="lostReason" value={reason} onChange={(ev) => setReason(ev.target.value)} required>
           <option value="" disabled>Choose a reason</option>
           {LOST_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       {reason === 'Other' && <Field name="lostReasonOther" label="What happened?" maxLength={300} required />}
       <Result state={state} />
@@ -165,19 +165,19 @@ export function AssignForm({ action, owners, coaches, ownerId, coachId }: { acti
     <form onSubmit={manualSubmit(submit)} className="grid gap-3">
       <div className="grid gap-1.5">
         <Label htmlFor="ownerId">Handled by</Label>
-        <select id="ownerId" name="ownerId" value={owner} onChange={(ev) => setOwner(ev.target.value)} className={selectClass}>
+        <NativeSelect id="ownerId" name="ownerId" value={owner} onChange={(ev) => setOwner(ev.target.value)}>
           <option value="">Nobody yet</option>
           {gone(owner, owners) && <option value={owner}>Former team member</option>}
           {owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="coachId">Proposed coach</Label>
-        <select id="coachId" name="coachId" value={coach} onChange={(ev) => setCoach(ev.target.value)} className={selectClass}>
+        <NativeSelect id="coachId" name="coachId" value={coach} onChange={(ev) => setCoach(ev.target.value)}>
           <option value="">No coach yet</option>
           {gone(coach, coaches) && <option value={coach}>Former coach</option>}
           {coaches.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        </NativeSelect>
       </div>
       <Result state={state} />
       <Button type="submit" variant="outline" size="sm" className="justify-self-start" disabled={pending || (owner === (ownerId ?? '') && coach === (coachId ?? ''))}>{pending ? 'Saving…' : 'Save'}</Button>
@@ -216,7 +216,7 @@ export function NoteForm({ action }: { action: Action }) {
   return (
     <form action={submit} className="grid gap-2">
       <Label htmlFor="note" className="sr-only">Add a note</Label>
-      <textarea id="note" name="note" rows={2} maxLength={2000} placeholder="Add a note for the team" className={textareaClass} aria-invalid={Boolean(state.errors?.note)} required />
+      <Textarea id="note" name="note" rows={2} maxLength={2000} placeholder="Add a note for the team" aria-invalid={Boolean(state.errors?.note)} required />
       {state.errors?.note && <p className="text-destructive text-xs">{state.errors.note}</p>}
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <Button type="submit" size="sm" variant="outline" className="justify-self-start" disabled={pending}>{pending ? 'Adding…' : 'Add note'}</Button>
@@ -232,13 +232,13 @@ export function OutcomeForm({ action }: { action: Action }) {
         <legend className="mb-1.5 text-sm font-medium">How did the call go?</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1.5">
           {FIRST_CALL_OUTCOMES.map((o) => (
-            <label key={o.value} className="flex items-center gap-2 text-sm"><input type="radio" name="outcome" value={o.value} className="accent-primary size-4" required /> {o.label}</label>
+            <Choice key={o.value} type="radio" name="outcome" value={o.value} required>{o.label}</Choice>
           ))}
         </div>
       </fieldset>
       <div className="grid gap-1.5">
         <Label htmlFor="outcome-note">Note <span className="text-muted-foreground font-normal">(optional)</span></Label>
-        <textarea id="outcome-note" name="note" rows={2} maxLength={2000} className={textareaClass} />
+        <Textarea id="outcome-note" name="note" rows={2} maxLength={2000} />
       </div>
       <Result state={state} />
       <Button type="submit" size="sm" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Record outcome'}</Button>
@@ -268,9 +268,9 @@ export function FirstCallForm({ action, coachName, timezone, today, zoomAvailabl
         <Field name="day" label="Date" type="date" min={today} value={day} onChange={(ev) => setDay(ev.target.value)} required />
         <div className="grid gap-1.5">
           <Label htmlFor="durationMinutes">Length</Label>
-          <select id="durationMinutes" name="durationMinutes" value={minutes} onChange={(ev) => setMinutes(Number(ev.target.value))} className={selectClass}>
+          <NativeSelect id="durationMinutes" name="durationMinutes" value={minutes} onChange={(ev) => setMinutes(Number(ev.target.value))}>
             {FIRST_CALL_MINUTES.map((m) => <option key={m} value={m}>{m} minutes</option>)}
-          </select>
+          </NativeSelect>
         </div>
         <Button type="submit" name="intent" value="availability" variant="outline" disabled={pending}>{pending ? 'Checking…' : 'Find open times'}</Button>
       </div>
@@ -279,17 +279,17 @@ export function FirstCallForm({ action, coachName, timezone, today, zoomAvailabl
         <>
           <div className="grid gap-1.5">
             <Label htmlFor="startsAt">Open time</Label>
-            <select id="startsAt" name="startsAt" defaultValue="" className={selectClass} required>
+            <NativeSelect id="startsAt" name="startsAt" defaultValue="" required>
               <option value="" disabled>Choose a time</option>
               {state.slots.map((s) => <option key={s} value={s}>{timeFmt.format(new Date(s))}</option>)}
-            </select>
+            </NativeSelect>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="locationType">How you’ll meet</Label>
-              <select id="locationType" name="locationType" value={type} onChange={(ev) => setType(ev.target.value as typeof type)} className={selectClass}>
+              <NativeSelect id="locationType" name="locationType" value={type} onChange={(ev) => setType(ev.target.value as typeof type)}>
                 {MEETING_TYPES.filter((m) => m.value !== 'zoom' || zoomAvailable).map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-              </select>
+              </NativeSelect>
             </div>
             {type === 'zoom' ? <p className="text-muted-foreground self-end text-xs sm:pb-2">A Zoom meeting is created on {coachName}’s account.</p> : (
               <Field name="locationDetail" label={meeting.detail} type={type === 'video_link' ? 'url' : 'text'} maxLength={500} placeholder={meeting.placeholder} required />

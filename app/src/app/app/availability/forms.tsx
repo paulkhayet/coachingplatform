@@ -2,18 +2,19 @@
 
 import { useActionState, useEffect, useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Checkbox, Choice } from '@/components/ui/choice'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Alert, AlertDescription, FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { DateField } from '@/components/ui/date-field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { TimeField } from '@/components/ui/time-field'
 import { TimeZoneSelect } from '@/components/time-zone-select'
 import { cn } from '@/lib/utils'
 import { MINUTES_PER_DAY, WEEKDAYS, formatClock, parseClock, weekdayOf } from '@/lib/slots'
 import type { TimeRange, WeeklyWindow } from '@/db/schema'
 import { addTimeOff, saveAvailability, saveBusinessOffer, saveDateHours, type AvailabilityState } from './actions'
-
-const selectClass =
-  'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
 
 // Monday first, the way most people read a work week.
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -35,9 +36,6 @@ export function useDays(initial: WeeklyWindow[]) {
   return { days, update, weekly }
 }
 
-// On a phone there's just room for two times side by side, without the clock icon. Tapping the time opens the picker anyway.
-const timeClass = 'w-32 min-w-0 max-sm:px-2 max-sm:[&::-webkit-calendar-picker-indicator]:hidden'
-
 /** From and until, as many times as needed, for one day. */
 function TimeRanges({ rows, label, onChange }: { rows: Row[]; label: string; onChange: (rows: Row[]) => void }) {
   const change = (i: number, part: Partial<Row>) => onChange(rows.map((x, j) => (j === i ? { ...x, ...part } : x)))
@@ -45,9 +43,9 @@ function TimeRanges({ rows, label, onChange }: { rows: Row[]; label: string; onC
     <>
       {rows.map((r, i) => (
         <div key={i} className="flex min-w-0 items-center gap-2">
-          <Input type="time" step={900} value={r.start} aria-label={`${label} start`} className={timeClass} onChange={(e) => change(i, { start: e.target.value })} />
+          <TimeField value={r.start} aria-label={`${label} start`} className="w-26" onChange={(start) => change(i, { start })} />
           <span className="text-muted-foreground text-sm">to</span>
-          <Input type="time" step={900} value={r.end === '24:00' ? '00:00' : r.end} aria-label={`${label} end`} className={timeClass} onChange={(e) => change(i, { end: e.target.value })} />
+          <TimeField value={r.end} after={r.start} aria-label={`${label} end`} className="w-26" onChange={(end) => change(i, { end })} />
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove these hours" onClick={() => onChange(rows.filter((_, j) => j !== i))}><X /></Button>
         </div>
       ))}
@@ -68,7 +66,7 @@ export function DayRows({ days, update, offLabel = 'Unavailable', className }: {
         return (
           <div key={day} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3">
             <label className="flex w-32 shrink-0 items-center gap-2 pt-1.5 text-sm font-medium">
-              <input type="checkbox" className="accent-primary size-4" checked={on} onChange={(e) => update(day, e.target.checked ? [{ start: '09:00', end: '17:00' }] : [])} />
+              <Checkbox checked={on} onChange={(e) => update(day, e.target.checked ? [{ start: '09:00', end: '17:00' }] : [])} />
               {WEEKDAYS[day]}
             </label>
             <div className="grid min-w-0 flex-1 gap-2 max-sm:basis-full">
@@ -111,26 +109,20 @@ export function BusinessOfferForm({ businessName, offered, personal, calendars, 
   return (
     <form action={action} className="grid gap-5">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
-      {state.message && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
+      <FormMessage state={state} />
       <fieldset className="grid gap-2 text-sm">
-        <label className="flex items-center gap-2">
-          <input type="radio" name="mode" value="all" checked={mode === 'all'} onChange={() => setMode('all')} className="accent-primary size-4" />
-          Use my default hours for {businessName}
-        </label>
-        <label className="flex items-center gap-2">
-          <input type="radio" name="mode" value="some" checked={mode === 'some'} onChange={() => setMode('some')} className="accent-primary size-4" />
-          Set different hours just for {businessName}
-        </label>
+        <Choice type="radio" name="mode" value="all" checked={mode === 'all'} onChange={() => setMode('all')}>Use my default hours for {businessName}</Choice>
+        <Choice type="radio" name="mode" value="some" checked={mode === 'some'} onChange={() => setMode('some')}>Set different hours just for {businessName}</Choice>
       </fieldset>
       {mode === 'some' && <DayRows days={days} update={update} offLabel={`Not working for ${businessName}`} />}
       <p className="text-muted-foreground text-xs">{openingNote}</p>
       {calendars && (
         <div className="grid gap-1.5 sm:max-w-sm">
           <Label htmlFor="offer-destination">Add {businessName} bookings to</Label>
-          <select id="offer-destination" name="destination" defaultValue={destination} className={selectClass}>
+          <NativeSelect id="offer-destination" name="destination" defaultValue={destination}>
             <option value="">My default calendar</option>
             {calendars.filter((c) => c.owned).map((c) => <option key={c.id} value={c.id}>{c.name}{c.primary ? ' (main)' : ''}</option>)}
-          </select>
+          </NativeSelect>
         </div>
       )}
       <Button type="submit" variant="outline" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>
@@ -159,7 +151,7 @@ export function DateHoursForm({ timezone, weekly, saved, min }: { timezone: stri
       {state.message && (!state.date || saved[state.date]) && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
       <div className="grid gap-1.5 justify-self-start">
         <Label htmlFor="date">Date</Label>
-        <Input id="date" name="date" type="date" min={min} required value={date} onChange={(e) => pick(e.target.value)} />
+        <DateField id="date" name="date" min={min} value={date} onChange={pick} className="w-52" />
       </div>
       {day !== null && (
         <div className="grid gap-2">
@@ -172,20 +164,35 @@ export function DateHoursForm({ timezone, weekly, saved, min }: { timezone: stri
   )
 }
 
+type When = { date: string; time: string }
+
+/** A date and a time, sent together. */
+function WhenField({ id, value, onChange, min, end = false }: { id: string; value: When; onChange: (value: When) => void; min?: string; end?: boolean }) {
+  return (
+    <div className="flex gap-2">
+      <input type="hidden" name={id} value={value.date && `${value.date}T${value.time}`} />
+      <DateField id={id} value={value.date} min={min} onChange={(date) => onChange({ ...value, date })} className="flex-1" />
+      <TimeField value={value.time} aria-label={end ? 'Until, time' : 'From, time'} className="w-26 shrink-0" onChange={(time) => onChange({ ...value, time })} />
+    </div>
+  )
+}
+
 export function TimeOffForm({ timezone }: { timezone: string }) {
   const [state, action, pending] = useActionState<AvailabilityState, FormData>(addTimeOff, {})
+  const [start, setStart] = useState<When>({ date: '', time: '09:00' })
+  const [end, setEnd] = useState<When>({ date: '', time: '17:00' })
   return (
     <form action={action} className="grid gap-3">
       <input type="hidden" name="timezone" value={timezone} />
-      {state.message && <Alert variant={state.ok ? 'success' : 'destructive'}><AlertDescription>{state.message}</AlertDescription></Alert>}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <FormMessage state={state} />
+      <div className="grid gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor="start">From</Label>
-          <Input id="start" name="start" type="datetime-local" step={900} required />
+          <WhenField id="start" value={start} onChange={setStart} />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="end">Until</Label>
-          <Input id="end" name="end" type="datetime-local" step={900} required />
+          <WhenField id="end" value={end} onChange={setEnd} min={start.date} end />
         </div>
       </div>
       <div className="grid gap-1.5">

@@ -6,6 +6,7 @@ import { CopyButton } from '@/components/copy-button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { siteUrl } from '@/lib/env'
@@ -73,10 +74,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
   if (p.archived_at) {
     return (
       <div className="grid max-w-2xl gap-6">
-        <div>
-          <Link href="/app/booking-pages" className="text-muted-foreground text-sm hover:underline">← Event types</Link>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight break-words">{p.title}</h1>
-        </div>
+        <PageHeader title={p.title} back={{ href: '/app/booking-pages', label: 'Event types' }} />
         <Card>
           <CardContent className="grid justify-items-start gap-3">
             <p className="text-sm">This event type is archived, so nobody can book it. Restore it to change it or use it again.</p>
@@ -135,13 +133,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
 
   return (
     <div className="grid max-w-2xl gap-6">
-      <div>
-        <Link href="/app/booking-pages" className="text-muted-foreground text-sm hover:underline">← Event types</Link>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">{p.title}</h1>
-          {canEdit && <PageMenu id={p.id} title={p.title} />}
-        </div>
-      </div>
+      <PageHeader title={p.title} back={{ href: '/app/booking-pages', label: 'Event types' }} actions={canEdit && <PageMenu id={p.id} title={p.title} />} />
       {saved && <Alert variant="success"><AlertDescription>Saved.</AlertDescription></Alert>}
       {copied && <Alert variant="success"><AlertDescription>Here’s your copy. It’s turned off, so change what you need, then turn it on at the bottom and save.</AlertDescription></Alert>}
       {restored && <Alert variant="success"><AlertDescription>Restored. It’s still turned off. Turn it on at the bottom and save when you’re ready for bookings.</AlertDescription></Alert>}

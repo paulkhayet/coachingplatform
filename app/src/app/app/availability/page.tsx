@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { timeZoneLabel } from '@/lib/time-zones'
@@ -114,14 +115,13 @@ export default async function AvailabilityPage() {
 
   return (
     <div className="grid gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Availability</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
+      <PageHeader title="Availability">
+        <p>
           When people can book you. Your hours, time off and calendar apply to {multiBusiness ? 'every business you work with' : 'all your bookings'}
           {membership.coaches ? '' : ' (you don’t take bookings here yet, so this only matters once you do)'}.
         </p>
-        <Link href="/app/settings/integrations" className="text-primary mt-2 inline-block text-sm font-medium hover:underline">{personal ? 'Connect your calendar' : 'Manage calendar and Zoom connections'}</Link>
-      </div>
+        <Link href="/app/settings/integrations" className="text-primary mt-1 inline-block font-medium hover:underline">{personal ? 'Connect your calendar' : 'Manage calendar and Zoom connections'}</Link>
+      </PageHeader>
 
       <Card>
         <CardHeader>

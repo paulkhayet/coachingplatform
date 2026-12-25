@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { CircleCheck, CreditCard, ExternalLink, Info, TriangleAlert } from 'lucide-react'
+import { CircleCheck, CreditCard, ExternalLink } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -70,10 +70,10 @@ export async function StripeCard({ returned, error }: { returned?: string; error
   return (
     <Shell testMode={row ? !row.livemode : false}>
       {error && Object.hasOwn(errors, error) && (
-        <Alert variant="destructive"><TriangleAlert /><AlertDescription>{errors[error]}</AlertDescription></Alert>
+        <Alert variant="destructive"><AlertDescription>{errors[error]}</AlertDescription></Alert>
       )}
       {!isStripeConfigured && (
-        <Alert variant="warning"><TriangleAlert /><AlertDescription>Stripe isn’t set up on this server yet, so connecting is turned off.</AlertDescription></Alert>
+        <Alert variant="warning"><AlertDescription>Stripe isn’t set up on this server yet, so connecting is turned off.</AlertDescription></Alert>
       )}
 
       {(status === 'not_connected' || status === 'disconnected') && (!plan.limits.paidCalls ? (
@@ -133,7 +133,7 @@ export async function StripeCard({ returned, error }: { returned?: string; error
           </CardHeader>
           <CardContent className="grid gap-4">
             {!row.payouts_enabled && (
-              <Alert variant="info"><Info /><AlertDescription>Payouts to your bank aren’t on yet. Stripe will ask for anything it still needs.</AlertDescription></Alert>
+              <Alert variant="info"><AlertDescription>Payouts to your bank aren’t on yet. Stripe will ask for anything it still needs.</AlertDescription></Alert>
             )}
             <div className="flex flex-wrap items-center gap-2">
               <Button asChild variant="outline"><a href={dashboardUrl} target="_blank" rel="noreferrer">Open Stripe Dashboard <ExternalLink /></a></Button>
