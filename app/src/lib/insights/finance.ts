@@ -1,4 +1,4 @@
-import type { PayFormatOverride, PayMethod } from '@/db/schema'
+import type { BookingStatus, PayFormatOverride, PayMethod } from '@/db/schema'
 import { zonedParts, zonedTime } from '@/lib/slots'
 
 // Finances for the team dashboard (D-074). Pure: the loader hands in facts, these functions add them up.
@@ -112,7 +112,7 @@ export interface SessionFact {
   who: string
   startsAt: Date
   endsAt: Date
-  status: 'pending_payment' | 'confirmed' | 'cancelled' | 'expired'
+  status: BookingStatus
   cancelledAt: Date | null
   // Calls
   priceCents: number | null

@@ -35,7 +35,18 @@ export function RescheduleForm({ starts, action }: { starts: string[]; action: (
   )
 }
 
-export function CancelForm({ action, refundNote, place = false }: { place?: boolean; action: (prev: ManageState) => Promise<ManageState>; refundNote: string }) {
+/** Opens Stripe's page. A guest pays only after the host accepted their request (D-105). */
+export function PayForm({ action, price }: { action: (prev: ManageState) => Promise<ManageState>; price: string }) {
+  const [state, formAction, pending] = useActionState<ManageState>(action, {})
+  return (
+    <form action={formAction} className="grid gap-3">
+      {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
+      <Button type="submit" size="lg" className="justify-self-start" disabled={pending}>{pending ? 'Opening payment…' : `Pay ${price}`}</Button>
+    </form>
+  )
+}
+
+export function CancelForm({ action, refundNote, label = 'Cancel this booking', confirm = 'Yes, cancel it' }: { label?: string; confirm?: string; action: (prev: ManageState) => Promise<ManageState>; refundNote: string }) {
   const [state, formAction, pending] = useActionState<ManageState>(action, {})
   const [confirming, setConfirming] = useState(false)
   return (
@@ -44,11 +55,11 @@ export function CancelForm({ action, refundNote, place = false }: { place?: bool
       {refundNote && <p className="text-muted-foreground text-sm">{refundNote}</p>}
       {confirming ? (
         <form action={formAction} className="flex flex-wrap gap-2">
-          <Button type="submit" variant="destructive" disabled={pending}>{pending ? 'Cancelling…' : 'Yes, cancel it'}</Button>
+          <Button type="submit" variant="destructive" disabled={pending}>{pending ? 'One moment…' : confirm}</Button>
           <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>Keep it</Button>
         </form>
       ) : (
-        <Button type="button" variant="outline" className="justify-self-start" onClick={() => setConfirming(true)}>{place ? 'Cancel your place' : 'Cancel this booking'}</Button>
+        <Button type="button" variant="outline" className="justify-self-start" onClick={() => setConfirming(true)}>{label}</Button>
       )}
     </div>
   )

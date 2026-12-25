@@ -25,6 +25,8 @@ export interface PageDefaults {
   questions: BookingQuestion[]
   askNotes: boolean
   allowOthers: boolean
+  /** Guests ask, and the host says yes (D-105). */
+  needsApproval: boolean
   /** How many guests can take the same time, as typed; blank means one at a time (D-102). */
   places: string
   /** Its own hours, or null to use its host's usual ones (D-103). */
@@ -53,6 +55,7 @@ export const NEW_PAGE: PageDefaults = {
   questions: [],
   askNotes: true,
   allowOthers: false,
+  needsApproval: false,
   places: '',
   hours: null,
   reminders: DEFAULT_REMINDERS,

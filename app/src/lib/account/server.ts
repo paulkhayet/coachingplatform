@@ -45,8 +45,12 @@ export async function checkDeletion(userId: string, db: Exec = adminDb(), now = 
   // Skipped when they own nothing: it would have no values, and the pool needs every query to have one.
   const clients = !ids.length ? [] : await db.select({ id: coachingClients.businessId, n }).from(coachingClients).where(inArray(coachingClients.businessId, ids)).groupBy(coachingClients.businessId)
   const [paid] = await db.select({ n }).from(bookings).where(and(soon, eq(bookings.status, 'confirmed'), eq(bookings.paymentStatus, 'paid')))
-  const [paying] = await db.select({ n }).from(bookings).where(and(inArray(bookings.businessId, ids), eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now)))
-  const [upcoming] = await db.select({ n }).from(bookings).where(and(soon, eq(bookings.status, 'confirmed'), isNull(bookings.places)))
+  const held = and(inArray(bookings.businessId, ids), eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now))
+  const [paying] = await db.select({ n }).from(bookings).where(and(held, eq(bookings.needsApproval, false)))
+  // Someone whose request was accepted has up to a day to pay (D-105).
+  const [accepted] = await db.select({ n }).from(bookings).where(and(held, eq(bookings.needsApproval, true), isNull(bookings.mainBookingId)))
+  // Requests nobody has answered are declined with everything else.
+  const [upcoming] = await db.select({ n }).from(bookings).where(and(soon, inArray(bookings.status, ['confirmed', 'requested']), isNull(bookings.places)))
   // These are part of someone else's records, and the database would delete them with their host.
   const [elsewhere] = await db.select({ n }).from(bookings).where(and(eq(bookings.hostUserId, userId), notInArray(bookings.businessId, ids)))
 
@@ -58,6 +62,7 @@ export async function checkDeletion(userId: string, db: Exec = adminDb(), now = 
       ...clients.map((c) => `${name(c.id)} has client records that other people may still rely on. Email ${CONTACT_EMAIL} and we’ll close it with you.`),
       ...(paid?.n ? ['Guests have paid for bookings that are still to come. Cancel those first, so you can see that each refund went through.'] : []),
       ...(paying?.n ? ['A guest is paying for a booking right now. Try again in half an hour.'] : []),
+      ...(accepted?.n ? ['You accepted a booking that its guest still has to pay for. Cancel it in Bookings first.'] : []),
       ...(elsewhere?.n ? [`You’ve hosted bookings for a business you don’t own, and they’re part of its records. Email ${CONTACT_EMAIL} and we’ll sort it out with you.`] : []),
     ],
   }

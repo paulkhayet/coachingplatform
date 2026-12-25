@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, CalendarDays, CircleCheck, ExternalLink, Globe, Plus } from 'lucide-react'
+import { ArrowLeft, CalendarDays, CircleCheck, Clock, ExternalLink, Globe, Plus } from 'lucide-react'
 import type { DayButton } from 'react-day-picker'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { Calendar, CalendarDayButton } from '@/components/ui/calendar'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { BookedDetails } from '@/components/booking/booked-details'
+import { BookedDetails, RequestDetails } from '@/components/booking/booked-details'
 import { useGuestTimezone, zoneName } from '@/components/booking/time-grid'
 import { placesLeft } from '@/lib/booking/group'
 import { MAX_OTHERS } from '@/lib/booking/others'
@@ -98,7 +98,7 @@ export interface LengthChoice {
   starts: string[]
 }
 
-export function BookingFlow({ info, lengths, left, questions, askNotes, askOthers, askPhone, notice, action }: {
+export function BookingFlow({ info, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, notice, action }: {
   info: React.ReactNode
   /** Usually one. With several, the guest chooses first (D-100). */
   lengths: LengthChoice[]
@@ -109,6 +109,8 @@ export function BookingFlow({ info, lengths, left, questions, askNotes, askOther
   /** Guests can bring other people (D-101). */
   askOthers: boolean
   askPhone: boolean
+  /** The host says yes first (D-105), so guests send a request and pay nothing yet. */
+  asks?: boolean
   /** Shown above the calendar, e.g. "payment wasn't completed". */
   notice?: React.ReactNode
   action: (prev: GuestBookingState, fd: FormData) => Promise<GuestBookingState>
@@ -178,7 +180,15 @@ export function BookingFlow({ info, lengths, left, questions, askNotes, askOther
       </div>
 
       <div ref={formRef} className="min-w-0 scroll-mt-4 p-4 sm:p-6">
-        {state.booked ? (
+        {state.booked?.request ? (
+          <div className="grid gap-4 text-sm" role="status">
+            <div className="grid gap-1.5">
+              <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight"><Clock className="size-5" /> Request sent</h2>
+              <p className="text-muted-foreground">{state.booked.booking.title} with {state.booked.hostName}. We’ve emailed the details to {state.booked.email}.</p>
+            </div>
+            <RequestDetails {...state.booked} request={state.booked.request} embedded />
+          </div>
+        ) : state.booked ? (
           <div className="grid gap-4 text-sm" role="status">
             <div className="grid gap-1.5">
               <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight"><CircleCheck className="text-success size-5" /> You’re booked</h2>
@@ -250,6 +260,7 @@ export function BookingFlow({ info, lengths, left, questions, askNotes, askOther
             askNotes={askNotes}
             askOthers={askOthers}
             askPhone={askPhone}
+            asks={asks}
             priceLabel={priceLabel}
             onBack={() => setChosen(null)}
           />
@@ -293,7 +304,7 @@ function AvailableDayButton(props: React.ComponentProps<typeof DayButton>) {
   )
 }
 
-function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askOthers, askPhone, priceLabel, onBack }: {
+function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askOthers, askPhone, asks, priceLabel, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
@@ -306,6 +317,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
   /** Guests can bring other people (D-101). */
   askOthers: boolean
   askPhone: boolean
+  asks: boolean
   priceLabel?: string
   onBack: () => void
 }) {
@@ -338,13 +350,13 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
       <div className="grid gap-1.5">
         <Label htmlFor="email">Email</Label>
         <Input id="email" name="email" type="email" autoComplete="email" defaultValue={val('email')} aria-invalid={!!e.email} />
-        {e.email ? err('email') : <p className="text-muted-foreground text-xs">Your confirmation and calendar invitation go here.</p>}
+        {e.email ? err('email') : <p className="text-muted-foreground text-xs">{asks ? 'We’ll email you here when the host answers.' : 'Your confirmation and calendar invitation go here.'}</p>}
       </div>
       {askOthers && (bringing ? (
         <div className="grid gap-1.5">
           <Label htmlFor="others">Who else is coming? <span className="text-muted-foreground font-normal">(optional)</span></Label>
           <textarea id="others" name="others" rows={2} maxLength={600} autoCapitalize="none" spellCheck={false} placeholder="sam@example.com, alex@example.com" defaultValue={val('others')} className={textareaClass} aria-invalid={!!e.others} />
-          {e.others ? err('others') : <p className="text-muted-foreground text-xs">Up to {MAX_OTHERS} email addresses. We’ll send them the invitation and any changes.</p>}
+          {e.others ? err('others') : <p className="text-muted-foreground text-xs">Up to {MAX_OTHERS} email addresses. We’ll send them the invitation{asks ? ' once the host accepts,' : ''} and any changes.</p>}
         </div>
       ) : (
         <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setBringing(true)}><Plus aria-hidden="true" /> Bring others</Button>
@@ -391,8 +403,9 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
           <textarea id="notes" name="notes" rows={3} maxLength={2000} defaultValue={val('notes')} className={textareaClass} />
         </div>
       )}
+      {asks && <p className="text-muted-foreground text-sm">The host confirms each booking.{priceLabel ? ` You’ll only pay the ${priceLabel} if they accept.` : ''}</p>}
       <Button type="submit" className="justify-self-start" size="lg" disabled={pending}>
-        {pending ? (priceLabel ? 'Opening payment…' : 'Booking…') : priceLabel ? `Continue to pay ${priceLabel}` : 'Confirm booking'}
+        {asks ? (pending ? 'Sending…' : 'Send request') : pending ? (priceLabel ? 'Opening payment…' : 'Booking…') : priceLabel ? `Continue to pay ${priceLabel}` : 'Confirm booking'}
       </Button>
     </form>
   )

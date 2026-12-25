@@ -22,6 +22,9 @@ describe('bookingRows', () => {
     expect(row[9]).toBe('ann@example.com, bo@example.com')
     expect(row[11]).toBe('Cancelled by the guest')
     expect(row[14]).toBe('Topic: Budget\nDays: Mon, Tue')
+    // A request that never became a booking (D-105) wasn't cancelled.
+    expect(bookingRows([booking({ status: 'cancelled', cancelled_by: 'business', needs_approval: true, approved_at: null })], 'UTC')[1][11]).toBe('Request declined')
+    expect(bookingRows([booking({ status: 'cancelled', cancelled_by: 'business', needs_approval: true, approved_at: '2026-12-21T00:00:00Z' })], 'UTC')[1][11]).toBe('Cancelled by the host')
     expect(row.slice(16, 18)).toEqual(['45.50', 'refund failed'])
   })
 })

@@ -19,7 +19,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - D-103
 - [x] 6. **Reminders the host controls** (Pro and Team). For each event type: when reminders go out, up to three, and a few words of the host's own. The day-before reminder stays the default. None is sent twice, or for a time that's already passed when they book.
   - D-104
-- [ ] 7. **Approve bookings first.** An event type can ask the host to say yes. A request holds the time, the guest is told it isn't confirmed yet, and the host accepts or declines from the app or the email. Requests nobody answers run out before the meeting, and the guest is told. On paid event types nobody is charged for a request that's declined or runs out.
+- [x] 7. **Approve bookings first.** An event type can ask the host to say yes. A request holds the time, the guest is told it isn't confirmed yet, and the host accepts or declines from the app or the email. Requests nobody answers run out before the meeting, and the guest is told. On paid event types nobody is charged for a request that's declined or runs out.
+  - Done, D-105. “Accept each booking yourself” on an event type turns bookings into requests. Accept or decline in the app, or from a button in the email that works without signing in. The real Stripe page wasn’t opened for this one: the only connected test account on dev is Coach Paul’s, so payment after accepting is covered by tests with Stripe faked. Worth one try with a test card.
 - [ ] 8. **Book for a guest.** The host adds a booking themselves, for example after a phone call, by picking a free time and entering the guest's name and email. The guest gets the usual confirmation and can move or cancel it. The host isn't asked to pay.
 - [ ] 9. **Pre-filled links.** `?name=` and `?email=` on a booking link or embed fill in the guest's details, which they can still change. Nothing is booked or sent until they press the button.
 - [ ] 10. **The host's own color** (Pro and Team) on booking pages, embeds and guest emails. Text on it stays readable whatever color they pick, in light and dark.
@@ -65,8 +66,15 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - Hours for one event type: on a date with its own hours, the event type is open only where the two overlap. The other choice was letting the date win, but that would offer a mornings-only call in the afternoon.
 - Reminders are chosen from a list (30 minutes, 1, 2, 4 or 12 hours, 1, 2 or 3 days, a week) instead of typing any number. The schedule runs every 15 minutes, so nothing shorter than 30 minutes is offered.
 - The host’s words are one note per event type, added to every reminder for it, up to 500 characters.
+- Requests wait up to 3 days, or until an hour before the meeting. If the meeting is less than 2 hours away, the host has half the time that’s left.
+- On paid event types the guest pays after the host accepts, and has a day to do it. The other choice was taking card details with the request and charging later, which is more to go wrong and scarier for guests.
+- When several people host together, one of them accepting or declining answers for all of them. Owners and administrators can answer too.
+- A guest can cancel a booking the host accepted, but can’t move it, because the host agreed to that one time. The host can still move it.
+- Accepting bookings first doesn’t work with group events. The form hides it for them.
+- Anyone who has the host’s email can answer the request from its link, without signing in. The email says not to forward it.
 
 ## Noticed
 
 - Event types that only the removed person hosted are turned off, not handed over. The owner can turn them back on by picking another host. (From the last list.)
 - Before D-104, moving a booking to a time less than a day away sent a “day before” reminder minutes after the “new time” email. That’s fixed as part of it.
+- An accepted request the guest takes back before paying shows as “Cancelled by the guest”, not “Request taken back”.

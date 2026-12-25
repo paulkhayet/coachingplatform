@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import type { HostChangeState } from '../actions'
-import { NoteField } from './note-field'
+import { NoteField } from '@/components/booking/note-field'
 
 /** The host picks another free time and can say why (D-088). Times are in the zone the booking page uses. */
 export function MoveForm({ starts, tz, guestName, guestZone, action }: { starts: string[]; tz: string; guestName: string; guestZone: string | null; action: (prev: HostChangeState, formData: FormData) => Promise<HostChangeState> }) {

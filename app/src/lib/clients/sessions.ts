@@ -1,9 +1,10 @@
 import 'server-only'
 
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, or } from 'drizzle-orm'
 import type { AdminDb } from '@/db/server'
 import { bookings, businesses, clientCreditEvents, clientCreditPeriods, clientGuardians, clientPackages, coachingClients, coachingReservationLocations, familyAccess, memberships, type Booking } from '@/db/schema'
+import { lapsed } from '@/lib/booking/holds'
 import { canManageClients } from '@/lib/roles'
 import { allocateCoverage, creditBalance } from './coverage'
 import { availableCreditUnits, availablePurchasedUnits, businessDate, unpaidDeadline } from './credits'
@@ -135,7 +136,7 @@ async function reserveSessions(db: AdminDb, scope: Scope, input: SessionDetails,
     }
     if (input.contact !== 'none' && !email) throw new CoachingSessionError('Choose a contact with an email address.')
 
-    await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, host.userId), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places)))
+    await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, host.userId), lapsed(now)))
     const fundedSlots = Math.floor(available / format.creditUnits)
     const rows = starts.toSorted((a, b) => a.getTime() - b.getTime()).map((start, index) => {
       const covered = index < fundedSlots
@@ -233,7 +234,7 @@ export async function moveCoachingSession(db: AdminDb, actor: Actor, id: string,
       (unpaidDeadline(booking.startsAt, booking.unpaidCancellationHours) <= now || unpaidDeadline(start, booking.unpaidCancellationHours) <= now)) {
       throw new CoachingSessionError('An unpaid reservation can only be moved before its payment cutoff and to a time outside the cutoff.')
     }
-    await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, booking.hostUserId), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places)))
+    await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, booking.hostUserId), lapsed(now)))
     const [moved] = await tx.update(bookings).set({ startsAt: start, endsAt: new Date(start.getTime() + context.durationMinutes * 60_000), reminderSentAt: null, reminderMinutes: null, paymentReminderSentAt: null })
       .where(eq(bookings.id, id)).returning()
     const { coveredIds } = booking.creditCoveredAt ? { coveredIds: [] } : await allocateCoverage(tx, {

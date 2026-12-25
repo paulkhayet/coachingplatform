@@ -18,6 +18,12 @@ export const NO_MEET_LINK = {
 
 type LocationType = BookingPageInput['locationType']
 
+/** What a guest can only cancel, not move: a place at a group event (D-102), or a booking whose host said yes to that time (D-105). */
+export type CancelOnly = 'place' | 'booking'
+export const cancelOnlyFor = (b: { sessionId: string | null; needsApproval: boolean }): CancelOnly | undefined => (b.sessionId ? 'place' : b.needsApproval ? 'booking' : undefined)
+/** The button that opens a guest's own page for their booking. */
+export const changeLabel = (only: CancelOnly | undefined) => (only === 'place' ? 'Cancel your place' : only ? 'Cancel this booking' : 'Reschedule or cancel')
+
 /** These get a new link for every booking, so the event type itself has no details to fill in. */
 export const makesOwnLink = (type: string) => type === 'zoom' || type === 'google_meet'
 
@@ -26,4 +32,10 @@ export const isLink = (text: string | null | undefined): text is string => Boole
 /** What a guest sees about where to meet, or null when the host left it blank. */
 export function guestMeetingDetail(b: { locationType: LocationType; locationDetail: string | null }, hostName: string): string | null {
   return b.locationDetail ?? (makesOwnLink(b.locationType) ? `${hostName} will send you the meeting link.` : null)
+}
+
+/** A deadline, e.g. "Friday, December 26 at 3:00 PM PST". */
+export function byText(at: Date, timeZone: string) {
+  const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric' }).format(at)
+  return `${day} at ${new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(at)}`
 }

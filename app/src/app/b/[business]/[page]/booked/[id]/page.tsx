@@ -2,12 +2,13 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
-import { CircleCheck, Loader, Mail } from 'lucide-react'
-import { BookedDetails } from '@/components/booking/booked-details'
+import { CircleCheck, Clock, Loader, Mail } from 'lucide-react'
+import { BookedDetails, RequestDetails } from '@/components/booking/booked-details'
 import { LocalTime } from '@/components/booking/local-time'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, movedLink, syncCheckout } from '@/lib/booking/server'
 import { bookingPath } from '@/lib/booking/links'
+import { cancelOnlyFor } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 
 export const metadata: Metadata = { title: 'Your booking' }
@@ -33,7 +34,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
   }
   const { booking } = view
 
-  if (booking.status === 'pending_payment') {
+  if (booking.status === 'pending_payment' && !booking.needsApproval) {
     return (
       <Card className="mx-auto w-full max-w-lg">
         {/* Check again shortly; payment confirmation usually takes a few seconds. */}
@@ -45,12 +46,14 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
       </Card>
     )
   }
-  if (booking.status === 'expired') {
+  // Nobody answered, or paid, by the time a request had to be (D-105).
+  const ranOut = booking.needsApproval && (booking.status === 'expired' || (booking.status !== 'confirmed' && booking.status !== 'cancelled' && booking.holdExpiresAt! <= new Date()))
+  if (booking.status === 'expired' || ranOut) {
     return (
       <Card className="mx-auto w-full max-w-lg">
         <CardHeader>
           <CardTitle>This time wasn’t booked</CardTitle>
-          <CardDescription>Payment wasn’t completed in time, so the time was released.</CardDescription>
+          <CardDescription>{booking.needsApproval && !booking.approvedAt ? 'The host didn’t answer in time, so the request ran out.' : 'Payment wasn’t completed in time, so the time was released.'}</CardDescription>
         </CardHeader>
         <CardContent><Link href={bookingPath(business)} className="text-primary text-sm hover:underline">Choose another time</Link></CardContent>
       </Card>
@@ -67,9 +70,28 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
       <Card className="mx-auto w-full max-w-lg">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">{justPaid ? <><CircleCheck className="text-success size-5" /> Payment received. You’re booked</> : <><Mail className="size-5" /> Check your email</>}</CardTitle>
-          <CardDescription>To keep bookings private, the details are only in the confirmation email. The link in it lets you {booking.sessionId ? 'cancel your place' : 'reschedule or cancel'}.</CardDescription>
+          <CardDescription>To keep bookings private, the details are only in the email we sent you. The link in it lets you {booking.sessionId ? 'cancel your place' : booking.needsApproval ? 'cancel' : 'reschedule or cancel'}.</CardDescription>
         </CardHeader>
         <CardContent><Link href={bookingPath(business)} className="text-primary text-sm hover:underline">Back to {view.business.name}</Link></CardContent>
+      </Card>
+    )
+  }
+
+  if (booking.status === 'requested' || booking.status === 'pending_payment') {
+    const accepted = booking.status === 'pending_payment'
+    const price = booking.priceCents ? formatCents(booking.priceCents) : undefined
+    return (
+      <Card className="mx-auto w-full max-w-lg">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">{accepted ? <><CircleCheck className="text-success size-5" /> Your request was accepted</> : <><Clock className="size-5" /> Request sent</>}</CardTitle>
+          <CardDescription>{booking.title} with {view.hostName}{view.hostName === view.business.name ? '' : ` (${view.business.name})`}. {accepted ? `Pay ${price} to confirm it.` : `We’ve emailed the details to ${booking.guestEmail}.`}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 text-sm">
+          {accepted
+            ? <a href={manageUrl(booking.id)} className="text-primary justify-self-start hover:underline">Go to payment</a>
+            : <RequestDetails booking={booking} hostName={view.hostName} request={{ answerBy: booking.holdExpiresAt!, price }} manageUrl={manageUrl(booking.id)} />}
+          <Link href={bookingPath(business)} className="text-primary text-xs hover:underline">Back to {view.business.name}</Link>
+        </CardContent>
       </Card>
     )
   }
@@ -93,7 +115,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
       <CardContent className="grid gap-4 text-sm">
         {cancelled
           ? <><LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />{note}</>
-          : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} cancelOnly={booking.sessionId !== null} note={note} />}
+          : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} cancelOnly={cancelOnlyFor(booking)} note={note} />}
         <Link href={bookingPath(business)} className="text-primary text-xs hover:underline">Back to {view.business.name}</Link>
       </CardContent>
     </Card>

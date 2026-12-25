@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, sendDueReminders, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { acceptRequest, afterConfirmed, answerUrl, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, checkoutForRequest, closeRequest, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, requestFromLink, rescheduleBooking, retryCalendarChanges, sendDueReminders, tellLapsedRequests, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
 import { allow } from '@/lib/rate-limit'
@@ -19,11 +19,12 @@ const outside = vi.hoisted(() => {
     busyTimes: vi.fn(async (..._args: unknown[]) => [] as { start: Date; end: Date }[]),
     sendEmail: vi.fn(async (..._args: unknown[]) => true), deliverEmail: vi.fn(async (..._args: unknown[]) => 'sent'),
     checkout: vi.fn(async (..._args: unknown[]) => ({ id: 'cs_embed', url: 'https://checkout.stripe.com/c/pay/cs_embed' })), setCookie: vi.fn(), refund: vi.fn(),
+    openPage: vi.fn(async (..._args: unknown[]) => ({ status: 'open', payment_status: 'unpaid', url: 'https://checkout.stripe.com/c/pay/again' })), closePage: vi.fn(),
   }
 })
 vi.mock('@/lib/google/calendar', async (original) => ({ ...(await original<object>()), createBookingEvent: outside.createBookingEvent, updateBookingEvent: outside.updateBookingEvent, deleteBookingEvent: outside.deleteBookingEvent, busyTimes: outside.busyTimes, recentBusyTimes: outside.busyTimes }))
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outside.sendEmail, deliverEmail: outside.deliverEmail }))
-vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripe: () => ({ checkout: { sessions: { create: outside.checkout } }, refunds: { create: outside.refund } }) }))
+vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripe: () => ({ checkout: { sessions: { create: outside.checkout, retrieve: outside.openPage, expire: outside.closePage } }, refunds: { create: outside.refund } }) }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ set: outside.setCookie }) }))
 
 describe.skipIf(!DB_URL)('scheduler', () => {
@@ -919,6 +920,274 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       for (const bad of [[5], [60, 120, 180, 240], [100_000]]) await expect(choose(bad)).rejects.toThrow('booking_pages_reminders')
       await expect(sql`UPDATE public.booking_pages SET reminders = array[60, null]::int[] WHERE id = ${ravi.page}`).rejects.toThrow('booking_pages_reminders')
       await expect(choose(null, 'x'.repeat(501))).rejects.toThrow('booking_pages_reminder_note_length')
+    })
+  })
+
+  describe('requests the host says yes to (D-105)', () => {
+    let pam: Person
+    const start = '2031-06-12T10:00:00Z'
+    beforeAll(async () => {
+      pam = await person('Pam Reed')
+      await sql`UPDATE public.booking_pages SET needs_approval = true, min_notice_minutes = 0, window_days = 60, location_type = 'phone', location_detail = 'Secret number' WHERE id = ${pam.page}`
+    })
+    beforeEach(() => { outside.checkout.mockResolvedValue({ id: 'cs_request', url: 'https://checkout.stripe.com/c/pay/cs_request' }) })
+    afterEach(async () => {
+      await sql`DELETE FROM public.bookings WHERE business_id = ${pam.account}`
+      await sql`UPDATE public.booking_pages SET price_cents = NULL WHERE id = ${pam.page}`
+      await sql`DELETE FROM public.stripe_accounts WHERE business_id = ${pam.account}`
+      outside.checkout.mockResolvedValue({ id: 'cs_embed', url: 'https://checkout.stripe.com/c/pay/cs_embed' })
+    })
+    const pub = async (p = pam) => (await findPublicPage(p.slug, p.pageSlug))!
+    const input = (at: string, email = 'gus@example.com') => ({ start: at, name: 'Gus', email, phone: '+1 555 010 0000', notes: '', timezone: 'UTC' }) as Parameters<typeof bookCall>[1]
+    const ask = async (at = start, email?: string, others: string[] = []) => { const r = await bookCall(await pub(), input(at, email), { answers: [], others }, now); if (!r.ok) throw new Error(r.reason); return r }
+    const later = (hours: number) => new Date(now.getTime() + hours * 3600_000)
+    const charge = async (ready = true) => {
+      await sql`UPDATE public.booking_pages SET price_cents = 5000 WHERE id = ${pam.page}`
+      await sql`INSERT INTO public.stripe_accounts (business_id, stripe_account_id, livemode, charges_enabled) VALUES (${pam.account}, 'acct_pam', false, ${ready})`
+    }
+    const mail = () => outside.sendEmail.mock.calls.map((c) => [c[0], (c[1] as EmailMessage).subject.split(':')[0]])
+
+    it('holds the time as strictly as a booking, and says plainly that it isn’t one yet', async () => {
+      const { bookingId } = await ask(start, undefined, ['ann@example.com'])
+      const b = await saved(bookingId)
+      expect(b).toMatchObject({ status: 'requested', needs_approval: true, approved_at: null })
+      // Three days to answer.
+      expect(b.hold_expires_at).toEqual(later(72))
+      // Nobody else gets it, from the page or behind its back.
+      expect((await availableStarts((await pub()).page, new Date(start), new Date(start), now)).starts).toEqual([])
+      expect(await bookCall(await pub(), input(start, 'other@example.com'), { answers: [] }, now)).toEqual({ ok: false, reason: 'taken' })
+      await expect(book(pam, start)).rejects.toMatchObject({ code: '23P01', constraint_name: 'bookings_no_overlap' })
+      // The guest and the host hear about it. The people the guest is bringing don't, and nothing's on a calendar.
+      expect(emailTo('gus@example.com')).toMatchObject({ subject: 'Request sent: 30-minute meeting with Pam Reed', text: expect.stringContaining('It isn’t confirmed yet') })
+      expect(emailTo('gus@example.com')!.text).not.toMatch(/Secret number|You’re booked/)
+      expect(emailTo('gus@example.com')!.attachments).toBeUndefined()
+      expect(emailTo(pam.email)!.text).toContain(`Accept or decline: ${answerUrl(bookingId)}`)
+      expect(emailTo('ann@example.com')).toBeUndefined()
+      expect(outside.createBookingEvent).not.toHaveBeenCalled()
+      expect(await guestCalendarFile(bookingId)).toBeNull()
+      // It's less when the meeting is sooner, so it always runs out first.
+      expect((await saved((await ask('2031-06-02T09:00:00Z', 'soon@example.com')).bookingId)).hold_expires_at).toEqual(later(0.5))
+    })
+
+    it('books it once the host accepts, and only then tells everyone where to go', async () => {
+      const { bookingId } = await ask(start, undefined, ['ann@example.com'])
+      outside.sendEmail.mockClear()
+      expect(await acceptRequest(bookingId, later(48))).toEqual({ ok: true, paying: false })
+      // Reminders count from now, not from when they asked.
+      expect(await saved(bookingId)).toMatchObject({ status: 'confirmed', approved_at: later(48), hold_expires_at: null, reminder_minutes: (8 * 24 + 2) * 60 })
+      expect(mail().sort()).toEqual([['ann@example.com', 'Invitation'], ['gus@example.com', 'Booked'], [pam.email, 'New booking']])
+      expect(emailTo('gus@example.com')!.text).toContain('Secret number')
+      expect(await acceptRequest(bookingId, later(49))).toEqual({ ok: false, reason: 'closed' })
+      expect(await closeRequest(bookingId, 'business')).toBe(false)
+    })
+
+    it('doesn’t let the guest move it to a time the host never agreed to', async () => {
+      const { bookingId } = await ask()
+      await acceptRequest(bookingId, now)
+      expect(await rescheduleBooking(bookingId, new Date('2031-06-12T14:00:00Z'), now)).toEqual({ ok: false, reason: 'closed' })
+      expect(emailTo('gus@example.com')!.text).toContain('Cancel this booking: ')
+      expect(emailTo('gus@example.com')!.text).not.toContain('eschedule')
+      expect(await rescheduleBooking(bookingId, new Date('2031-06-12T14:00:00Z'), now, { userId: pam.id })).toEqual({ ok: true })
+      expect(await cancelBooking(bookingId, 'guest', now)).toMatchObject({ ok: true })
+    })
+
+    it('tells the guest no, with the host’s message, and frees the time', async () => {
+      const { bookingId } = await ask()
+      outside.sendEmail.mockClear()
+      expect(await closeRequest(bookingId, 'business', 'I’m away that week.', pam.id)).toBe(true)
+      expect(await saved(bookingId)).toMatchObject({ status: 'cancelled', cancelled_by: 'business', approved_at: null, cancellation_note: 'I’m away that week.' })
+      // The host knows: they did it.
+      expect(mail()).toEqual([['gus@example.com', 'Not booked']])
+      expect(emailTo('gus@example.com')!.text).toMatch(/didn’t accept your request[^]*“I’m away that week.”[^]*Choose another time: /)
+      expect((await ask(start, 'other@example.com')).ok).toBe(true)
+      // Someone else declining it is news to the host.
+      await closeRequest((await ask('2031-06-13T10:00:00Z')).bookingId, 'business', undefined, crypto.randomUUID())
+      expect(emailTo(pam.email)!.subject).toContain('Request declined')
+    })
+
+    it('lets the guest take it back', async () => {
+      const { bookingId } = await ask()
+      outside.sendEmail.mockClear()
+      expect(await cancelBooking(bookingId, 'guest', now)).toEqual({ ok: true, refund: 'not_paid', refundFailed: false })
+      expect(mail()).toEqual([[pam.email, 'Request taken back']])
+      expect(await acceptRequest(bookingId, now)).toEqual({ ok: false, reason: 'closed' })
+    })
+
+    it('lets only one answer win when several come at once', async () => {
+      for (const day of [12, 13, 16, 17, 18]) {
+        const { bookingId } = await ask(`2031-06-${day}T12:00:00Z`, `g${day}@example.com`)
+        outside.sendEmail.mockClear()
+        const [accepted, declined, withdrawn] = await Promise.all([acceptRequest(bookingId, now), closeRequest(bookingId, 'business'), closeRequest(bookingId, 'guest')])
+        expect([accepted.ok, declined, withdrawn].filter(Boolean)).toHaveLength(1)
+        expect((await saved(bookingId)).status).toBe(accepted.ok ? 'confirmed' : 'cancelled')
+        expect(mail().filter(([to]) => to === `g${day}@example.com`).length).toBeLessThanOrEqual(1)
+      }
+    })
+
+    it('runs out before the meeting, and tells the guest once, even if that takes two tries', async () => {
+      const { bookingId } = await ask()
+      expect(await tellLapsedRequests(later(71))).toBe(0)
+      expect(await acceptRequest(bookingId, later(72))).toEqual({ ok: false, reason: 'closed' })
+      await expireOldHolds(later(72))
+      expect((await saved(bookingId)).status).toBe('expired')
+      outside.deliverEmail.mockResolvedValueOnce('failed')
+      outside.sendEmail.mockClear()
+      expect(await tellLapsedRequests(later(72))).toBe(0)
+      expect(outside.sendEmail).not.toHaveBeenCalled()
+      expect(await tellLapsedRequests(later(73))).toBe(1)
+      expect(await tellLapsedRequests(later(74))).toBe(0)
+      const sent = outside.deliverEmail.mock.calls.map((c) => [c[0], (c[1] as EmailMessage).subject.split(':')[0]])
+      expect(sent).toEqual(Array(2).fill(['gus@example.com', 'Not booked']))
+      expect(mail()).toEqual([[pam.email, 'Request ran out']])
+    })
+
+    it('gives the time to someone else once it has run out, and still tells the first guest', async () => {
+      const { bookingId } = await ask()
+      const second = await bookCall(await pub(), input(start, 'next@example.com'), { answers: [] }, later(73))
+      expect(second.ok).toBe(true)
+      expect((await saved(bookingId)).status).toBe('expired')
+      expect(await tellLapsedRequests(later(73))).toBe(1)
+      expect(outside.deliverEmail.mock.calls.at(-1)![0]).toBe('gus@example.com')
+    })
+
+    it('charges nobody until the host accepts, and then asks them to pay', async () => {
+      await charge()
+      const { bookingId, checkoutUrl } = await ask()
+      expect(checkoutUrl).toBeUndefined()
+      expect(outside.checkout).not.toHaveBeenCalled()
+      expect(emailTo('gus@example.com')!.text).toContain('You haven’t been charged. If they accept, we’ll send you a link to pay $50.')
+      expect(await checkoutForRequest(bookingId, now)).toBeNull()
+
+      expect(await acceptRequest(bookingId, later(10))).toEqual({ ok: true, paying: true })
+      expect(await saved(bookingId)).toMatchObject({ status: 'pending_payment', hold_expires_at: later(34), payment_status: 'pending', stripe_checkout_session_id: null })
+      expect(emailTo('gus@example.com')).toMatchObject({ subject: expect.stringContaining('Accepted: pay to confirm'), text: expect.stringMatching(/Pay \$50: .*\/m\//) })
+      // Someone with only the booking's ID can't end it early.
+      await releaseHold(bookingId)
+      expect((await saved(bookingId)).status).toBe('pending_payment')
+
+      expect(await checkoutForRequest(bookingId, later(11))).toBe('https://checkout.stripe.com/c/pay/cs_request')
+      const page = outside.checkout.mock.calls[0][0] as { expires_at: number; success_url: string; line_items: { price_data: { unit_amount: number } }[] }
+      expect(page).toMatchObject({ line_items: [{ price_data: { unit_amount: 5000 } }], success_url: expect.stringContaining('/m/') })
+      expect(page.expires_at * 1000).toBe(later(34).getTime() - 60_000)
+      // Coming back gives them the same page, not a second one to pay.
+      expect(await checkoutForRequest(bookingId, later(12))).toBe('https://checkout.stripe.com/c/pay/again')
+      expect(outside.checkout).toHaveBeenCalledOnce()
+
+      outside.sendEmail.mockClear()
+      expect(await confirmPaidCheckout('cs_request', 'pi_request', undefined, later(13))).toEqual({ confirmed: bookingId })
+      await afterConfirmed(bookingId)
+      expect(await saved(bookingId)).toMatchObject({ status: 'confirmed', payment_status: 'paid', reminder_minutes: (10 * 24 + 2 - 13) * 60 })
+      expect(mail()).toEqual([['gus@example.com', 'Booked'], [pam.email, 'New booking']])
+    })
+
+    it('never leaves two payment pages open when the guest presses twice', async () => {
+      await charge()
+      const { bookingId } = await ask()
+      await acceptRequest(bookingId, now)
+      outside.checkout.mockResolvedValueOnce({ id: 'cs_first', url: 'https://checkout.stripe.com/first' }).mockResolvedValueOnce({ id: 'cs_second', url: 'https://checkout.stripe.com/second' })
+      const urls = await Promise.all([checkoutForRequest(bookingId, now), checkoutForRequest(bookingId, now)])
+      const kept = (await saved(bookingId)).stripe_checkout_session_id as string
+      expect(urls).toContain(kept === 'cs_first' ? 'https://checkout.stripe.com/first' : 'https://checkout.stripe.com/second')
+      expect(outside.closePage.mock.calls.map((c) => c[0])).toEqual([kept === 'cs_first' ? 'cs_second' : 'cs_first'])
+    })
+
+    it('lets the host change their mind before it’s paid, and refunds a payment that arrives anyway', async () => {
+      await charge()
+      const { bookingId } = await ask()
+      await acceptRequest(bookingId, now)
+      await checkoutForRequest(bookingId, now)
+      outside.sendEmail.mockClear()
+      expect(await cancelBooking(bookingId, 'business', now, 'Sorry, I’m ill.', pam.id)).toMatchObject({ ok: true })
+      expect(outside.closePage).toHaveBeenCalledWith('cs_request', {}, { stripeAccount: 'acct_pam' })
+      expect(mail()).toEqual([['gus@example.com', 'Cancelled']])
+      expect(await confirmPaidCheckout('cs_request', 'pi_late')).toMatchObject({ refundLate: { bookingId, paymentIntentId: 'pi_late', account: 'acct_pam' } })
+      expect((await saved(bookingId)).status).toBe('cancelled')
+    })
+
+    it('says who didn’t pay in time, and doesn’t accept what can’t be paid for', async () => {
+      await charge()
+      const { bookingId } = await ask()
+      await sql`UPDATE public.stripe_accounts SET charges_enabled = false WHERE business_id = ${pam.account}`
+      expect(await acceptRequest(bookingId, now)).toEqual({ ok: false, reason: 'payments' })
+      expect((await saved(bookingId)).status).toBe('requested')
+      await sql`UPDATE public.stripe_accounts SET charges_enabled = true WHERE business_id = ${pam.account}`
+      await acceptRequest(bookingId, now)
+      expect(await checkoutForRequest(bookingId, later(24))).toBeNull()
+      await expireOldHolds(later(24))
+      outside.sendEmail.mockClear()
+      expect(await tellLapsedRequests(later(24))).toBe(1)
+      expect((outside.deliverEmail.mock.calls.at(-1)![1] as EmailMessage).text).toMatch(/wasn’t paid for in time[^]*You haven’t been charged/)
+      expect(mail()).toEqual([[pam.email, 'Not paid']])
+    })
+
+    it('gives each host their own link, which a guest’s link can’t stand in for', async () => {
+      const { bookingId } = await ask()
+      const token = answerUrl(bookingId).split('/r/')[1]
+      expect(await requestFromLink(token)).toMatchObject({ userId: pam.id, booking: { id: bookingId } })
+      const [, guest] = /\/m\/(\S+)/.exec(emailTo('gus@example.com')!.text)!
+      expect(guest).toMatch(new RegExp(`^${bookingId}\\.`))
+      expect(await requestFromLink(guest)).toBeNull()
+      expect(await requestFromLink(`${token}x`)).toBeNull()
+      // An ordinary booking has nothing to answer.
+      expect(await requestFromLink(answerUrl(await book(pam, '2031-06-13T10:00:00Z')).split('/r/')[1])).toBeNull()
+    })
+
+    it('asks everyone hosting together, takes one yes for all of them, and is off when one leaves', async () => {
+      const biz = await as(sql, pam.id, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_business('Duo', 'duo') AS id`)[0].id)
+      await sql`UPDATE public.businesses SET timezone = 'UTC' WHERE id = ${biz}`
+      const [{ id: page }] = await sql`INSERT INTO public.booking_pages (business_id, slug, title, duration_minutes, location_type, needs_everyone, needs_approval, min_notice_minutes, window_days) VALUES (${biz}, 'pair', 'Pair', 30, 'phone', true, true, 0, 60) RETURNING id`
+      const team: (Person & { member: string })[] = []
+      for (const name of ['Uma Vane', 'Wes Xu']) {
+        const p = await person(name)
+        const [m] = await sql`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${biz}, ${p.id}, 'coach', true) RETURNING id`
+        await sql`INSERT INTO public.booking_page_hosts (booking_page_id, business_id, membership_id) VALUES (${page}, ${biz}, ${m.id})`
+        team.push({ ...p, member: m.id })
+      }
+      const askBoth = async (at: string) => { const r = await bookCall((await findPublicPage('duo', 'pair'))!, input(at), { answers: [] }, now); if (!r.ok) throw new Error(r.reason); return r.bookingId }
+      const statuses = async () => (await sql`SELECT status FROM public.bookings WHERE business_id = ${biz} ORDER BY starts_at, id`).map((r) => r.status)
+
+      const first = await askBoth(start)
+      expect(await statuses()).toEqual(['requested', 'requested'])
+      const links = team.map((t) => /\/r\/(\S+)/.exec(emailTo(t.email)!.text)![1])
+      expect(new Set(links).size).toBe(2)
+      for (const [i, link] of links.entries()) expect(await requestFromLink(link)).toMatchObject({ userId: team[i].id, booking: { id: first } })
+      expect(await acceptRequest(first, now)).toMatchObject({ ok: true })
+      expect(await statuses()).toEqual(['confirmed', 'confirmed'])
+      for (const t of team) expect(emailTo(t.email)!.subject).toContain('New booking')
+
+      // Someone who leaves takes the unanswered request with them: it was for both. Their link stops working too.
+      const second = await askBoth('2031-06-13T10:00:00Z')
+      const [uma, wes] = team
+      const umas = /\/r\/(\S+)/.exec(emailTo(uma.email)!.text)![1]
+      outside.sendEmail.mockClear()
+      await releaseMember(uma.member, now)
+      expect((await saved(second)).status).toBe('cancelled')
+      expect(mail()).toEqual(expect.arrayContaining([['gus@example.com', 'Not booked'], [wes.email, 'Request declined']]))
+      await sql`UPDATE public.memberships SET status = 'inactive' WHERE id = ${uma.member}`
+      expect(await requestFromLink(umas)).toBeNull()
+      expect((await saved(first)).status).toBe('confirmed')
+      await sql`DELETE FROM public.businesses WHERE id = ${biz}`
+    })
+
+    it('leaves group events and other bookings alone', async () => {
+      await expect(sql`UPDATE public.booking_pages SET places = 5 WHERE id = ${pam.page}`).rejects.toMatchObject({ constraint_name: 'booking_pages_needs_approval' })
+      // Turning it off, or on, changes nothing for what's already booked.
+      const { bookingId } = await ask()
+      await sql`UPDATE public.booking_pages SET needs_approval = false WHERE id = ${pam.page}`
+      const plain = await bookCall(await pub(), input('2031-06-13T10:00:00Z', 'free@example.com'), { answers: [] }, now)
+      expect(plain.ok && (await saved(plain.bookingId))).toMatchObject({ status: 'confirmed', needs_approval: false })
+      expect((await saved(bookingId)).status).toBe('requested')
+      await sql`UPDATE public.booking_pages SET needs_approval = true WHERE id = ${pam.page}`
+      expect(plain.ok && (await rescheduleBooking(plain.bookingId, new Date('2031-06-13T14:00:00Z'), now))).toEqual({ ok: true })
+    })
+
+    it('shows a request, not a booking, on someone else’s website', async () => {
+      const { starts } = await availableStarts((await pub()).page, new Date(), new Date(Date.now() + 14 * 86_400_000))
+      const form = new FormData()
+      for (const [k, v] of Object.entries({ start: starts[0].toISOString(), name: 'Gus', email: 'gus@example.com', phone: '+1 555 010 0000', timezone: 'UTC' })) form.set(k, v)
+      const { booked } = await bookAction(pam.slug, pam.pageSlug, true, {}, form)
+      expect(booked).toMatchObject({ request: { answerBy: expect.any(Date) }, booking: { locationDetail: null } })
+      expect(JSON.stringify(booked)).not.toContain('Secret number')
     })
   })
 

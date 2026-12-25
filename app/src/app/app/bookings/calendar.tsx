@@ -11,7 +11,7 @@ export interface CalendarEvent extends Interval {
   detail: string
   /** Where clicking the event goes, if anywhere. */
   href?: string
-  tone: 'call' | 'coaching' | 'unpaid'
+  tone: 'call' | 'coaching' | 'unpaid' | 'request'
 }
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -26,6 +26,8 @@ const toneClass: Record<CalendarEvent['tone'], string> = {
   call: 'bg-[color-mix(in_oklab,var(--primary)_14%,var(--card))] border-primary text-foreground hover:bg-[color-mix(in_oklab,var(--primary)_22%,var(--card))]',
   coaching: 'bg-[color-mix(in_oklab,var(--color-violet-500)_14%,var(--card))] border-violet-500 text-foreground hover:bg-[color-mix(in_oklab,var(--color-violet-500)_22%,var(--card))]',
   unpaid: 'bg-[color-mix(in_oklab,var(--color-amber-500)_16%,var(--card))] border-amber-500 text-foreground hover:bg-[color-mix(in_oklab,var(--color-amber-500)_24%,var(--card))]',
+  // Not booked yet (D-105).
+  request: 'bg-card border border-dashed border-l-solid border-amber-500 text-foreground hover:bg-muted',
 }
 const busyClass = 'bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)] border border-dashed border-muted-foreground/30'
 

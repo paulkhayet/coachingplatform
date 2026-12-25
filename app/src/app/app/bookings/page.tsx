@@ -15,7 +15,7 @@ import { placesTaken } from '@/lib/booking/group'
 import { isLink } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { formatAnswer } from '@/lib/booking/questions'
-import type { BookingAnswer } from '@/db/schema'
+import type { BookingAnswer, BookingStatus } from '@/db/schema'
 import { cn } from '@/lib/utils'
 import { calendarRange, parseKey, shiftAnchor, toKey, todayIn, type CalendarDisplay } from '@/lib/calendar-view'
 import { busyTimes } from '@/lib/google/calendar'
@@ -30,7 +30,10 @@ export const metadata: Metadata = { title: 'Bookings' }
 type Row = {
   id: string
   title: string
-  status: 'confirmed' | 'cancelled'
+  status: BookingStatus
+  needs_approval: boolean
+  approved_at: string | null
+  hold_expires_at: string | null
   starts_at: string
   ends_at: string
   guest_name: string
@@ -59,7 +62,7 @@ type Row = {
   business?: { name: string } | null
 }
 
-const COLUMNS = 'id, main_booking_id, places, session_id, title, status, starts_at, ends_at, guest_name, guest_email, guest_phone, other_guests, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, coaching_client_id, credit_covered_at'
+const COLUMNS = 'id, needs_approval, approved_at, hold_expires_at, main_booking_id, places, session_id, title, status, starts_at, ends_at, guest_name, guest_email, guest_phone, other_guests, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, coaching_client_id, credit_covered_at'
 
 type Params = { view?: string; display?: string; date?: string; google?: string; tab?: string; page?: string; q?: string }
 
@@ -116,19 +119,23 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const list = () => {
     if (tab === 'upcoming' && !searching) return query().eq('status', 'confirmed').gt('ends_at', now).order('starts_at').limit(200).returns<Row[]>()
     const from = (pageNumber - 1) * PAGE_SIZE
-    const older = searching ? words.reduce((found, word) => found.or(guestFilter(word)), query().in('status', ['confirmed', 'cancelled'])) : tab === 'past' ? query().eq('status', 'confirmed').lte('ends_at', now) : query().eq('status', 'cancelled')
+    const older = searching ? words.reduce((found, word) => found.or(guestFilter(word)), query().or('status.in.(confirmed,cancelled),needs_approval.is.true')) : tab === 'past' ? query().eq('status', 'confirmed').lte('ends_at', now) : query().or('status.eq.cancelled,and(status.eq.expired,needs_approval.is.true)')
     // One more than a page, to know whether there's another.
     return older.order('starts_at', { ascending: false }).order('id').range(from, from + PAGE_SIZE).returns<Row[]>()
   }
-  const [{ data: listed, error: listError }, { data: past }, { data: calendarRows, error: calendarError }] = await Promise.all([
+  const [{ data: listed, error: listError }, { data: past }, { data: calendarRows, error: calendarError }, { data: requests }] = await Promise.all([
     range ? Promise.resolve({ data: null, error: null }) : list(),
     !range && tab === 'upcoming' && !searching
       ? query().eq('status', 'confirmed').not('coaching_client_id', 'is', null).is('attended_at', null).lte('ends_at', now)
         .order('starts_at', { ascending: false }).limit(50).returns<Row[]>()
       : Promise.resolve({ data: null }),
     range
-      ? query().eq('status', 'confirmed').lt('starts_at', range.to.toISOString()).gt('ends_at', range.from.toISOString()).order('starts_at').limit(500).returns<Row[]>()
+      ? query().or(`status.eq.confirmed,and(needs_approval.is.true,status.in.(requested,pending_payment),hold_expires_at.gt."${now}")`).lt('starts_at', range.to.toISOString()).gt('ends_at', range.from.toISOString()).order('starts_at').limit(500).returns<Row[]>()
       : Promise.resolve({ data: null, error: null }),
+    // Guests waiting for an answer, or who still have to pay after one (D-105).
+    !range && tab === 'upcoming' && !searching
+      ? query().eq('needs_approval', true).in('status', ['requested', 'pending_payment']).gt('hold_expires_at', now).order('starts_at').limit(50).returns<Row[]>()
+      : Promise.resolve({ data: null }),
   ])
 
   const paged = tab !== 'upcoming' || searching
@@ -162,15 +169,21 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
     return `/app/bookings${q.size ? `?${q}` : ''}`
   }
   const nowDate = new Date()
-  const stateOf = (b: Row): Tab => (b.status === 'cancelled' ? 'cancelled' : new Date(b.ends_at) <= nowDate ? 'past' : 'upcoming')
+  const held = (b: Row) => b.status !== 'confirmed' && b.hold_expires_at !== null && new Date(b.hold_expires_at) > nowDate
+  /** Where a request that isn't a booking has got to (D-105). */
+  const requestLabel = (b: Row) => (!b.needs_approval || b.status === 'confirmed' ? null
+    : b.status === 'cancelled' ? (b.approved_at ? null : b.cancelled_by === 'guest' ? 'Request taken back' : 'Request declined')
+    : held(b) ? (b.status === 'requested' ? 'Waiting for an answer' : 'Waiting for payment')
+    : b.approved_at ? 'Not paid in time' : 'Request ran out')
+  const stateOf = (b: Row): Tab => (b.status === 'cancelled' || (b.status !== 'confirmed' && !held(b)) ? 'cancelled' : new Date(b.ends_at) <= nowDate ? 'past' : 'upcoming')
   const detailHref = (b: Row) => (b.coaching_client_id ? `/app/bookings/coaching/${b.id}` : `/app/bookings/${b.id}`)
   const events: CalendarEvent[] = (calendarRows ?? []).map((b) => ({
     id: b.id,
     start: new Date(b.starts_at),
     end: new Date(b.ends_at),
     title: isGroup(b) ? b.title : b.guest_name,
-    detail: `${isGroup(b) ? coming(b) : b.title}${mine && b.business ? ` · ${b.business.name}` : ''}`,
-    tone: b.coaching_client_id ? (b.credit_covered_at ? 'coaching' : 'unpaid') : 'call',
+    detail: `${requestLabel(b) ? `${requestLabel(b)} · ` : ''}${isGroup(b) ? coming(b) : b.title}${mine && b.business ? ` · ${b.business.name}` : ''}`,
+    tone: b.coaching_client_id ? (b.credit_covered_at ? 'coaching' : 'unpaid') : b.status === 'confirmed' ? 'call' : 'request',
     href: detailHref(b),
   }))
   const rangeLabel = range && (display === 'week'
@@ -263,7 +276,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
             : <MonthView days={range.days} month={anchor.month} events={events} busy={busy} timeZone={timeZone} today={today} dayHref={(d) => href({ display: 'week', date: toKey(d) })} />}
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <span className="flex items-center gap-1.5"><span className="bg-primary size-2.5 rounded-sm" /> Booking</span>
-            {events.some((e) => e.tone !== 'call') && <>
+            {events.some((e) => e.tone === 'request') && <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border border-dashed border-amber-500" /> Request, not booked yet</span>}
+            {events.some((e) => e.tone === 'coaching' || e.tone === 'unpaid') && <>
               <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-violet-500" /> Coaching session</span>
               <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-amber-500" /> Payment needed</span>
             </>}
@@ -272,6 +286,26 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           </div>
         </div>
       ) : <>
+      {requests && requests.length > 0 && <Card>
+        <CardHeader>
+          <h2 className="font-semibold">Requests</h2>
+          <CardDescription>These aren’t booked yet. We hold the time for each one while it waits.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ul className="divide-y">
+            {requests.map((b) => (
+              <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium break-words">{nameOf(b)}</p>
+                  <p className="text-muted-foreground text-xs">{dayOf(b.starts_at)} · {time.format(new Date(b.starts_at))}{mine && b.business ? ` · ${b.business.name}` : ''}</p>
+                  <p className="text-xs">{b.status === 'requested' ? 'Answer' : 'They have to pay'} by {dayOf(b.hold_expires_at!)}, {time.format(new Date(b.hold_expires_at!))}</p>
+                </div>
+                <Button asChild variant={b.status === 'requested' ? 'default' : 'outline'} size="sm"><Link href={detailHref(b)} aria-label={`${b.status === 'requested' ? 'Answer' : 'View'} ${nameOf(b)}`}>{b.status === 'requested' ? 'Answer' : 'View'}</Link></Button>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>}
       {needsOutcome.length > 0 && <Card>
         <CardHeader><h2 className="font-semibold">Sessions to review</h2></CardHeader>
         <CardContent>
@@ -320,8 +354,9 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                   {b.guest_notes && <p className="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">“{b.guest_notes}”</p>}
                   <div className="flex flex-wrap gap-1.5">
                     {b.payment_status === 'paid' && b.price_cents && <Badge variant="accent">Paid {formatCents(b.price_cents)}</Badge>}
-                    {searching && (state !== 'cancelled' || !b.cancelled_by) && <Badge variant="outline">{TABS[state].label}</Badge>}
-                    {state === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? (isGroup(b) ? 'Everyone cancelled' : 'Cancelled by the guest') : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
+                    {requestLabel(b) && <Badge variant="outline">{requestLabel(b)}</Badge>}
+                    {!requestLabel(b) && searching && (state !== 'cancelled' || !b.cancelled_by) && <Badge variant="outline">{TABS[state].label}</Badge>}
+                    {!requestLabel(b) && state === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? (isGroup(b) ? 'Everyone cancelled' : 'Cancelled by the guest') : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
                     {b.payment_status === 'refunded' && <Badge variant="outline">Refunded</Badge>}
                     {b.payment_status === 'refund_failed' && <Badge variant="outline" className="text-warning"><TriangleAlert /> Refund failed</Badge>}
                     {state === 'upcoming' && b.google_event_id && !b.calendar_sync_error && <Badge variant="outline">On Google Calendar</Badge>}

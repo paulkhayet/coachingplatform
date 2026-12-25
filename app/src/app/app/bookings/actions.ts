@@ -6,7 +6,8 @@ import { eq, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { adminDb } from '@/db/server'
 import { bookings } from '@/db/schema'
-import { cancelBooking, rescheduleBooking } from '@/lib/booking/server'
+import { ANSWERED, NO_PAYMENTS, NOTE_TOO_LONG, noteFrom } from '@/lib/booking/answers'
+import { acceptRequest, cancelBooking, closeRequest, rescheduleBooking } from '@/lib/booking/server'
 import { allow } from '@/lib/rate-limit'
 import { canChangeBooking } from '@/lib/roles'
 import { requireWorkspace } from '@/lib/workspace'
@@ -25,8 +26,30 @@ async function bookingToChange(id: string) {
   return rows.length ? { user, allowed: rows.some((b) => canChangeBooking(user, workspaces, b)), over: rows[0].endsAt <= new Date() } : null
 }
 
-const noteFrom = (formData: FormData) => String(formData.get('note') ?? '').trim()
-const NOTE_TOO_LONG = 'Keep the message under 500 characters.'
+const NOT_YOURS = 'Only its host, an owner or an administrator can answer this.'
+
+/** The same people say yes to a guest's request (D-105). */
+export async function acceptAsHost(id: string, _prev: HostChangeState): Promise<HostChangeState> {
+  const b = await bookingToChange(id)
+  if (!b) return { message: ANSWERED }
+  if (!b.allowed) return { message: NOT_YOURS }
+  const result = await acceptRequest(id)
+  if (!result.ok) return { message: result.reason === 'payments' ? NO_PAYMENTS : ANSWERED }
+  revalidatePath('/app', 'layout')
+  redirect(`/app/bookings/${id}?done=accepted`)
+}
+
+/** …or no, with a message if they like. */
+export async function declineAsHost(id: string, _prev: HostChangeState, formData: FormData): Promise<HostChangeState> {
+  const note = noteFrom(formData)
+  if (note.length > 500) return { message: NOTE_TOO_LONG, note }
+  const b = await bookingToChange(id)
+  if (!b) return { message: ANSWERED, note }
+  if (!b.allowed) return { message: NOT_YOURS, note }
+  if (!(await closeRequest(id, 'business', note, b.user.id))) return { message: ANSWERED, note }
+  revalidatePath('/app', 'layout')
+  redirect(`/app/bookings/${id}?done=declined`)
+}
 
 /**
  * Staff cancel a booking: its host (from any of their businesses), or an owner or administrator of its

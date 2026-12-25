@@ -580,8 +580,9 @@ export const membershipAvailability = pgTable('membership_availability', {
 // zoom: a Zoom meeting is created on the host's own Zoom account for each booking (D-038).
 // google_meet: the booking's event on the host's Google Calendar gets its own Meet link (D-078).
 export const locationType = pgEnum('location_type', ['video_link', 'phone', 'in_person', 'zoom', 'google_meet'])
-/** pending_payment holds the time while a guest pays; expired is a hold that ran out. */
-export const BOOKING_STATUSES = ['pending_payment', 'confirmed', 'cancelled', 'expired'] as const
+/** pending_payment holds the time while a guest pays, requested while the host decides (D-105); expired is a hold that ran out. */
+export const BOOKING_STATUSES = ['requested', 'pending_payment', 'confirmed', 'cancelled', 'expired'] as const
+export type BookingStatus = (typeof BOOKING_STATUSES)[number]
 export const PAYMENT_STATUSES = ['not_required', 'pending', 'paid', 'refunded', 'refund_failed'] as const
 
 /** A business-authored question on a booking page (D-056). */
@@ -639,6 +640,8 @@ export const bookingPages = pgTable(
     allowOthers: boolean('allow_others').notNull().default(false),
     // Group events (D-102): how many guests can take the same time. Null means one at a time.
     places: integer('places'),
+    /** Guests ask for a time, and it's only booked once the host says yes (D-105). */
+    needsApproval: boolean('needs_approval').notNull().default(false),
     /** When this event type can be booked, in each host's own time zone, instead of their usual hours. Null uses those (D-103). */
     hours: jsonb('hours').$type<WeeklyWindow[]>(),
     /** When guests are reminded, in minutes before it starts, and the host's own words in the email (D-104). Null is a day before; empty is never. */
@@ -659,6 +662,7 @@ export const bookingPages = pgTable(
     check('booking_pages_reminder_note_length', sql`char_length(${t.reminderNote}) between 1 and 500`),
     check('booking_pages_hours_array', sql`${t.hours} is null or jsonb_typeof(${t.hours}) = 'array'`),
     check('booking_pages_places', sql`${t.places} is null or (${t.places} between 2 and 50 and ${t.lengths} = '[]'::jsonb)`),
+    check('booking_pages_needs_approval', sql`not ${t.needsApproval} or ${t.places} is null`),
     check('booking_pages_lengths_array', sql`jsonb_typeof(${t.lengths}) = 'array'`),
     uniqueIndex('booking_pages_business_slug_key').on(t.businessId, t.slug),
     index('booking_pages_host_idx').on(t.hostMembershipId),
@@ -720,8 +724,12 @@ export const bookings = pgTable(
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
     endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
     status: text('status', { enum: BOOKING_STATUSES }).notNull().default('confirmed'),
-    // While pending_payment, the time is held until this moment.
+    // While requested or pending_payment, the time is held until this moment.
     holdExpiresAt: timestamp('hold_expires_at', { withTimezone: true }),
+    // Bookings that began as a request (D-105): when the host said yes, and when we told people it ran out.
+    needsApproval: boolean('needs_approval').notNull().default(false),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    lapseToldAt: timestamp('lapse_told_at', { withTimezone: true }),
     paymentStatus: text('payment_status', { enum: PAYMENT_STATUSES }).notNull().default('not_required'),
     priceCents: integer('price_cents'),
     stripeAccountId: text('stripe_account_id'),
@@ -788,7 +796,9 @@ export const bookings = pgTable(
     check('bookings_stripe_fee', sql`${t.stripeFeeCents} is null or ${t.stripeFeeCents} >= 0`),
     foreignKey({ columns: [t.businessId, t.coachingClientId, t.creditPeriodId], foreignColumns: [clientCreditPeriods.businessId, clientCreditPeriods.clientId, clientCreditPeriods.id], name: 'bookings_credit_period_fk' }).onDelete('restrict'),
     uniqueIndex('bookings_checkout_session_key').on(t.stripeCheckoutSessionId),
-    check('bookings_status', sql`${t.status} in ('pending_payment', 'confirmed', 'cancelled', 'expired')`),
+    check('bookings_status', sql`${t.status} in ('requested', 'pending_payment', 'confirmed', 'cancelled', 'expired')`),
+    check('bookings_request', sql`${t.status} <> 'requested' or (${t.needsApproval} and ${t.holdExpiresAt} is not null and ${t.places} is null and ${t.sessionId} is null and ${t.coachingClientId} is null)`),
+    index('bookings_lapsed_requests_idx').on(t.holdExpiresAt).where(sql`${t.status} = 'expired' and ${t.needsApproval} and ${t.lapseToldAt} is null and ${t.mainBookingId} is null`),
     check('bookings_payment_status', sql`${t.paymentStatus} in ('not_required', 'pending', 'paid', 'refunded', 'refund_failed')`),
     check('bookings_cancellation_note', sql`${t.cancellationNote} is null or (${t.status} = 'cancelled' and char_length(${t.cancellationNote}) between 1 and 500)`),
     check('bookings_guest_invite', sql`${t.guestInvite} is null or ${t.guestInvite} in ('google', 'file')`),

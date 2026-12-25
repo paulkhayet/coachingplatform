@@ -1,4 +1,4 @@
-import { Clock, CreditCard, MapPin, Phone, Users, Video } from 'lucide-react'
+import { CircleHelp, Clock, CreditCard, MapPin, Phone, Users, Video } from 'lucide-react'
 import Link from 'next/link'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
@@ -14,11 +14,11 @@ import { bookAction } from './actions'
 import { BookingFlow } from './picker'
 
 const where = {
-  video_link: { icon: Video, label: 'Video call (details sent when you book)' },
-  phone: { icon: Phone, label: 'Phone call' },
-  in_person: { icon: MapPin, label: 'In person (address sent when you book)' },
-  zoom: { icon: Video, label: 'Zoom call (link sent when you book)' },
-  google_meet: { icon: Video, label: 'Google Meet (link sent when you book)' },
+  video_link: { icon: Video, label: 'Video call', sends: 'details' },
+  phone: { icon: Phone, label: 'Phone call', sends: null },
+  in_person: { icon: MapPin, label: 'In person', sends: 'address' },
+  zoom: { icon: Video, label: 'Zoom call', sends: 'link' },
+  google_meet: { icon: Video, label: 'Google Meet', sends: 'link' },
 }
 
 /** An event type's page, with its open times. `embedded` is for inside someone else's website (D-096). */
@@ -32,6 +32,7 @@ export async function BookingPageView({ pub, paymentCancelled = false, embedded 
   const nothing = found.every((f) => f.starts.length === 0)
   const W = where[pub.page.locationType]
   const personal = pub.business.kind === 'personal'
+  const asks = pub.page.needsApproval && !pub.page.places
 
   // The call's details: always on the left, through every step of booking.
   const info = (
@@ -48,10 +49,11 @@ export async function BookingPageView({ pub, paymentCancelled = false, embedded 
       <div className="text-muted-foreground grid gap-2 text-sm">
         <span className="flex items-start gap-2"><Clock className="mt-0.5 size-4 shrink-0" /> {lengthText(options)}{personal ? '' : ` with ${pub.hostName}`}</span>
         {pub.page.places && <span className="flex items-start gap-2"><Users className="mt-0.5 size-4 shrink-0" /> Group event for up to {pub.page.places} guests</span>}
-        <span className="flex items-start gap-2"><W.icon className="mt-0.5 size-4 shrink-0" /> {W.label}</span>
+        <span className="flex items-start gap-2"><W.icon className="mt-0.5 size-4 shrink-0" /> {W.label}{W.sends && ` (${W.sends} sent ${asks ? 'once it’s confirmed' : 'when you book'})`}</span>
         {price !== null && (
-          <span className="flex items-start gap-2"><CreditCard className="mt-0.5 size-4 shrink-0" /> {price}{options.length > 1 && price.includes('–') ? ' depending on the length' : ''}, paid when you book. Full refund if you cancel {pub.page.refundCutoffHours} hours or more before.</span>
+          <span className="flex items-start gap-2"><CreditCard className="mt-0.5 size-4 shrink-0" /> {price}{options.length > 1 && price.includes('–') ? ' depending on the length' : ''}, paid {asks ? 'once your request is accepted' : 'when you book'}. Full refund if you cancel {pub.page.refundCutoffHours} hours or more before.</span>
         )}
+        {asks && <span className="flex items-start gap-2"><CircleHelp className="mt-0.5 size-4 shrink-0" /> You send a request, and {personal || !pub.shared ? pub.hostName : 'the host'} confirms it</span>}
       </div>
       {pub.page.description && <p className="text-sm whitespace-pre-line">{pub.page.description}</p>}
     </>
@@ -81,6 +83,7 @@ export async function BookingPageView({ pub, paymentCancelled = false, embedded 
       askNotes={pub.page.askNotes}
       askOthers={pub.page.allowOthers && !pub.page.places}
       askPhone={pub.page.locationType === 'phone'}
+      asks={asks}
       notice={paymentCancelled ? <Alert variant="info"><AlertDescription>Payment wasn’t completed, so nothing was booked. You can choose a time again.</AlertDescription></Alert> : undefined}
       action={bookAction.bind(null, pub.business.slug, pub.page.slug, embedded)}
     />

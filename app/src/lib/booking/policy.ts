@@ -1,4 +1,5 @@
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto'
+import { ANSWER_DAYS } from './answers'
 
 // Booking rules that need no database: refunds, when guests can change a call, signed manage links,
 // and money formatting. Pure so they can be unit tested.
@@ -10,6 +11,18 @@ export function refundOnCancel(opts: { paid: boolean; cancelledBy: 'guest' | 'bu
   const hoursBefore = (opts.startsAt.getTime() - (opts.now ?? new Date()).getTime()) / 3600_000
   return hoursBefore >= opts.cutoffHours ? 'full' : 'none'
 }
+
+// ── Requests (D-105) ─────────────────────────────────────────────────────────────────────────────────
+
+const HOUR_MS = 3600_000
+/** At most this many days from now, and always before the meeting: an hour before, or halfway there if it's sooner. */
+const within = (days: number, start: Date, now: Date) =>
+  new Date(Math.min(now.getTime() + days * 24 * HOUR_MS, start.getTime() - Math.min(HOUR_MS, (start.getTime() - now.getTime()) / 2)))
+
+/** When a request nobody has answered runs out. */
+export const answerBy = (start: Date, now: Date) => within(ANSWER_DAYS, start, now)
+/** When a guest has to have paid for a request the host accepted. Stripe's payment pages last a day at most. */
+export const payBy = (start: Date, now: Date) => within(1, start, now)
 
 /** Guests can reschedule or cancel until the call starts. */
 export function guestCanChange(startsAt: Date, now = new Date()) {

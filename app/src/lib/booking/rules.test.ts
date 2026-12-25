@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { BookingQuestion } from '@/db/schema'
 import { addsQuestions, parseQuestions, questionsSchema, readAnswers } from './questions'
-import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, parseDollars, refundOnCancel, verifyManageToken } from './policy'
-import { familySessionEmail, guestCancelled, guestConfirmation, whenText } from './emails'
+import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, parseDollars, payBy, refundOnCancel, verifyManageToken } from './policy'
+import { familySessionEmail, guestCancelled, guestConfirmation, guestRequestClosed, guestRequested, whenText } from './emails'
 
 const q = (over: Partial<BookingQuestion>): BookingQuestion => ({ id: 'abc123', label: 'Goals?', type: 'short', options: [], required: false, ...over })
 
@@ -89,6 +89,26 @@ describe('money', () => {
   })
 })
 
+describe('requests (D-105)', () => {
+  const now = new Date('2026-11-09T18:00:00Z')
+  const at = (hours: number) => new Date(now.getTime() + hours * 3600_000)
+  it('always run out before the meeting', () => {
+    expect(answerBy(at(24 * 30), now)).toEqual(at(72))
+    expect(answerBy(at(73), now)).toEqual(at(72))
+    expect(answerBy(at(48), now)).toEqual(at(47))
+    expect(answerBy(at(2), now)).toEqual(at(1))
+    expect(answerBy(at(1), now)).toEqual(at(0.5))
+    for (const hours of [0.1, 1, 5, 71, 72.5, 200]) {
+      expect(answerBy(at(hours), now).getTime()).toBeGreaterThan(now.getTime())
+      expect(answerBy(at(hours), now).getTime()).toBeLessThan(at(hours).getTime())
+    }
+  })
+  it('give a guest up to a day to pay, which is as long as Stripe allows', () => {
+    expect(payBy(at(24 * 30), now)).toEqual(at(24))
+    expect(payBy(at(10), now)).toEqual(at(9))
+  })
+})
+
 describe('emails', () => {
   const d = { businessName: 'Willow <Coaching>', title: 'Intro call', hostName: 'Eleni', guestName: 'Jo', start: new Date('2026-11-09T18:00:00Z'), end: new Date('2026-11-09T18:30:00Z'), timeZone: 'America/Los_Angeles', manageUrl: 'https://www.schedulefa.st/m/x' }
   it('shows the time in the guest’s zone and escapes HTML', () => {
@@ -113,6 +133,15 @@ describe('emails', () => {
     expect(withLogo.html).toContain('<img src="https://x.supabase.co/storage/v1/object/public/business-logos/b/logo.webp" alt="Willow &lt;Coaching&gt;"')
     expect(guestConfirmation(d).html).not.toContain('<img')
     expect(guestConfirmation(d).html).toContain('font-weight:600;margin:0 0 24px;color:#17181c">Willow &lt;Coaching&gt;</p>')
+  })
+  it('never says a request is booked, or where to go (D-105)', () => {
+    const ask = { answerBy: new Date('2026-11-08T18:00:00Z') }
+    const m = guestRequested({ ...d, location: 'https://zoom.us/j/1' }, ask)
+    expect(m.text).toContain('until Sunday, November 8 at 10:00 AM PST')
+    expect(m.text).toContain('Take back this request: https://www.schedulefa.st/m/x')
+    expect(m.text).not.toMatch(/zoom\.us|booked|charged/i)
+    expect(guestRequested(d, { ...ask, price: '$45' }).text).toContain('You haven’t been charged. If they accept, we’ll send you a link to pay $45.')
+    expect(guestRequestClosed(d, 'unanswered', { priced: false, bookUrl: 'https://www.schedulefa.st/ada' }).text).not.toContain('charged')
   })
   it('leaves our name off when the plan includes that (D-083)', () => {
     expect(guestConfirmation(d).html).toContain('Sent by schedulefa.st')

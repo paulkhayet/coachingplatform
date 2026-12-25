@@ -39,13 +39,14 @@ import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
 import { createZoomMeeting, deleteZoomMeeting, getZoomConnection, updateZoomMeeting } from '@/lib/zoom/server'
 import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
+import { holding, lapsed } from './holds'
 import { parseLengths } from './lengths'
 import { bookingPath } from './links'
-import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail, makesOwnLink } from './meeting'
+import { NO_MEET_LINK, READY_MADE_NOTE, cancelOnlyFor, changeLabel, guestMeetingDetail, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
-import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, refundOnCancel, verifyManageToken } from './policy'
+import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, payBy, refundOnCancel, verifyManageToken } from './policy'
 import { DEFAULT_REMINDERS } from './reminders'
-import { type CallDetails, type EmailMessage, familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestReminder, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, invitedEmail, reservationPaymentCancelled, reservationPaymentReminder } from './emails'
+import { type CallDetails, type EmailMessage, familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail, reservationPaymentCancelled, reservationPaymentReminder } from './emails'
 import type { GuestBookingInput } from './schemas'
 
 // Public booking (D-049, D-056). Guests have no account, so these run with the server's own database
@@ -83,6 +84,17 @@ export function manageUrl(bookingId: string) {
 export function bookingIdFromToken(token: string) {
   const key = linkKey()
   return key ? verifyManageToken(token, key) : null
+}
+
+/** A host's private link to answer a request (D-105). Each host's own row makes theirs, with a key guests' links don't use. */
+function answerKey() {
+  const master = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY
+  return master ? deriveKey(master, 'booking request links') : null
+}
+
+export function answerUrl(hostRowId: string) {
+  const key = answerKey()
+  return key ? `${siteUrl}/r/${manageToken(hostRowId, key)}` : `${siteUrl}/app/bookings/${hostRowId}`
 }
 
 // ── Pages ────────────────────────────────────────────────────────────────────────────────────────────
@@ -332,9 +344,6 @@ type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: Pick<B
 /** An event type's own hours, or null when it uses its hosts' usual ones (D-103). Hours that can't be read are no hours: unknown isn't free. */
 const ownHours = (page: Pick<BookingPage, 'hours'> | undefined) => (page?.hours ? parseWeeklyHours(page.hours) : null)
 
-/** A booking that takes up its time: confirmed, or held while the guest pays. */
-const holding = (now: Date) => or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now)))
-
 /** The host's days between two times that already have this event type's most bookings (D-090). */
 async function fullDays(limit: StartOptions['limit'], hostMembershipId: string, timezone: string, from: Date, to: Date, now: Date, ignoreBookingId?: string, db: Exec = adminDb()) {
   if (!limit?.maxPerDay) return new Set<string>()
@@ -517,8 +526,8 @@ async function giveToHosts(page: BookingPage, free: string[], start: Date, now: 
   for (const group of order) {
     const hosts = (await Promise.all(group.map(async (membershipId) => ({ membershipId, ...(await hostContext(membershipId))! })))).filter((h) => h.userId)
     if (hosts.length < group.length) continue
-    // Free up times held by guests who never finished paying, so they don't block this booking.
-    await adminDb().update(bookings).set({ status: 'expired' }).where(and(inArray(bookings.hostUserId, hosts.map((h) => h.userId)), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places)))
+    // Free up times whose hold ran out, so they don't block this booking.
+    await adminDb().update(bookings).set({ status: 'expired' }).where(and(inArray(bookings.hostUserId, hosts.map((h) => h.userId)), lapsed(now)))
     const lead = hosts.length > 1 ? await leadHost(hosts, page.locationType) : 0
     try {
       if (await withinDailyLimit(page, hosts, start, now, (tx) => save(tx, hosts, lead)) === 'full') continue
@@ -582,7 +591,7 @@ async function takePlace(page: BookingPage & { places: number }, start: Date, no
   let problem: 'taken' | 'calendar' = 'taken'
   for (let go = 0; go < 3; go++) {
     // Places held by guests who never finished paying are free again.
-    await db.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.bookingPageId, page.id), eq(bookings.startsAt, start), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places)))
+    await db.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.bookingPageId, page.id), eq(bookings.startsAt, start), lapsed(now)))
     const [session] = await openSessions(page, start, start, now)
     if (session) {
       try {
@@ -614,6 +623,7 @@ async function takePlace(page: BookingPage & { places: number }, start: Date, no
 /**
  * Books a call if the time is still open. Free calls are confirmed at once. Paid calls hold the time
  * and send the guest to Stripe Checkout on the business's own account; payment confirms the booking.
+ * Where the host says yes first, it's a request that holds the time, and nobody pays yet (D-105).
  */
 export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras: GuestExtras, now = new Date()): Promise<BookResult> {
   const { page } = pub
@@ -625,6 +635,9 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   const paid = page.priceCents != null
   const account = paid ? await paymentAccount(pub.business.id) : null
   if (paid && !account) return { ok: false, reason: 'payments' }
+
+  // The database allows a group event no requests, so its guests never get one.
+  const asks = page.needsApproval && !page.places
 
   const db = adminDb()
   const [{ count }] = await db
@@ -639,8 +652,9 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     title: page.title,
     startsAt: start,
     endsAt: end,
-    status: paid ? 'pending_payment' as const : 'confirmed' as const,
-    holdExpiresAt: paid ? new Date(now.getTime() + HOLD_MINUTES * 60_000) : null,
+    status: asks ? 'requested' as const : paid ? 'pending_payment' as const : 'confirmed' as const,
+    holdExpiresAt: asks ? answerBy(start, now) : paid ? new Date(now.getTime() + HOLD_MINUTES * 60_000) : null,
+    needsApproval: asks,
     refundCutoffHours: page.refundCutoffHours,
     locationType: page.locationType,
     locationDetail: page.locationDetail,
@@ -676,6 +690,10 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     hostMembershipId = host
   }
 
+  if (asks) {
+    await afterRequested(bookingId)
+    return { ok: true, bookingId }
+  }
   if (!paid) {
     await afterConfirmed(bookingId)
     return { ok: true, bookingId }
@@ -683,18 +701,12 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
 
   try {
     const pagePath = bookingPath(pub.business.slug, page.slug)
-    const session = await stripe().checkout.sessions.create(
-      {
-        mode: 'payment',
-        customer_email: input.email,
-        line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: page.priceCents!, product_data: { name: `${page.title} with ${pub.shared && !page.needsEveryone ? (await memberNames([hostMembershipId]))[0] ?? pub.business.name : pub.hostName}`, description: `${pub.business.name} · ${page.durationMinutes} minutes` } } }],
-        metadata: { booking_id: bookingId },
-        payment_intent_data: { metadata: { booking_id: bookingId } },
-        success_url: `${siteUrl}${pagePath}/booked/${bookingId}?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${siteUrl}${pagePath}?payment=cancelled&hold=${bookingId}`,
-        expires_at: Math.floor(now.getTime() / 1000) + CHECKOUT_MINUTES * 60,
-      },
-      { stripeAccount: account!, idempotencyKey: `checkout:${bookingId}` },
+    const session = await createCheckout(
+      { id: bookingId, account: account!, email: input.email, priceCents: page.priceCents!, minutes: page.durationMinutes, businessName: pub.business.name,
+        name: `${page.title} with ${pub.shared && !page.needsEveryone ? (await memberNames([hostMembershipId]))[0] ?? pub.business.name : pub.hostName}` },
+      { success: `${siteUrl}${pagePath}/booked/${bookingId}?session_id={CHECKOUT_SESSION_ID}`, cancel: `${siteUrl}${pagePath}?payment=cancelled&hold=${bookingId}` },
+      new Date(now.getTime() + CHECKOUT_MINUTES * 60_000),
+      `checkout:${bookingId}`,
     )
     await db.update(bookings).set({ stripeCheckoutSessionId: session.id }).where(eq(bookings.id, bookingId))
     return { ok: true, bookingId, checkoutUrl: session.url! }
@@ -704,9 +716,28 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   }
 }
 
-/** A guest left Stripe Checkout without paying: free the time now rather than when the hold ends. */
+/** Stripe's payment page for one booking, on the business's own account. */
+const createCheckout = (b: { id: string; account: string; email: string; priceCents: number; minutes: number; name: string; businessName: string }, back: { success: string; cancel: string }, until: Date, idempotencyKey?: string) =>
+  stripe().checkout.sessions.create(
+    {
+      mode: 'payment',
+      customer_email: b.email,
+      line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: b.priceCents, product_data: { name: b.name, description: `${b.businessName} · ${b.minutes} minutes` } } }],
+      metadata: { booking_id: b.id },
+      payment_intent_data: { metadata: { booking_id: b.id } },
+      success_url: back.success,
+      cancel_url: back.cancel,
+      expires_at: Math.floor(until.getTime() / 1000),
+    },
+    { stripeAccount: b.account, ...(idempotencyKey ? { idempotencyKey } : {}) },
+  )
+
+/**
+ * A guest left Stripe Checkout without paying: free the time now rather than when the hold ends. Anyone can ask for
+ * this with a booking's ID, so not for a request the host accepted: that guest has until their deadline (D-105).
+ */
 export async function releaseHold(bookingId: string) {
-  await adminDb().update(bookings).set({ status: 'expired' }).where(and(eq(bookings.id, bookingId), eq(bookings.status, 'pending_payment')))
+  await adminDb().update(bookings).set({ status: 'expired' }).where(and(eq(bookings.id, bookingId), eq(bookings.status, 'pending_payment'), eq(bookings.needsApproval, false)))
 }
 
 /**
@@ -715,10 +746,12 @@ export async function releaseHold(bookingId: string) {
  * money arrived for a booking that's no longer held (shouldn't happen: Checkout expires first),
  * `refundLate` says what to refund. No network calls here, so it's safe inside a transaction.
  */
-export async function confirmPaidCheckout(sessionId: string, paymentIntentId: string | null, db: Exec = adminDb()): Promise<{ confirmed?: string; refundLate?: { bookingId: string; paymentIntentId: string; account: string } }> {
+export async function confirmPaidCheckout(sessionId: string, paymentIntentId: string | null, db: Exec = adminDb(), now = new Date()): Promise<{ confirmed?: string; refundLate?: { bookingId: string; paymentIntentId: string; account: string } }> {
   const [row] = await db
     .update(bookings)
-    .set({ status: 'confirmed', paymentStatus: 'paid', stripePaymentIntentId: paymentIntentId, holdExpiresAt: null, paidAt: new Date() })
+    .set({ status: 'confirmed', paymentStatus: 'paid', stripePaymentIntentId: paymentIntentId, holdExpiresAt: null, paidAt: now,
+      // It may be days since they asked, so reminders count from today (D-104, D-105).
+      reminderMinutes: sql`case when ${bookings.needsApproval} then greatest(0, ceil(extract(epoch from ${bookings.startsAt} - ${now.toISOString()}::timestamptz) / 60))::int else ${bookings.reminderMinutes} end` })
     .where(and(eq(bookings.stripeCheckoutSessionId, sessionId), eq(bookings.status, 'pending_payment'),
       // A place needs its group session to still be on (D-102).
       or(isNull(bookings.sessionId), sql`exists (select 1 from public.bookings s where s.id = ${bookings.sessionId} and s.status in ('confirmed', 'pending_payment'))`)))
@@ -879,7 +912,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     others: b.otherGuests,
     location: forGuest ? guestMeetingDetail(b, c.hosts) : (b.locationDetail ?? b.meetingError),
     manageUrl: forGuest && !b.coachingClientId ? manageUrl(b.id) : undefined,
-    cancelOnly: b.sessionId !== null,
+    cancelOnly: cancelOnlyFor(b),
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
     logoUrl: businessLogoUrl(c.business.logoPath),
     hideBranding: c.hideBranding,
@@ -906,7 +939,7 @@ function calendarEntry(c: Ctx, forGuest: boolean): CalendarEntry {
     start: b.startsAt,
     end: b.endsAt,
     summary: forGuest ? `${b.title} with ${c.hosts}` : hostSummary(c),
-    description: forGuest ? [`Booked with ${c.business.name}.`, ...(manage ? [`${b.sessionId ? 'Cancel your place' : 'Reschedule or cancel'}: ${manage}`] : [])].join('\n') : eventDescription(c),
+    description: forGuest ? [`Booked with ${c.business.name}.`, ...(manage ? [`${changeLabel(cancelOnlyFor(b))}: ${manage}`] : [])].join('\n') : eventDescription(c),
     location: forGuest ? guestMeetingDetail(b, c.hosts) : b.locationDetail,
     organizer: { name: c.hostName ?? c.business.name, email: c.hostEmail, sentBy: EMAIL_SENDER },
     attendee: forGuest && b.guestEmail ? { name: b.guestName, email: b.guestEmail } : null,
@@ -1249,6 +1282,173 @@ async function afterPlaceTaken(first: Ctx) {
   await forExtraHosts(session.booking.id, async (other) => tellHost(await refreshSession(other)))
 }
 
+// ── Requests (D-105) ─────────────────────────────────────────────────────────────────────────────────
+// An event type can ask its host to say yes. The guest's request holds the time like a booking does, until the host
+// answers or it runs out. Accepting confirms it, or asks the guest to pay first. Each step only happens to a booking
+// that's still waiting for it, so whoever is first wins and nobody is told twice.
+
+/** Not a booking yet: waiting for the host's answer, or accepted and waiting for the guest to pay. */
+const undecided = or(eq(bookings.status, 'requested'), and(eq(bookings.status, 'pending_payment'), eq(bookings.needsApproval, true)))
+
+const priceOf = (b: Booking) => (b.priceCents ? formatCents(b.priceCents) : undefined)
+
+/** Everyone hosting a booking, the main host first. */
+async function eachHost(c: Ctx, run: (host: Ctx) => Promise<void>) {
+  await run(c)
+  if ((c.hostNames?.length ?? 0) > 1) await forExtraHosts(c.booking.id, run)
+}
+
+/** Tells the guest their request is waiting, and each host how to answer it. */
+async function afterRequested(bookingId: string) {
+  const c = await context(bookingId)
+  const b = c?.booking
+  if (!c || !b || b.status !== 'requested' || !b.holdExpiresAt) return
+  const ask = { answerBy: b.holdExpiresAt, price: priceOf(b) }
+  if (b.guestEmail) await sendEmail(b.guestEmail, guestRequested(details(c, true), ask), { replyTo: c.hostEmail, idempotencyKey: `request:${b.id}` })
+  await eachHost(c, async (h) => {
+    if (h.hostEmail) await sendEmail(h.hostEmail, hostRequest({ ...details(h, false), guestEmail: b.guestEmail, extras: guestAnswers(b) }, { ...ask, url: answerUrl(h.booking.id) }), { replyTo: b.guestEmail, idempotencyKey: `host-request:${h.booking.id}` })
+  })
+}
+
+export type AcceptResult = { ok: true; paying: boolean } | { ok: false; reason: 'closed' | 'payments' }
+
+/** The host says yes. It's booked now, or once the guest has paid: nobody is charged before this. */
+export async function acceptRequest(bookingId: string, now = new Date()): Promise<AcceptResult> {
+  const db = adminDb()
+  const waiting = and(eq(bookings.id, bookingId), eq(bookings.status, 'requested'), gt(bookings.holdExpiresAt, now), isNull(bookings.mainBookingId))
+  const [b] = await db.select().from(bookings).where(waiting).limit(1)
+  if (!b) return { ok: false, reason: 'closed' }
+  const paying = b.paymentStatus === 'pending'
+  const account = paying ? await paymentAccount(b.businessId) : null
+  if (paying && !account) return { ok: false, reason: 'payments' }
+  const [accepted] = await db.update(bookings).set({
+    approvedAt: now,
+    ...(paying
+      ? { status: 'pending_payment' as const, stripeAccountId: account, holdExpiresAt: new Date(Math.max(payBy(b.startsAt, now).getTime(), now.getTime() + HOLD_MINUTES * 60_000)) }
+      : { status: 'confirmed' as const, holdExpiresAt: null, ...remindersFrom(b.startsAt, now) }),
+  }).where(waiting).returning()
+  if (!accepted) return { ok: false, reason: 'closed' }
+  if (!paying) {
+    await afterConfirmed(bookingId)
+    return { ok: true, paying }
+  }
+  const c = await context(bookingId)
+  const url = manageUrl(bookingId)
+  if (c && b.guestEmail && url) await sendEmail(b.guestEmail, guestPayNow(details(c, true), { payBy: accepted.holdExpiresAt!, price: priceOf(b)!, refundCutoffHours: b.refundCutoffHours, url }), { replyTo: c.hostEmail, idempotencyKey: `pay:${b.id}` })
+  return { ok: true, paying }
+}
+
+/**
+ * Where a guest whose request was accepted pays for it, or null if there's nothing to pay any more. They can come
+ * back to it, so it's always the same page: two open ones could both be paid.
+ */
+export async function checkoutForRequest(bookingId: string, now = new Date()): Promise<string | null> {
+  const c = await context(bookingId)
+  const b = c?.booking
+  if (!c || !b || b.status !== 'pending_payment' || !b.needsApproval || !b.holdExpiresAt || b.holdExpiresAt <= now || !b.guestEmail || !b.priceCents || !b.stripeAccountId) return null
+  const open = async (sessionId: string) => {
+    const session = await stripe().checkout.sessions.retrieve(sessionId, {}, { stripeAccount: b.stripeAccountId! })
+    // They've paid, and we hadn't heard yet.
+    if (session.payment_status === 'paid') await syncCheckout(bookingId, sessionId)
+    return session.status === 'open' ? session.url : null
+  }
+  if (b.stripeCheckoutSessionId) return open(b.stripeCheckoutSessionId)
+  const until = new Date(Math.max(b.holdExpiresAt.getTime(), now.getTime() + HOLD_MINUTES * 60_000))
+  const back = manageUrl(bookingId)!
+  const session = await createCheckout(
+    { id: b.id, account: b.stripeAccountId, email: b.guestEmail, priceCents: b.priceCents, minutes: minutesOf(b), businessName: c.business.name, name: `${b.title} with ${c.hosts}` },
+    { success: `${back}?session_id={CHECKOUT_SESSION_ID}`, cancel: back },
+    // It closes just before we stop holding the time.
+    new Date(until.getTime() - 60_000),
+  )
+  const db = adminDb()
+  const [mine] = await db.update(bookings).set({ stripeCheckoutSessionId: session.id, holdExpiresAt: until })
+    .where(and(eq(bookings.id, b.id), eq(bookings.status, 'pending_payment'), isNull(bookings.stripeCheckoutSessionId))).returning({ id: bookings.id })
+  if (mine) return session.url
+  // They pressed it twice, or it was called off meanwhile. Nobody has seen this page, so close it.
+  await endCheckout(b.stripeAccountId, session.id)
+  const [latest] = await db.select({ status: bookings.status, session: bookings.stripeCheckoutSessionId }).from(bookings).where(eq(bookings.id, b.id)).limit(1)
+  return latest?.status === 'pending_payment' && latest.session ? open(latest.session) : null
+}
+
+/** Closes a payment page so it can't be paid. If someone just did, the webhook refunds them (confirmPaidCheckout). */
+async function endCheckout(account: string, sessionId: string) {
+  try {
+    await stripe().checkout.sessions.expire(sessionId, {}, { stripeAccount: account })
+  } catch (error) {
+    console.error('Closing a payment page failed', error instanceof Error ? error.message : 'unknown error')
+  }
+}
+
+/**
+ * The host says no, or the guest changes their mind, before it was ever a booking. `note` is the host's message to
+ * the guest, and `userId` who on the host's side did it. Returns whether it was still open.
+ */
+export async function closeRequest(bookingId: string, by: 'guest' | 'business', note?: string, userId?: string): Promise<boolean> {
+  const [b] = await adminDb().update(bookings).set({ status: 'cancelled', cancelledAt: sql`now()`, cancelledBy: by, cancellationNote: note || null })
+    .where(and(eq(bookings.id, bookingId), undecided, isNull(bookings.mainBookingId))).returning()
+  if (!b) return false
+  if (b.stripeCheckoutSessionId && b.stripeAccountId) await endCheckout(b.stripeAccountId, b.stripeCheckoutSessionId)
+  const c = await context(b.id)
+  if (!c) return true
+  if (by === 'business' && b.guestEmail) {
+    const call = details(c, true)
+    // Once accepted, it's a cancellation to them, not a no.
+    const message = b.approvedAt ? guestCancelled(call, by, 'not_paid', b.cancellationNote) : guestRequestClosed(call, 'declined', { note: b.cancellationNote, priced: b.priceCents !== null, bookUrl: bookAgainUrl(c) })
+    await sendEmail(b.guestEmail, message, { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}` })
+  }
+  await eachHost(c, async (h) => {
+    if (h.hostEmail && userId !== h.booking.hostUserId) await sendEmail(h.hostEmail, hostRequestClosed({ ...details(h, false), guestEmail: b.guestEmail }, by === 'guest' ? 'withdrawn' : 'declined'), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${h.booking.id}` })
+  })
+  return true
+}
+
+const bookAgainUrl = (c: Ctx) => `${siteUrl}${bookingPath(c.business.slug)}`
+
+/** The request a host's emailed link is about, and which host has it. Null if it isn't theirs to answer any more. */
+export async function requestFromLink(token: string) {
+  const key = answerKey()
+  const rowId = key && verifyManageToken(token, key)
+  if (!rowId) return null
+  const [row] = await adminDb().select({ id: bookings.id, main: bookings.mainBookingId, userId: bookings.hostUserId }).from(bookings)
+    .innerJoin(memberships, eq(memberships.id, bookings.hostMembershipId))
+    .where(and(eq(bookings.id, rowId), eq(memberships.status, 'active'))).limit(1)
+  const c = row && (await context(row.main ?? row.id))
+  return c?.booking.needsApproval ? { booking: c.booking as Booking, business: c.business, hostName: c.hosts, userId: row.userId } : null
+}
+
+/**
+ * Tells people about requests that ran out: the host never answered, or the guest never paid. Marking them expired
+ * is separate (expireOldHolds), and may have happened when someone else took the time. Each is claimed before its
+ * email, and let go again if that couldn't be sent, like reminders are.
+ */
+export async function tellLapsedRequests(now = new Date()) {
+  if (!isEmailConfigured) return 0
+  const db = adminDb()
+  const untold = and(eq(bookings.status, 'expired'), eq(bookings.needsApproval, true), isNull(bookings.lapseToldAt), isNull(bookings.mainBookingId))
+  const waiting = await db.select({ id: bookings.id }).from(bookings).where(untold).orderBy(bookings.holdExpiresAt, bookings.id).limit(50)
+  let told = 0
+  for (const { id } of waiting) {
+    const [b] = await db.update(bookings).set({ lapseToldAt: now }).where(and(eq(bookings.id, id), untold)).returning()
+    if (!b) continue
+    const why = b.approvedAt ? 'unpaid' as const : 'unanswered' as const
+    let failed = false
+    try {
+      const c = await context(id)
+      if (c && b.guestEmail) failed = (await deliverEmail(b.guestEmail, guestRequestClosed(details(c, true), why, { priced: b.priceCents !== null, bookUrl: bookAgainUrl(c) }), { replyTo: c.hostEmail, idempotencyKey: `lapsed:${id}` })) === 'failed'
+      if (c && !failed) await eachHost(c, async (h) => {
+        if (h.hostEmail) await sendEmail(h.hostEmail, hostRequestClosed({ ...details(h, false), guestEmail: b.guestEmail }, why), { replyTo: b.guestEmail, idempotencyKey: `host-lapsed:${h.booking.id}` })
+      })
+    } catch (error) {
+      console.error('Telling a guest their request ran out failed', error)
+      failed = true
+    }
+    if (failed) await db.update(bookings).set({ lapseToldAt: null }).where(and(eq(bookings.id, id), eq(bookings.lapseToldAt, now)))
+    else told++
+  }
+  return told
+}
+
 export async function syncCoachingConfirmations(ids: string[]) {
   for (let i = 0; i < ids.length; i += 3) {
     const results = await Promise.allSettled(ids.slice(i, i + 3).map(afterConfirmed))
@@ -1278,8 +1478,10 @@ export type CancelResult = { ok: true; refund: 'full' | 'none' | 'not_paid'; ref
  */
 export async function cancelBooking(bookingId: string, by: 'guest' | 'business', now = new Date(), note?: string, userId?: string): Promise<CancelResult> {
   const cancelled = { status: 'cancelled' as const, cancelledAt: sql`now()`, cancelledBy: by, cancellationNote: note || null }
-  const [group] = await adminDb().select({ places: bookings.places }).from(bookings).where(eq(bookings.id, bookingId)).limit(1)
-  if (group?.places) return by === 'business' ? cancelSession(bookingId, cancelled, now, userId) : { ok: false }
+  const [found] = await adminDb().select({ places: bookings.places, status: bookings.status }).from(bookings).where(eq(bookings.id, bookingId)).limit(1)
+  if (found?.places) return by === 'business' ? cancelSession(bookingId, cancelled, now, userId) : { ok: false }
+  // Not a booking yet (D-105). Someone may accept or pay for it at the same moment, and then it is one.
+  if ((found?.status === 'requested' || found?.status === 'pending_payment') && (await closeRequest(bookingId, by, note, userId))) return { ok: true, refund: 'not_paid', refundFailed: false }
   const [b] = await adminDb()
     .update(bookings)
     .set(cancelled)
@@ -1429,6 +1631,8 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
 
   const hosts = await bookingHosts(b)
   let check: SlotsResult
+  // Their host said yes to one time, not to any (D-105).
+  if (!host && b.needsApproval) return { ok: false, reason: 'closed' }
   // The host may go over their own daily limit; guests can't move onto a day that's full (D-090).
   let limit: StartOptions['limit']
   if (host) check = await timesToMoveTo(b, now, newStart)
@@ -1677,6 +1881,15 @@ export async function releaseMember(membershipId: string, now = new Date(), take
   await db.update(bookingPages).set({ active: false, updatedAt: sql`now()` }).where(eq(bookingPages.hostMembershipId, membershipId))
   // Shared pages carry on with the other coaches (D-061).
   await db.delete(bookingPageHosts).where(eq(bookingPageHosts.membershipId, membershipId))
+  // Requests are off too, whether nobody has answered or the guest hasn't paid yet: they asked for this person (D-105).
+  const asked = await db.selectDistinct({ id: sql<string>`coalesce(${bookings.mainBookingId}, ${bookings.id})`, userId: bookings.hostUserId }).from(bookings).where(and(eq(bookings.hostMembershipId, membershipId), undecided))
+  for (const r of asked) {
+    try {
+      await closeRequest(r.id, 'business', undefined, r.userId)
+    } catch (error) {
+      console.error(`Declining request ${r.id} for a removed member failed`, error)
+    }
+  }
   // A guest paying for a meeting that needs everyone was promised everyone, so that hold goes too.
   const held = db.select({ id: bookings.mainBookingId }).from(bookings).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'pending_payment'), isNotNull(bookings.mainBookingId)))
   await db.update(bookings).set({ status: 'expired' }).where(and(or(eq(bookings.hostMembershipId, membershipId), inArray(bookings.id, held)), eq(bookings.status, 'pending_payment')))
@@ -1817,11 +2030,10 @@ export async function sendDueReminders(now = new Date()) {
   return result
 }
 
-/** Times held for guests who left without paying stop blocking other people (D-079). */
+/** Times held for guests who left without paying, or whose host never answered, stop blocking other people (D-079, D-105). */
 export async function expireOldHolds(now = new Date()) {
   const expired = await adminDb().update(bookings).set({ status: 'expired' })
-    // A group session ends by itself with its last place (D-102).
-    .where(and(eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places))).returning({ id: bookings.id })
+    .where(lapsed(now)).returning({ id: bookings.id })
   return expired.length
 }
 

@@ -57,7 +57,8 @@ function read(formData: FormData) {
   const group = formData.get('groupEvent') === 'on'
   if (group) raw.lengths = '[]'
   const allowOthers = !group && formData.get('allowOthers') === 'on'
-  const values = { ...raw, groupEvent: group ? 'on' : '', active: active ? 'on' : '', askNotes: askNotes ? 'on' : '', allowOthers: allowOthers ? 'on' : '' }
+  const needsApproval = !group && formData.get('needsApproval') === 'on'
+  const values = { ...raw, groupEvent: group ? 'on' : '', active: active ? 'on' : '', askNotes: askNotes ? 'on' : '', allowOthers: allowOthers ? 'on' : '', needsApproval: needsApproval ? 'on' : '' }
   // Guests choosing from several lengths (D-100): the first one stands in for the event type's length and price.
   const lengths = readLengths(raw.lengths)
   const several = Array.isArray(lengths) && lengths.length > 0
@@ -79,7 +80,7 @@ function read(formData: FormData) {
   if (raw.locationType === 'google_meet' && !isGoogleCalendarConfigured) errors.locationType = 'Google Meet isn’t available yet. Choose another option.'
   if (!base.success || !extra.success || errors.locationType) return { values, errors, data: null }
   const [first] = extra.data.lengths
-  return { values, errors: {} as FieldErrors, data: { ...base.data, ...extra.data, ...(first ? { durationMinutes: first.minutes, priceCents: first.priceCents } : {}), askNotes, allowOthers } }
+  return { values, errors: {} as FieldErrors, data: { ...base.data, ...extra.data, ...(first ? { durationMinutes: first.minutes, priceCents: first.priceCents } : {}), askNotes, allowOthers, needsApproval } }
 }
 
 /** The lengths and prices as the form sends them: text, because that's what people type. */
@@ -95,10 +96,11 @@ function readLengths(raw: string): unknown {
 /** Every one of their calendars is checked for each guest who looks. */
 const MAX_TOGETHER = 10
 
-function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSchema> & { askNotes: boolean; allowOthers: boolean }) {
+function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSchema> & { askNotes: boolean; allowOthers: boolean; needsApproval: boolean }) {
   return {
     ask_notes: d.askNotes,
     allow_others: d.allowOthers,
+    needs_approval: d.needsApproval,
     price_cents: d.priceCents,
     refund_cutoff_hours: d.refundCutoffHours,
     questions: d.questions,
@@ -240,7 +242,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
 const notAllowed = { message: 'Only its host, an owner or an administrator can change this.' }
 const failed = { message: 'That didn’t work. Try again in a moment.' }
 
-const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'places', 'hours', 'reminders', 'reminder_note'] as const
+const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'needs_approval', 'places', 'hours', 'reminders', 'reminder_note'] as const
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {

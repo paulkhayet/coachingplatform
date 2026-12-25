@@ -1,5 +1,6 @@
 import { CONTACT_EMAIL } from '@/lib/site'
 import type { CalendarAttachment } from './calendar-file'
+import { byText, changeLabel, type CancelOnly } from './meeting'
 
 // Booking emails (D-056). Pure templates: each returns a subject plus plain-text and HTML bodies.
 
@@ -24,8 +25,8 @@ export interface CallDetails {
   others?: string[]
   location?: string | null
   manageUrl?: string
-  /** A place at a group event (D-102), which guests can give up but not move. */
-  cancelOnly?: boolean
+  /** Guests can cancel it, but not move it. */
+  cancelOnly?: CancelOnly
   /** e.g. "$45 paid" */
   paymentLine?: string
   /** The business's public logo (D-071), shown at the top of the email. */
@@ -90,9 +91,9 @@ function detailRows(d: CallDetails): [string, string][] {
 
 const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.logoUrl, hideBranding: d.hideBranding })
 
-const changeFooter = (d: CallDetails) => (d.manageUrl ? `You can ${d.cancelOnly ? 'cancel your place' : 'reschedule or cancel'} with the button above until it starts. Reply to this email to reach the host.` : 'Reply to this email to reach the host.')
+const changeFooter = (d: CallDetails) => (d.manageUrl ? `You can ${d.cancelOnly === 'place' ? 'cancel your place' : d.cancelOnly ? 'cancel' : 'reschedule or cancel'} with the button above until it starts. Reply to this email to reach the host.` : 'Reply to this email to reach the host.')
 /** The button that opens the guest's own booking page. */
-const changeButton = (d: CallDetails) => (d.manageUrl ? { label: d.cancelOnly ? 'Cancel your place' : 'Reschedule or cancel', url: d.manageUrl } : undefined)
+const changeButton = (d: CallDetails) => (d.manageUrl ? { label: changeLabel(d.cancelOnly), url: d.manageUrl } : undefined)
 /** For emails that carry a calendar file: what it's for. */
 const fileFooter = (d: CallDetails) => (d.calendarFile ? ' If this isn’t on your calendar yet, open the attached file to add it.' : '')
 
@@ -106,7 +107,7 @@ export function guestRescheduled(d: CallDetails, host?: { note?: string; paid: b
   const subject = `New time: ${d.title} with ${d.businessName}`
   const lines = [host ? `${d.hostName} moved your ${d.title} with ${d.businessName} to a new time.` : `Your ${d.title} with ${d.businessName} has moved.`]
   if (host?.note) lines.push(`Message from ${d.hostName}: “${host.note}”`)
-  if (host) lines.push(`If this doesn’t suit you, use the button below to pick another time or cancel${host.paid ? ' for a full refund' : ''}.`)
+  if (host) lines.push(`If this doesn’t suit you, use the button below to ${d.cancelOnly ? 'cancel' : 'pick another time or cancel'}${host.paid ? ' for a full refund' : ''}.`)
   return { subject, ...render('Your booking has a new time', lines, detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
@@ -209,6 +210,59 @@ export function hostGuestChange(d: CallDetails & { guestEmail: string | null; st
   if (refund === 'none') lines.push('It was after the refund cutoff, so no refund was made.')
   if (d.placesTaken) lines.push(d.placesTaken === 'none' ? 'Nobody else had a place, so this time is free again.' : `It’s still on for everyone else: ${d.placesTaken} places are taken.`)
   return { subject, ...render(subject, lines, [...detailRows(change === 'cancelled' ? { ...d, location: undefined } : d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName]]) }
+}
+
+// ── Requests (D-105) ─────────────────────────────────────────────────────────────────────────────────
+// Guests get the meeting details only once their booking is confirmed.
+
+const requestRows = (d: CallDetails) => detailRows({ ...d, location: undefined, paymentLine: undefined })
+const guestRow = (d: CallDetails & { guestEmail: string | null }): [string, string] => ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName]
+const REACH_HOST = 'Reply to this email to reach the host.'
+
+/** `price` is what they'll pay if the host accepts. */
+export function guestRequested(d: CallDetails, ask: { answerBy: Date; price?: string }): EmailMessage {
+  const lines = [`You asked ${d.hostName} for this time. It isn’t confirmed yet, so wait for our next email before you count on it.`,
+    `We’re holding the time until ${byText(ask.answerBy, d.timeZone)}, and we’ll email you whatever they decide.`]
+  if (ask.price) lines.push(`You haven’t been charged. If they accept, we’ll send you a link to pay ${ask.price}.`)
+  return { subject: `Request sent: ${d.title} with ${d.businessName}`, ...render('Your request is sent', lines, requestRows(d), d.manageUrl ? { label: 'Take back this request', url: d.manageUrl } : undefined, REACH_HOST, brandOf(d)) }
+}
+
+/** `url` opens a page where they answer. Nothing is decided by opening it: mail software follows links by itself. */
+export function hostRequest(d: CallDetails & { guestEmail: string | null; extras: [string, string][] }, ask: { answerBy: Date; price?: string; url: string }): EmailMessage {
+  const lines = [`Accept or decline by ${byText(ask.answerBy, d.timeZone)}. We’re holding the time until then. If nobody answers, the request runs out and we tell ${d.guestName}.`]
+  if (ask.price) lines.push(`If you accept, we’ll ask them to pay ${ask.price}. It’s booked once they do.`)
+  return { subject: `Request: ${d.title} with ${d.guestName}`, ...render(`${d.guestName} asked to book ${d.title}`, lines, [...detailRows(d), guestRow(d), ...d.extras], { label: 'Accept or decline', url: ask.url }, 'You can also answer in schedulefa.st → Bookings. Anyone with this link can answer, so don’t forward it.') }
+}
+
+/** The host said yes, and now the guest has to pay. */
+export function guestPayNow(d: CallDetails, ask: { payBy: Date; price: string; refundCutoffHours: number; url: string }): EmailMessage {
+  const lines = [`${d.hostName} accepted your request for ${d.title}. Pay ${ask.price} by ${byText(ask.payBy, d.timeZone)} to confirm it. We’re holding the time until then.`,
+    ask.refundCutoffHours > 0 ? `You’ll get a full refund if you cancel ${ask.refundCutoffHours} ${ask.refundCutoffHours === 1 ? 'hour' : 'hours'} or more before it starts.` : 'You’ll get a full refund if you cancel before it starts.']
+  return { subject: `Accepted: pay to confirm ${d.title} with ${d.businessName}`, ...render('Your request was accepted', lines, requestRows(d), { label: `Pay ${ask.price}`, url: ask.url }, REACH_HOST, brandOf(d)) }
+}
+
+/** `bookUrl` is where they can choose another time. */
+export function guestRequestClosed(d: CallDetails, why: 'declined' | 'unanswered' | 'unpaid', o: { note?: string | null; priced: boolean; bookUrl: string }): EmailMessage {
+  const copy = {
+    declined: { heading: 'Your request wasn’t accepted', line: `${d.hostName} didn’t accept your request for ${d.title}, so it isn’t booked.` },
+    unanswered: { heading: 'Your request ran out', line: `${d.hostName} didn’t answer in time, so ${d.title} isn’t booked.` },
+    unpaid: { heading: 'This isn’t booked', line: `${d.title} wasn’t paid for in time, so we’ve stopped holding it for you.` },
+  }[why]
+  const lines = [copy.line]
+  if (o.note) lines.push(`Message from ${d.hostName}: “${o.note}”`)
+  if (o.priced) lines.push('You haven’t been charged.')
+  return { subject: `Not booked: ${d.title} with ${d.businessName}`, ...render(copy.heading, lines, requestRows(d), { label: 'Choose another time', url: o.bookUrl }, REACH_HOST, brandOf(d)) }
+}
+
+export function hostRequestClosed(d: CallDetails & { guestEmail: string | null }, why: 'withdrawn' | 'declined' | 'unanswered' | 'unpaid'): EmailMessage {
+  const line = {
+    withdrawn: `${d.guestName} doesn’t want this time any more.`,
+    declined: `Someone at ${d.businessName} declined this request, and we’ve told ${d.guestName}.`,
+    unanswered: `Nobody answered this request in time, so it isn’t booked. We’ve told ${d.guestName}.`,
+    unpaid: `${d.guestName} didn’t pay in time, so it isn’t booked. We’ve told them.`,
+  }[why]
+  const subject = `${{ withdrawn: 'Request taken back', declined: 'Request declined', unanswered: 'Request ran out', unpaid: 'Not paid' }[why]}: ${d.title} with ${d.guestName}`
+  return { subject, ...render(subject, [line, 'The time is free again.'], [...detailRows({ ...d, location: undefined }), guestRow(d)]) }
 }
 
 /** The last email we send someone (D-084). It also warns them if it wasn't them. */

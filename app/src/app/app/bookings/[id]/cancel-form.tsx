@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import type { HostChangeState } from '../actions'
-import { NoteField } from './note-field'
+import { NoteField } from '@/components/booking/note-field'
 
 /** Cancelling takes two steps, with room to tell the guest why (D-082). `group`: it's a whole group session, with this many coming (D-102). */
 export function CancelForm({ action, guestName, refund, group }: { group?: number; action: (prev: HostChangeState, formData: FormData) => Promise<HostChangeState>; guestName: string; refund: string | null }) {

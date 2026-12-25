@@ -8,6 +8,7 @@ import {
   inquiries, membershipAvailability, memberships, profiles, type MemberRole,
 } from '@/db/schema'
 import { workspacePlan } from '@/lib/billing/server'
+import { holding } from '@/lib/booking/holds'
 import { canSeeFinances, canUseDashboard } from '@/lib/roles'
 import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, parseDateHours, parseWeeklyHours, type Interval } from '@/lib/slots'
 import { requireCoaching } from '@/lib/workspace'
@@ -90,7 +91,7 @@ export const loadCoachLoads = cache(async (businessId: string): Promise<CoachLoa
       .where(and(inArray(availabilityDateHours.userId, userIds), gte(availabilityDateHours.date, new Date(now.getTime() - DAY_MS).toISOString().slice(0, 10)))),
     db.select({ userId: bookings.hostUserId, membershipId: bookings.hostMembershipId, start: bookings.startsAt, end: bookings.endsAt }).from(bookings)
       .where(and(inArray(bookings.hostUserId, userIds), lt(bookings.startsAt, to), gt(bookings.endsAt, now),
-        or(eq(bookings.status, 'confirmed'), and(eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now))))),
+        holding(now))),
     db.select({ coachId: coachingClients.coachMembershipId, n: sql<number>`count(*)::int` }).from(coachingClients)
       .where(and(eq(coachingClients.businessId, businessId), isNotNull(coachingClients.coachMembershipId))).groupBy(coachingClients.coachMembershipId),
     db.select({ coachId: bookings.hostMembershipId, n: sql<number>`count(*)::int` }).from(bookings)

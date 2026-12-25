@@ -55,9 +55,12 @@ export default async function TodayPage() {
   // where coaching is on (D-085).
   const listable = business.coaching_enabled ? `business_id.eq.${business.id}` : 'coaching_client_id.is.null'
   const mine = () => supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', business.id).is('session_id', null).or(listable).eq('host_user_id', user.id).eq('status', 'confirmed').gt('ends_at', now.toISOString())
-  const [schedule, pages, calls, todayCount, weekCount, stripe, members, invites, google, zoom] = await Promise.all([
+  const [schedule, pages, requests, calls, todayCount, weekCount, stripe, members, invites, google, zoom] = await Promise.all([
     supabase.from('availability_schedules').select('user_id').eq('user_id', user.id).maybeSingle(),
     supabase.from('booking_pages').select('id, title, slug').eq('business_id', business.id).eq('active', true).order('created_at').returns<{ id: string; title: string; slug: string }[]>(),
+    // Guests waiting for this person's yes or no (D-105).
+    supabase.from('bookings').select('id, title, guest_name, starts_at, hold_expires_at').eq('business_id', business.id).eq('host_user_id', user.id).eq('status', 'requested').gt('hold_expires_at', now.toISOString())
+      .order('starts_at').limit(10).returns<{ id: string; title: string; guest_name: string; starts_at: string; hold_expires_at: string }[]>(),
     supabase
       .from('bookings')
       .select('id, title, guest_name, starts_at, ends_at, payment_status, price_cents, location_type, zoom_meeting_id, places')
@@ -104,6 +107,28 @@ export default async function TodayPage() {
         <h1 className="text-2xl font-semibold tracking-tight">{greeting(tz)}, {user.fullName.split(' ')[0]}</h1>
         <p className="text-muted-foreground mt-1 text-sm">{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: tz }).format(now)}{personal ? '' : ` · ${business.name}`}</p>
       </div>
+
+      {(requests.data ?? []).length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Waiting for your answer</CardTitle>
+            <CardDescription>These aren’t booked until you accept.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {requests.data!.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium break-words">{r.title} with {r.guest_name}</p>
+                    <p className="text-muted-foreground text-xs">{day.format(new Date(r.starts_at))}, {time.format(new Date(r.starts_at))} · Answer by {day.format(new Date(r.hold_expires_at))}, {time.format(new Date(r.hold_expires_at))}</p>
+                  </div>
+                  <Button asChild size="sm"><Link href={`/app/bookings/${r.id}`} aria-label={`Answer ${r.title} with ${r.guest_name}`}>Answer</Link></Button>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
 
       {!(setupDone && doneCount === steps.length) && (
         <Card>

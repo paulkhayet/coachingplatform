@@ -14,7 +14,8 @@ import { listCalendars, type CalendarSummary } from '@/lib/google/calendar'
 import { DEFAULT_WEEKLY_HOURS, describeHours, hoursForBusiness } from '@/lib/slots'
 import { adminDb } from '@/db/server'
 import { bookings } from '@/db/schema'
-import { and, eq, gt, inArray, lt } from 'drizzle-orm'
+import { and, eq, gt, lt } from 'drizzle-orm'
+import { holding } from '@/lib/booking/holds'
 import { removeDateHours, removeTimeOff } from './actions'
 
 export const metadata: Metadata = { title: 'Availability' }
@@ -80,7 +81,7 @@ export default async function AvailabilityPage() {
   const booked = await adminDb()
     .select({ start: bookings.startsAt, end: bookings.endsAt })
     .from(bookings)
-    .where(and(eq(bookings.hostUserId, user.id), inArray(bookings.status, ['confirmed', 'pending_payment']), lt(bookings.startsAt, until), gt(bookings.endsAt, now)))
+    .where(and(eq(bookings.hostUserId, user.id), holding(now), lt(bookings.startsAt, until), gt(bookings.endsAt, now)))
   open = subtract(open, booked)
   if (connection?.status === 'active') {
     try {

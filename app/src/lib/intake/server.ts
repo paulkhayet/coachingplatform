@@ -1,12 +1,13 @@
 import 'server-only'
 
-import { and, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import {
   bookings, businesses, clientGuardians, coachingClients, inquiries, inquiryEvents, intakeSettings, memberships, profiles,
   type BookingAnswer, type Booking, type Inquiry, type InquiryEventKind, type MemberRole,
 } from '@/db/schema'
 import { firstCallCoachEmail, inquiryReceivedEmail, newInquiryEmail } from '@/lib/booking/emails'
+import { lapsed } from '@/lib/booking/holds'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { sendEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
@@ -222,7 +223,7 @@ export async function reserveFirstCall(db: AdminDb, actor: Actor, id: string, in
     const { coachId, hostUserId } = await firstCallChecks(tx, inquiry, now)
     if (input.startsAt <= now) throw new IntakeError('Choose a time in the future.')
     // Free up times held by guests who never finished paying, so they don't block this call.
-    await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, hostUserId), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places)))
+    await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, hostUserId), lapsed(now)))
     const answers: BookingAnswer[] = [{ questionId: 'student', label: 'Student', value: inquiry.studentName }]
     if (inquiry.studentGrade) answers.push({ questionId: 'grade', label: 'Grade', value: inquiry.studentGrade })
     if (inquiry.subjects.length) answers.push({ questionId: 'subjects', label: 'Subjects', value: inquiry.subjects })

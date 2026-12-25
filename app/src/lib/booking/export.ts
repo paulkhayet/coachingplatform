@@ -8,6 +8,9 @@ export interface ExportRow {
   ends_at: string
   created_at: string
   status: string
+  /** It began as a request (D-105), and when the host said yes, if they did. */
+  needs_approval?: boolean
+  approved_at?: string | null
   cancelled_by: 'guest' | 'business' | null
   cancellation_note: string | null
   guest_name: string
@@ -32,7 +35,7 @@ export function bookingRows(bookings: ExportRow[], timeZone: string): (string | 
       const start = new Date(b.starts_at)
       return [
         day.format(start), time.format(start), time.format(new Date(b.ends_at)), String(Math.round((new Date(b.ends_at).getTime() - start.getTime()) / 60_000)), timeZone, b.title, b.guest_name, b.guest_email, b.guest_phone, b.other_guests.join(', ') || null, b.guest_timezone,
-        b.status !== 'cancelled' ? 'Confirmed' : b.cancelled_by === 'guest' ? 'Cancelled by the guest' : 'Cancelled by the host', b.cancellation_note,
+        b.status !== 'cancelled' ? 'Confirmed' : b.needs_approval && !b.approved_at ? (b.cancelled_by === 'guest' ? 'Request taken back' : 'Request declined') : b.cancelled_by === 'guest' ? 'Cancelled by the guest' : 'Cancelled by the host', b.cancellation_note,
         b.location_detail, (b.answers ?? []).map((a) => `${a.label}: ${formatAnswer(a.value)}`).join('\n'), b.guest_notes,
         b.price_cents === null ? null : (b.price_cents / 100).toFixed(2), b.payment_status === 'not_required' ? null : b.payment_status.replace('_', ' '), day.format(new Date(b.created_at)),
       ]

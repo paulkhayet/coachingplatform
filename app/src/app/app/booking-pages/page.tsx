@@ -36,6 +36,7 @@ type Row = {
   archived_at: string | null
   places: number | null
   hours: unknown
+  needs_approval: boolean
 }
 
 const locationLabels = { google_meet: 'Google Meet', video_link: 'Video call', zoom: 'Zoom', phone: 'Phone call', in_person: 'In person' } satisfies Record<Row['location_type'], string>
@@ -73,6 +74,10 @@ function BookingPageCard({ page, host, publicPath, canEdit, showPrice }: { page:
             <dt className="text-muted-foreground text-xs">Group event</dt>
             <dd className="mt-0.5 text-sm font-medium">Up to {page.places} guests at a time</dd>
           </div>}
+          {page.needs_approval && <div className="col-span-2">
+            <dt className="text-muted-foreground text-xs">Approval</dt>
+            <dd className="mt-0.5 text-sm font-medium">{host && host !== 'You' ? 'The host accepts each booking' : 'You accept each booking'}</dd>
+          </div>}
           {page.hours !== null && <div className="col-span-2">
             <dt className="text-muted-foreground text-xs">Hours</dt>
             <dd className="mt-0.5 text-sm font-medium break-words">{describeHours(parseWeeklyHours(page.hours))}</dd>
@@ -109,7 +114,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const supabase = await createClient()
   const [{ data: all, error }, coaches, shared, { archived: justArchived }] = await Promise.all([
     supabase.from('booking_pages')
-      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours')
+      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval')
       .eq('business_id', business.id)
       .order('created_at')
       .returns<Row[]>(),

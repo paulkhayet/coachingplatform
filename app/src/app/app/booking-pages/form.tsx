@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ANSWER_DAYS } from '@/lib/booking/answers'
 import { MAX_PLACES, MIN_PLACES } from '@/lib/booking/group'
 import { MAX_LENGTHS } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
@@ -149,6 +150,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
   const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders'>) => state.values?.[k] ?? String(defaults[k])
   const [price, setPrice] = useState(v('price'))
+  const [approval, setApproval] = useState(state.values ? state.values.needsApproval === 'on' : defaults.needsApproval)
   const [questions, setQuestions] = useState<BookingQuestion[]>(() => {
     try {
       return state.values?.questions ? JSON.parse(state.values.questions) : defaults.questions
@@ -176,6 +178,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [group, setGroup] = useState((state.values ? state.values.groupEvent : defaults.places) !== '')
   const several = lengths.length > 0
   const priced = several ? lengths.some((l) => l.price.trim() !== '') : price.trim() !== ''
+  const whenPaid = approval && !group ? 'once their booking is accepted' : 'when they book'
   const [title, setTitle] = useState(v('title'))
   const [slug, setSlug] = useState(v('slug'))
   const [slugEdited, setSlugEdited] = useState(Boolean(defaults.slug))
@@ -267,6 +270,15 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           <Field id="maxPerDay" label={group ? 'Most sessions a day' : 'Most bookings a day'} type="number" min={1} max={100} defaultValue={v('maxPerDay')} placeholder="No limit" hint={`Once you reach it, that day closes.${hostChoice ? ' With a group, each person has their own count.' : ''} Leave blank for no limit.`} error={e.maxPerDay} />
         </div>
       </fieldset>
+      {!group && (
+        <fieldset className="grid gap-3 rounded-lg border p-4">
+          <legend className="px-1 text-sm font-medium">Approval</legend>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="needsApproval" checked={approval} onChange={(ev) => setApproval(ev.target.checked)} className="accent-primary mt-0.5 size-4 shrink-0" />
+            <span>Accept each booking {hostChoice ? 'first' : 'yourself'}<span className="text-muted-foreground block text-xs">Guests send a request, and it’s only booked once {hostChoice ? 'a host' : 'you'} accept{hostChoice ? 's' : ''}. We hold the time for up to {ANSWER_DAYS} days while {hostChoice ? 'they' : 'you'} decide.</span></span>
+          </label>
+        </fieldset>
+      )}
       <fieldset className="grid gap-4 rounded-lg border p-4">
         <legend className="px-1 text-sm font-medium">Price</legend>
         {upgradeTo && !defaults.price && !several ? (
@@ -276,13 +288,13 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           </p>
         ) : <>
         <div className="grid gap-4 sm:grid-cols-2">
-          {several ? <p className="text-sm">Each length has its own price, which you set next to the lengths above. Guests pay by card when they book.</p> : <div className="grid gap-1.5">
+          {several ? <p className="text-sm">Each length has its own price, which you set next to the lengths above. Guests pay by card {whenPaid}.</p> : <div className="grid gap-1.5">
             <Label htmlFor="price">Price (USD)</Label>
             <div className="flex items-center gap-1.5">
               <span className="text-muted-foreground text-sm">$</span>
               <Input id="price" name="price" inputMode="decimal" value={price} onChange={(ev) => setPrice(ev.target.value)} placeholder="Free" aria-invalid={!!e.priceCents} />
             </div>
-            {e.priceCents ? <p className="text-destructive text-xs">{e.priceCents}</p> : <p className="text-muted-foreground text-xs">Leave blank if it’s free. Otherwise {group ? 'each guest pays' : 'guests pay'} by card when they book.</p>}
+            {e.priceCents ? <p className="text-destructive text-xs">{e.priceCents}</p> : <p className="text-muted-foreground text-xs">Leave blank if it’s free. Otherwise {group ? 'each guest pays' : 'guests pay'} by card {whenPaid}.</p>}
           </div>}
           <Field id="refundCutoffHours" label="Full refund if cancelled at least (hours before)" type="number" min={0} max={720} defaultValue={v('refundCutoffHours')} hint="Guests who cancel later aren’t refunded. If you cancel, they’re always refunded." error={e.refundCutoffHours} />
         </div>

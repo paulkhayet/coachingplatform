@@ -1,3 +1,4 @@
+import type { BookingStatus } from '@/db/schema'
 import { addDays, localDay } from './finance'
 
 // The attention queue on the team dashboard (D-074): things an owner or administrator should act on.
@@ -66,7 +67,7 @@ export interface AttentionSession {
   title: string
   startsAt: Date
   endsAt: Date
-  status: 'pending_payment' | 'confirmed' | 'cancelled' | 'expired'
+  status: BookingStatus
   attendedAt: Date | null
   creditCoveredAt: Date | null
   unpaidCancellationHours: number | null
