@@ -9,7 +9,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
 
 - [x] 1. **Old links keep working.** When someone changes their own link or an event type's link, the old address forwards to the new one, in shared links and in website embeds. Nobody else can take an old link while it still forwards, so guests never land on a stranger's page.
   - Done (D-099). Checked with database tests (renaming either link, both, changing back, someone else asking for an old link even at the same moment, booking from a page that was already open) and on dev by renaming both links in the app: the ordinary, `/b/` and `/embed/` addresses all forward and keep whatever followed the `?`.
-- [ ] 2. **Several lengths for one event type** (Pro and Team). The host decides, for each event type: one length, as now and by default, or a choice they set, such as 15, 30 and 60 minutes. Guests only pick from the host's list and can't type their own. They choose the length first, then see only times with room for it. On paid event types each length has its own price. Emails, calendar entries, the CSV and link previews show the length that was booked.
+- [x] 2. **Several lengths for one event type** (Pro and Team). The host decides, for each event type: one length, as now and by default, or a choice they set, such as 15, 30 and 60 minutes. Guests only pick from the host's list and can't type their own. They choose the length first, then see only times with room for it. On paid event types each length has its own price. Emails, calendar entries, the CSV and link previews show the length that was booked.
+  - Done (D-100). Checked with unit tests (which lengths and prices are allowed, how they’re worded) and database tests (times with room for each length, booking, moving, price at checkout, lengths that aren’t offered), and on dev: locked on Free, set up on Pro with a mistake along the way, then a 60-minute booking on an embedded page at phone width.
 - [ ] 3. **Guests can bring others.** When booking, a guest can add a few email addresses. Those people get the invitation, and hear about changes and cancellations, but can't change the booking. The host sees who's coming. It can't be used to send email to strangers in bulk.
 - [ ] 4. **Group events.** Several guests can book the same time, up to a limit the host sets, for classes and webinars. The page shows how many places are left. Each guest can cancel their own place, and never sees who else is coming. The host can cancel the whole session. The last place can't be taken twice.
 - [ ] 5. **Different hours for different event types.** An event type uses the host's usual hours, or hours of its own, such as sales calls only in the mornings. Time off, hours for one date and busy calendars still apply.
@@ -52,6 +53,7 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 
 - **2. Several lengths are part of Pro and Team.** Free includes one active event type, and three lengths in one would give away most of what more event types are for. (Decided when the list was written.)
 - **1. An account’s last 10 old links forward.** Older ones are let go, and someone else could then take them. An event type’s old links forward for as long as it exists.
+- **2. The shortest length is already chosen when a guest arrives.** They see times straight away and can change it above the calendar. Every email about such a booking says which length it was, and the bookings download has a new “Minutes” column.
 
 ## Noticed
 

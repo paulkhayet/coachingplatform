@@ -18,6 +18,7 @@ import { meetForHost, withoutGoogleCalendar } from '@/lib/google/server'
 import { withoutZoom, zoomForHost } from '@/lib/zoom/server'
 import { bookingPath, embedCode } from '@/lib/booking/links'
 import { EmbedCode } from './embed-code'
+import { parseLengths } from '@/lib/booking/lengths'
 import { parseQuestions } from '@/lib/booking/questions'
 import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
@@ -32,6 +33,7 @@ type Row = {
   slug: string
   description: string | null
   duration_minutes: number
+  lengths: unknown
   location_type: string
   location_detail: string | null
   min_notice_minutes: number
@@ -48,6 +50,9 @@ type Row = {
   needs_everyone: boolean
   archived_at: string | null
 }
+
+/** A price as it's typed, e.g. "45" or "45.50". */
+const dollars = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(cents % 100 ? 2 : 0))
 
 export default async function EditBookingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; hosts?: string; copied?: string; restored?: string }> }) {
   const { user, business, membership } = await requireWorkspace()
@@ -87,7 +92,8 @@ export default async function EditBookingPage({ params, searchParams }: { params
     bufferAfterMinutes: p.buffer_after_minutes,
     maxPerDay: String(p.max_per_day ?? ''),
     active: p.active,
-    price: p.price_cents == null ? '' : (p.price_cents / 100).toFixed(p.price_cents % 100 ? 2 : 0),
+    price: dollars(p.price_cents),
+    lengths: parseLengths(p.lengths).map((o) => ({ minutes: String(o.minutes), price: dollars(o.priceCents) })),
     refundCutoffHours: p.refund_cutoff_hours,
     questions: parseQuestions(p.questions),
     askNotes: p.ask_notes,

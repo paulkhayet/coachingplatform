@@ -26,11 +26,11 @@ export function bookingRows(bookings: ExportRow[], timeZone: string): (string | 
   const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
   const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   return [
-    ['Date', 'Start', 'End', 'Time zone', 'Event type', 'Guest', 'Guest email', 'Guest phone', 'Guest time zone', 'Status', 'Cancellation message', 'Where', 'Answers', 'Note from guest', 'Price (USD)', 'Payment', 'Booked on'],
+    ['Date', 'Start', 'End', 'Minutes', 'Time zone', 'Event type', 'Guest', 'Guest email', 'Guest phone', 'Guest time zone', 'Status', 'Cancellation message', 'Where', 'Answers', 'Note from guest', 'Price (USD)', 'Payment', 'Booked on'],
     ...bookings.map((b) => {
       const start = new Date(b.starts_at)
       return [
-        day.format(start), time.format(start), time.format(new Date(b.ends_at)), timeZone, b.title, b.guest_name, b.guest_email, b.guest_phone, b.guest_timezone,
+        day.format(start), time.format(start), time.format(new Date(b.ends_at)), String(Math.round((new Date(b.ends_at).getTime() - start.getTime()) / 60_000)), timeZone, b.title, b.guest_name, b.guest_email, b.guest_phone, b.guest_timezone,
         b.status !== 'cancelled' ? 'Confirmed' : b.cancelled_by === 'guest' ? 'Cancelled by the guest' : 'Cancelled by the host', b.cancellation_note,
         b.location_detail, (b.answers ?? []).map((a) => `${a.label}: ${formatAnswer(a.value)}`).join('\n'), b.guest_notes,
         b.price_cents === null ? null : (b.price_cents / 100).toFixed(2), b.payment_status === 'not_required' ? null : b.payment_status.replace('_', ' '), day.format(new Date(b.created_at)),

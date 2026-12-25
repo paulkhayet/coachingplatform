@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, availableStarts, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, guestCalendarFile, movedLink, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { afterConfirmed, availableStarts, availableStartsFor, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, guestCalendarFile, movedLink, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
 import { bookAction } from '@/app/b/[business]/[page]/actions'
@@ -642,6 +642,70 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(left).toMatchObject({ id, host: 'Ben Bold', status: 'confirmed', google_event_id: 'ev-new', location_detail: 'https://meet.google.com/ben' })
       expect(outside.deleteBookingEvent.mock.calls.map((c) => [c[0], c[2]])).toEqual([[team[0].user, 'ev-ann'], [team[1].user, 'ev-ben']])
       expect(emailTo('gus@example.com')!.text).toContain('https://meet.google.com/ben')
+    })
+  })
+
+  describe('letting guests choose the length (D-100)', () => {
+    let lou: Person
+    const lengths = [{ minutes: 15, priceCents: null }, { minutes: 30, priceCents: null }, { minutes: 90, priceCents: null }]
+    beforeAll(async () => {
+      lou = await person('Lou Long')
+      await sql`UPDATE public.booking_pages SET lengths = ${sql.json(lengths)}, duration_minutes = 15, min_notice_minutes = 0 WHERE id = ${lou.page}`
+    })
+    const pub = async () => (await findPublicPage(lou.slug, lou.pageSlug))!
+    const ask = (start: string, minutes?: string) => {
+      const form = new FormData()
+      for (const [k, v] of Object.entries({ start, name: 'Gus', email: 'gus@example.com', timezone: 'UTC', ...(minutes ? { minutes } : {}) })) form.set(k, v)
+      return bookAction(lou.slug, lou.pageSlug, true, {}, form)
+    }
+
+    it('offers each length the times with room for it, reading the calendar once', async () => {
+      await connectGoogle(lou)
+      outside.busyTimes.mockResolvedValue([{ start: new Date('2031-06-04T10:00:00Z'), end: new Date('2031-06-04T16:00:00Z') }])
+      const { page } = await pub()
+      const [from, to] = [new Date('2031-06-04T00:00:00Z'), new Date('2031-06-05T00:00:00Z')]
+      const found = await availableStartsFor(page, [15, 30, 90], from, to, now)
+      expect(outside.busyTimes).toHaveBeenCalledTimes(1)
+      const times = found.map((f) => f.starts.map((s) => s.toISOString().slice(11, 16)))
+      expect(times[0]).toEqual(['09:00', '09:15', '09:30', '09:45', '16:00', '16:15', '16:30', '16:45'])
+      expect(times[1]).toEqual(['09:00', '09:30', '16:00', '16:30'])
+      expect(times[2]).toEqual([])
+      outside.busyTimes.mockResolvedValue([])
+      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${lou.id}`
+      // The same as asking for one at a time.
+      for (const [i, minutes] of [15, 30, 90].entries()) {
+        const all = await availableStartsFor(page, [15, 30, 90], from, to, now)
+        expect(all[i].starts).toEqual((await availableStarts({ ...page, durationMinutes: minutes }, from, to, now)).starts)
+      }
+    })
+
+    it('books the length they chose, says so, and keeps it when they move', async () => {
+      const start = (await availableStarts({ ...(await pub()).page, durationMinutes: 90 }, new Date(), new Date(Date.now() + 14 * 24 * 3600_000))).starts[0]
+      expect((await ask(start.toISOString(), '90')).booked).toMatchObject({ booking: { startsAt: start, endsAt: new Date(start.getTime() + 90 * 60_000) } })
+      for (const to of ['gus@example.com', lou.email]) expect(emailTo(to)!.text).toContain('Length: 90 minutes')
+      const [{ id }] = await sql`SELECT id FROM public.bookings WHERE business_id = ${lou.account}`
+      const later = (await availableStarts({ ...(await pub()).page, durationMinutes: 90 }, new Date(), new Date(Date.now() + 14 * 24 * 3600_000))).starts.at(-1)!
+      expect(await rescheduleBooking(id, later)).toEqual({ ok: true })
+      const row = await saved(id)
+      expect(row.ends_at.getTime() - row.starts_at.getTime()).toBe(90 * 60_000)
+      await sql`DELETE FROM public.bookings WHERE business_id = ${lou.account}`
+    })
+
+    it('gives nobody a length the host doesn’t offer', async () => {
+      const { starts } = await availableStarts((await pub()).page, new Date(), new Date(Date.now() + 14 * 24 * 3600_000))
+      for (const minutes of [undefined, '45', '480', '15.0', '']) expect(await ask(starts[0].toISOString(), minutes)).toMatchObject({ message: expect.stringContaining('isn’t offered'), taken: true })
+      expect(await sql`SELECT id FROM public.bookings WHERE business_id = ${lou.account}`).toHaveLength(0)
+    })
+
+    it('charges the price of the length', async () => {
+      await sql`UPDATE public.booking_pages SET price_cents = 2500, lengths = ${sql.json([{ minutes: 15, priceCents: 2500 }, { minutes: 60, priceCents: 9000 }])} WHERE id = ${lou.page}`
+      await sql`INSERT INTO public.stripe_accounts (business_id, stripe_account_id, livemode, charges_enabled) VALUES (${lou.account}, 'acct_lou', false, true)`
+      const { page } = await pub()
+      const [start] = (await availableStarts({ ...page, durationMinutes: 60 }, new Date(), new Date(Date.now() + 14 * 24 * 3600_000))).starts
+      outside.checkout.mockResolvedValueOnce({ id: 'cs_long', url: 'https://checkout.stripe.com/c/pay/cs_long' })
+      expect((await ask(start.toISOString(), '60')).payUrl).toContain('stripe.com')
+      expect(outside.checkout.mock.lastCall![0]).toMatchObject({ line_items: [{ price_data: { unit_amount: 9000, product_data: { description: 'Lou Long · 60 minutes' } } }] })
+      expect((await sql`SELECT price_cents FROM public.bookings WHERE business_id = ${lou.account}`)[0].price_cents).toBe(9000)
     })
   })
 

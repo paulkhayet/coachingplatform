@@ -7,6 +7,7 @@ import { guestBookingSchema } from '@/lib/booking/schemas'
 import { parseQuestions, readAnswers } from '@/lib/booking/questions'
 import { BOOKED_COOKIE, bookCall, bookingView, findPublicPage, guestToken, manageUrl, movedLink } from '@/lib/booking/server'
 import type { BookedInfo } from '@/components/booking/booked-details'
+import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { allow, visitorAddress } from '@/lib/rate-limit'
 
@@ -70,6 +71,11 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   const errors: FieldErrors = parsed.success ? {} : fieldErrors(parsed.error)
   if (byPhone && !values.phone) errors.phone = 'Enter your phone number'
 
+  // Where guests choose how long, they get one of the host's choices and nothing else (D-100).
+  const lengths = lengthOptions(pub.page)
+  const length = lengths.length === 1 ? lengths[0] : lengths.find((o) => String(o.minutes) === formData.get('minutes'))
+  if (!length) return { message: 'That length isn’t offered any more. Please choose again.', taken: true, values }
+
   const { answers, errors: answerErrors } = readAnswers(parseQuestions(pub.page.questions), (n) => formData.getAll(n).map(String))
   Object.assign(errors, answerErrors)
   if (!parsed.success || Object.keys(errors).length) return { errors, values }
@@ -78,7 +84,7 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   try {
     const over = await overLimit(parsed.data.email, pub.page.id)
     if (over) return { message: tooMany[over], values }
-    result = await bookCall(pub, parsed.data, { answers })
+    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, parsed.data, { answers })
   } catch (error) {
     console.error('Booking failed', error)
     return { message: 'Something went wrong with your booking. Please try again.', values }

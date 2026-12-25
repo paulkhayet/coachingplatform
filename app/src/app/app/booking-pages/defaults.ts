@@ -19,6 +19,8 @@ export interface PageDefaults {
   /** Dollars as typed, e.g. "45"; blank means free. */
   price: string
   refundCutoffHours: number
+  /** What guests choose from, as typed; empty when there's one length (D-100). */
+  lengths: { minutes: string; price: string }[]
   questions: BookingQuestion[]
   askNotes: boolean
 }
@@ -38,6 +40,7 @@ export const NEW_PAGE: PageDefaults = {
   active: true,
   price: '',
   refundCutoffHours: 24,
+  lengths: [],
   questions: [],
   askNotes: true,
 }

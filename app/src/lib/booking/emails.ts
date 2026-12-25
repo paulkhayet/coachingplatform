@@ -17,6 +17,8 @@ export interface CallDetails {
   guestName: string
   start: Date
   end: Date
+  /** Set when the guest chose from several lengths (D-100). */
+  lengthMinutes?: number
   timeZone: string
   location?: string | null
   manageUrl?: string
@@ -75,6 +77,7 @@ function detailRows(d: CallDetails): [string, string][] {
     ['When', whenText(d.start, d.end, d.timeZone)],
     ['With', d.hostName],
   ]
+  if (d.lengthMinutes) rows.splice(2, 0, ['Length', `${d.lengthMinutes} minutes`])
   if (d.location) rows.push(['Where', d.location])
   if (d.paymentLine) rows.push(['Payment', d.paymentLine])
   return rows

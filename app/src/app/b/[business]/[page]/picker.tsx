@@ -89,14 +89,20 @@ function TimeZonePicker({ value, onChange, detected }: { value: string; onChange
   )
 }
 
-export function BookingFlow({ info, starts, durationMinutes, questions, askNotes, askPhone, priceLabel, notice, action }: {
-  info: React.ReactNode
+/** One length guests can book, with its open times. */
+export interface LengthChoice {
+  minutes: number
+  priceLabel?: string
   starts: string[]
-  durationMinutes: number
+}
+
+export function BookingFlow({ info, lengths, questions, askNotes, askPhone, notice, action }: {
+  info: React.ReactNode
+  /** Usually one. With several, the guest chooses first (D-100). */
+  lengths: LengthChoice[]
   questions: BookingQuestion[]
   askNotes: boolean
   askPhone: boolean
-  priceLabel?: string
   /** Shown above the calendar, e.g. "payment wasn't completed". */
   notice?: React.ReactNode
   action: (prev: GuestBookingState, fd: FormData) => Promise<GuestBookingState>
@@ -106,6 +112,8 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
   const detected = useGuestTimezone()
   const [chosenZone, setChosenZone] = useState<string | null>(null)
   const tz = chosenZone ?? detected
+  const [minutes, setMinutes] = useState(lengths[0].minutes)
+  const { starts, priceLabel, minutes: durationMinutes } = lengths.find((l) => l.minutes === minutes) ?? lengths[0]
   const [day, setDay] = useState<string | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
   const timesRef = useRef<HTMLDivElement>(null)
@@ -187,6 +195,7 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
             <h2 className="text-lg font-semibold tracking-tight">Select a date & time</h2>
             {notice}
             {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
+            {lengths.length > 1 && <LengthPicker lengths={lengths} value={durationMinutes} onChange={setMinutes} />}
             <div className={cn('grid gap-6', day && 'md:grid-cols-[minmax(0,1fr)_12rem]')}>
               <div className="grid content-start gap-5">
                 <Calendar
@@ -205,7 +214,7 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
                   formatters={{ formatWeekdayName: (d) => d.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase() }}
                   components={{ DayButton: AvailableDayButton }}
                 />
-                {keys.length === 0 && <p className="text-muted-foreground text-center text-sm">No open times in this time zone.</p>}
+                {keys.length === 0 && <p className="text-muted-foreground text-center text-sm">{lengths.length > 1 ? 'No open times for this length. Try another.' : 'No open times in this time zone.'}</p>}
                 <TimeZonePicker value={tz} onChange={setChosenZone} detected={detected ?? tz} />
               </div>
               {day && (
@@ -228,6 +237,7 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
             formAction={formAction}
             pending={pending}
             chosen={chosen}
+            minutes={lengths.length > 1 ? durationMinutes : undefined}
             tz={tz}
             questions={questions}
             askNotes={askNotes}
@@ -238,6 +248,23 @@ export function BookingFlow({ info, starts, durationMinutes, questions, askNotes
         )}
       </div>
     </div>
+  )
+}
+
+function LengthPicker({ lengths, value, onChange }: { lengths: LengthChoice[]; value: number; onChange: (minutes: number) => void }) {
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-2 text-sm font-medium">How long do you need?</legend>
+      <div className="flex flex-wrap gap-2">
+        {lengths.map((l) => (
+          <label key={l.minutes} className="has-checked:border-primary has-checked:bg-primary/10 has-focus-visible:ring-ring/50 hover:border-primary/50 flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-md border px-4 py-1.5 text-sm transition-colors has-focus-visible:ring-[3px]">
+            <input type="radio" name="length-choice" value={l.minutes} checked={l.minutes === value} onChange={() => onChange(l.minutes)} className="sr-only" />
+            <span className="font-semibold">{l.minutes} minutes</span>
+            {l.priceLabel && <span className="text-muted-foreground text-xs">{l.priceLabel}</span>}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   )
 }
 
@@ -258,11 +285,13 @@ function AvailableDayButton(props: React.ComponentProps<typeof DayButton>) {
   )
 }
 
-function DetailsForm({ state, formAction, pending, chosen, tz, questions, askNotes, askPhone, priceLabel, onBack }: {
+function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askPhone, priceLabel, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
   chosen: string
+  /** The length they chose, when there was a choice. */
+  minutes?: number
   tz: string
   questions: BookingQuestion[]
   askNotes: boolean
@@ -286,6 +315,7 @@ function DetailsForm({ state, formAction, pending, chosen, tz, questions, askNot
       <h2 className="text-lg font-semibold tracking-tight">Enter details</h2>
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <input type="hidden" name="start" value={chosen} />
+      {minutes !== undefined && <input type="hidden" name="minutes" value={minutes} />}
       <input type="hidden" name="timezone" value={tz} />
       {/* Hidden from people; bots that fill every field are rejected. */}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />

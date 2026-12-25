@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { lengthOptions, lengthText } from './lengths'
 
 // What a booking link says about itself when it's sent in a message (D-098). Guests are being asked to book, so it's
 // about the meeting and the host, not about schedulefa.st. Pure, so it can be tested.
@@ -13,8 +14,8 @@ function preview(title: string, description: string, hideBranding: boolean): Met
   }
 }
 
-export function eventPreview(pub: { page: { title: string; durationMinutes: number }; business: { name: string }; hostName: string }, hideBranding: boolean) {
-  return preview(`${pub.page.title} · ${pub.business.name}`, `${pub.page.durationMinutes} minutes with ${pub.hostName}. Pick a time that suits you.`, hideBranding)
+export function eventPreview(pub: { page: { title: string } & Parameters<typeof lengthOptions>[0]; business: { name: string }; hostName: string }, hideBranding: boolean) {
+  return preview(`${pub.page.title} · ${pub.business.name}`, `${lengthText(lengthOptions(pub.page))} with ${pub.hostName}. Pick a time that suits you.`, hideBranding)
 }
 
 const ABOUT_LENGTH = 160

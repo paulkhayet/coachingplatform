@@ -3,11 +3,11 @@ import { MAX_TEAM_SEATS, PRO, TEAM, chosenSeats, planLimits, planRows, seatsCent
 
 describe('plans', () => {
   it('limits Free to one person, one event type and free calls', () => {
-    expect(planLimits('free')).toEqual({ people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, hideBranding: false })
+    expect(planLimits('free')).toEqual({ people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, severalLengths: false, hideBranding: false })
   })
 
   it('gives Pro and Team the same things, and Team its people too (D-086)', () => {
-    const paid = { bookingPages: null, paidCalls: true, zoom: true, reminders: true, customQuestions: true, hideBranding: true }
+    const paid = { bookingPages: null, paidCalls: true, zoom: true, reminders: true, customQuestions: true, severalLengths: true, hideBranding: true }
     expect(planLimits('pro')).toEqual({ ...paid, people: 1, clients: false, teamDashboard: false })
     expect(planLimits('team', 4)).toEqual({ ...paid, people: 4, clients: true, teamDashboard: true })
     expect(planLimits('team', 4, false)).toEqual({ ...paid, people: 4, clients: false, teamDashboard: false })
@@ -42,7 +42,7 @@ describe('plans', () => {
   it('points each kind of account at the plan it can buy', () => {
     expect(upgradeMessage('customQuestions', true)).toBe('Your own questions are part of Pro. Remove them to save, or get Pro in Settings → Plan.')
     expect(upgradeMessage('people', false)).toBe('Adding people is part of Team. Get Team in Settings → Plan.')
-    for (const feature of ['bookingPages', 'customQuestions', 'paidCalls', 'zoom', 'people'] as const) {
+    for (const feature of ['bookingPages', 'customQuestions', 'severalLengths', 'paidCalls', 'zoom', 'people'] as const) {
       expect(upgradeMessage(feature, true)).not.toMatch(/Team/)
       expect(upgradeMessage(feature, false)).not.toMatch(/Pro\b/)
     }

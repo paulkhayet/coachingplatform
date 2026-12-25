@@ -10,6 +10,7 @@ import { makesOwnLink } from '@/lib/booking/meeting'
 import { bookingPageSchema } from '@/lib/booking/schemas'
 import { addsQuestions, parseQuestions, questionsSchema } from '@/lib/booking/questions'
 import { copySlug, copyTitle } from '@/lib/booking/copies'
+import { addsLengths, lengthOptions, lengthsSchema, parseLengths, type LengthOption } from '@/lib/booking/lengths'
 import { parseDollars } from '@/lib/booking/policy'
 import { canAssignHosts } from '@/lib/roles'
 import { coachOptions, sharedHosts } from './hosts'
@@ -34,28 +35,43 @@ const extraSchema = z.object({
   priceCents: z.number().int().min(50, 'Charge at least $0.50, or leave the price blank if it’s free').max(1_000_000, 'Charge at most $10,000').nullable(),
   refundCutoffHours: z.coerce.number().int('Use whole hours').min(0, 'Use 0 or more hours').max(720, 'Use at most 720 hours (30 days)'),
   questions: questionsSchema,
+  lengths: lengthsSchema,
 })
 
 function read(formData: FormData) {
-  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'price', 'refundCutoffHours', 'questions'].map((k) => [k, String(formData.get(k) ?? '')]))
+  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
   const active = formData.get('active') === 'on'
   const askNotes = formData.get('askNotes') === 'on'
   const values = { ...raw, active: active ? 'on' : '', askNotes: askNotes ? 'on' : '' }
-  const base = bookingPageSchema.safeParse({ ...raw, active })
-  const price = parseDollars(raw.price)
+  // Guests choosing from several lengths (D-100): the first one stands in for the event type's length and price.
+  const lengths = readLengths(raw.lengths)
+  const several = Array.isArray(lengths) && lengths.length > 0
+  const base = bookingPageSchema.safeParse({ ...raw, active, ...(several ? { durationMinutes: 30 } : {}) })
+  const price = several ? null : parseDollars(raw.price)
   let questions: unknown = []
   try {
     questions = JSON.parse(raw.questions || '[]')
   } catch {
     questions = null
   }
-  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions })
+  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions, lengths })
   const errors: FieldErrors = { ...(base.success ? {} : fieldErrors(base.error)), ...(extra.success ? {} : fieldErrors(extra.error)) }
   if (Number.isNaN(price)) errors.priceCents = 'Enter a price like 45 or 45.50'
   if (raw.locationType === 'zoom' && !isZoomConfigured) errors.locationType = 'Zoom isn’t available yet. Choose another option.'
   if (raw.locationType === 'google_meet' && !isGoogleCalendarConfigured) errors.locationType = 'Google Meet isn’t available yet. Choose another option.'
   if (!base.success || !extra.success || errors.locationType) return { values, errors, data: null }
-  return { values, errors: {} as FieldErrors, data: { ...base.data, ...extra.data, askNotes } }
+  const [first] = extra.data.lengths
+  return { values, errors: {} as FieldErrors, data: { ...base.data, ...extra.data, ...(first ? { durationMinutes: first.minutes, priceCents: first.priceCents } : {}), askNotes } }
+}
+
+/** The lengths and prices as the form sends them: text, because that's what people type. */
+function readLengths(raw: string): unknown {
+  try {
+    const rows = z.array(z.object({ minutes: z.string(), price: z.string() })).parse(JSON.parse(raw || '[]'))
+    return rows.map((r) => ({ minutes: r.minutes.trim() === '' ? Number.NaN : Number(r.minutes), priceCents: parseDollars(r.price) }))
+  } catch {
+    return null
+  }
 }
 
 /** Every one of their calendars is checked for each guest who looks. */
@@ -71,6 +87,7 @@ function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSche
     slug: d.slug,
     description: d.description || null,
     duration_minutes: d.durationMinutes,
+    lengths: d.lengths,
     location_type: d.locationType,
     // Zoom and Google Meet make a link per booking, not a fixed one.
     location_detail: makesOwnLink(d.locationType) ? null : d.locationDetail || null,
@@ -116,18 +133,20 @@ async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pag
 
 /**
  * Plan limits (D-072). On the free plan: one active page, free calls only, no Zoom, no
- * questions of your own (D-083). When editing, only a
+ * questions of your own (D-083), one length (D-100). When editing, only a
  * change counts, so a page set up before a downgrade keeps working as it is.
  */
-async function planErrors(businessId: string, d: { priceCents: number | null; locationType: string; active: boolean; questions: BookingQuestion[] }, pageId?: string): Promise<{ errors: FieldErrors; message?: string }> {
+async function planErrors(businessId: string, d: { priceCents: number | null; locationType: string; active: boolean; questions: BookingQuestion[]; lengths: LengthOption[] }, pageId?: string): Promise<{ errors: FieldErrors; message?: string }> {
   const { limits, personal } = await workspacePlan(businessId)
   if (limits.paidCalls && limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
-    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, questions: bookingPagesTable.questions })
+    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, questions: bookingPagesTable.questions, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
       .from(bookingPagesTable).where(and(eq(bookingPagesTable.id, pageId), eq(bookingPagesTable.businessId, businessId)))
     : []
   const errors: FieldErrors = {}
-  if (!limits.paidCalls && d.priceCents !== null && d.priceCents !== before?.priceCents) errors.priceCents = upgradeMessage('paidCalls', personal)
+  const had = before ? lengthOptions(before) : []
+  if (!limits.severalLengths && addsLengths(had, d.lengths)) errors.lengths = upgradeMessage('severalLengths', personal)
+  else if (!limits.paidCalls && d.priceCents !== null && !had.some((o) => o.priceCents === d.priceCents)) errors.priceCents = upgradeMessage('paidCalls', personal)
   if (!limits.zoom && d.locationType === 'zoom' && before?.locationType !== 'zoom') errors.locationType = upgradeMessage('zoom', personal)
   if (!limits.customQuestions && addsQuestions(parseQuestions(before?.questions ?? []), parseQuestions(d.questions))) errors.questions = upgradeMessage('customQuestions', personal)
   const message = d.active && !before?.active ? await checkBookingPageLimit(businessId, pageId) ?? undefined : undefined
@@ -196,7 +215,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
 const notAllowed = { message: 'Only its host, an owner or an administrator can change this.' }
 const failed = { message: 'That didn’t work. Try again in a moment.' }
 
-const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes'] as const
+const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes'] as const
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {
@@ -204,13 +223,13 @@ export async function duplicateBookingPage(id: string): Promise<BookingPageState
   if (!z.uuid().safeParse(id).success) return notAllowed
   const supabase = await createClient()
   const [{ data: page }, { data: slugs }, shared] = await Promise.all([
-    supabase.from('booking_pages').select(COPIED.join(', ')).eq('id', id).eq('business_id', business.id).maybeSingle<Record<(typeof COPIED)[number], unknown> & { title: string; slug: string; price_cents: number | null; location_type: string; questions: unknown }>(),
+    supabase.from('booking_pages').select(COPIED.join(', ')).eq('id', id).eq('business_id', business.id).maybeSingle<Record<(typeof COPIED)[number], unknown> & { title: string; slug: string; price_cents: number | null; location_type: string; questions: unknown; lengths: unknown }>(),
     supabase.from('booking_pages').select('slug').eq('business_id', business.id).returns<{ slug: string }[]>(),
     sharedHosts(business.id),
   ])
   if (!page || !slugs) return failed
   // A page set up before a downgrade keeps working, but can't be used to make more like it.
-  const limited = await planErrors(business.id, { priceCents: page.price_cents, locationType: page.location_type, active: false, questions: parseQuestions(page.questions) })
+  const limited = await planErrors(business.id, { priceCents: page.price_cents, locationType: page.location_type, active: false, questions: parseQuestions(page.questions), lengths: parseLengths(page.lengths) })
   const reason = Object.values(limited.errors)[0]
   if (reason) return { message: reason }
 

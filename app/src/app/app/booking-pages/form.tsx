@@ -7,12 +7,14 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { MAX_LENGTHS } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
 import { MAX_QUESTIONS, QUESTION_TYPES, newQuestionId } from '@/lib/booking/questions'
 import { keepChoices } from '@/lib/forms'
 import { PLAN_PATH } from '@/lib/settings-paths'
+import type { FieldErrors } from '@/lib/validation'
 import type { BookingQuestion } from '@/db/schema'
 import type { BookingPageState } from './actions'
 import type { PageDefaults } from './defaults'
@@ -32,6 +34,51 @@ function Field({ id, label, error, hint, ...props }: { id: string; label: string
       <Label htmlFor={id}>{label}</Label>
       <Input id={id} name={id} aria-invalid={!!error} {...props} />
       {error ? <p className="text-destructive text-xs">{error}</p> : hint && <p className="text-muted-foreground text-xs">{hint}</p>}
+    </div>
+  )
+}
+
+type Length = PageDefaults['lengths'][number]
+
+/** The event type's length, or the lengths guests choose from and what each costs (D-100). */
+function LengthPicker({ minutes, onMinutes, lengths, onLengths, errors, upgradeTo }: { minutes: string; onMinutes: (m: string) => void; lengths: Length[]; onLengths: (l: Length[]) => void; errors: FieldErrors; upgradeTo?: string }) {
+  const several = lengths.length > 0
+  const change = (i: number, patch: Partial<Length>) => onLengths(lengths.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  return (
+    <div className="grid content-start gap-3">
+      {several ? (
+        <div role="group" aria-labelledby="lengths-label" className="grid gap-2">
+          <p id="lengths-label" className="text-sm leading-none font-medium">Lengths guests can choose</p>
+          <input type="hidden" name="lengths" value={JSON.stringify(lengths)} />
+          {lengths.map((l, i) => (
+            <div key={i} className="flex items-center gap-2 text-sm">
+              <Input type="number" min={5} max={480} step={5} value={l.minutes} onChange={(ev) => change(i, { minutes: ev.target.value })} aria-label={`Length ${i + 1} in minutes`} aria-invalid={!!errors.lengths} className="w-20" />
+              <span className="text-muted-foreground">minutes</span>
+              <span className="text-muted-foreground ml-1">$</span>
+              <Input inputMode="decimal" value={l.price} onChange={(ev) => change(i, { price: ev.target.value })} placeholder="Free" aria-label={`Price for length ${i + 1}`} aria-invalid={!!errors.lengths} className="w-20" />
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove length ${i + 1}`} disabled={lengths.length <= 2} onClick={() => onLengths(lengths.filter((_, j) => j !== i))}><Trash2 /></Button>
+            </div>
+          ))}
+          {lengths.length < MAX_LENGTHS && <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => onLengths([...lengths, { minutes: '', price: '' }])}><Plus /> Add a length</Button>}
+          {errors.lengths
+            ? <p className="text-destructive text-xs">{errors.lengths}</p>
+            : <p className="text-muted-foreground text-xs">Guests pick one first, then see the times with room for it. Leave every price blank if it’s free.</p>}
+        </div>
+      ) : (
+        <Field id="durationMinutes" label="Length (minutes)" type="number" min={5} max={480} step={5} value={minutes} onChange={(ev) => onMinutes(ev.target.value)} error={errors.durationMinutes} />
+      )}
+      {upgradeTo && !several ? (
+        <p className="text-muted-foreground text-xs">Letting guests choose from several lengths is part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></p>
+      ) : (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={several} onChange={(ev) => {
+            const first = Number(minutes) || 30
+            if (!ev.target.checked) onMinutes(lengths[0].minutes)
+            onLengths(ev.target.checked ? [{ minutes: String(first), price: '' }, { minutes: String(Math.min(first * 2, 480)), price: '' }] : [])
+          }} className="accent-primary size-4" />
+          Let guests choose from several lengths
+        </label>
+      )}
     </div>
   )
 }
@@ -93,7 +140,7 @@ function HostPicker({ choice, values, error }: { choice: HostChoice; values?: Re
 
 export function BookingPageForm({ action, defaults, businessSlug, submitLabel, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; businessSlug: string; submitLabel: string; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string }) {
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
-  const v = (k: Exclude<keyof PageDefaults, 'questions'>) => state.values?.[k] ?? String(defaults[k])
+  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths'>) => state.values?.[k] ?? String(defaults[k])
   const [price, setPrice] = useState(v('price'))
   const [questions, setQuestions] = useState<BookingQuestion[]>(() => {
     try {
@@ -102,6 +149,16 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
       return defaults.questions
     }
   })
+  const [minutes, setMinutes] = useState(v('durationMinutes'))
+  const [lengths, setLengths] = useState<Length[]>(() => {
+    try {
+      return state.values?.lengths ? JSON.parse(state.values.lengths) : defaults.lengths
+    } catch {
+      return defaults.lengths
+    }
+  })
+  const several = lengths.length > 0
+  const priced = several ? lengths.some((l) => l.price.trim() !== '') : price.trim() !== ''
   const [title, setTitle] = useState(v('title'))
   const [slug, setSlug] = useState(v('slug'))
   const [slugEdited, setSlugEdited] = useState(Boolean(defaults.slug))
@@ -128,8 +185,8 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
       </div>
       {hostChoice && <HostPicker choice={hostChoice} values={state.values} error={e.host} />}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="durationMinutes" label="Length (minutes)" type="number" min={5} max={480} step={5} defaultValue={v('durationMinutes')} error={e.durationMinutes} />
-        <div className="grid min-w-0 gap-1.5">
+        <LengthPicker minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={setLengths} errors={e} upgradeTo={upgradeTo} />
+        <div className="grid min-w-0 content-start gap-1.5">
           <Label htmlFor="locationType">Where</Label>
           <select id="locationType" name="locationType" value={locationType} onChange={(ev) => setLocationType(ev.target.value)} className={`${selectClass} w-full min-w-0`}>
             {LOCATION_TYPES.filter((l) => offered(l.value)).map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
@@ -160,24 +217,24 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
       </fieldset>
       <fieldset className="grid gap-4 rounded-lg border p-4">
         <legend className="px-1 text-sm font-medium">Price</legend>
-        {upgradeTo && !defaults.price ? (
+        {upgradeTo && !defaults.price && !several ? (
           <p className="text-sm">
             <input type="hidden" name="refundCutoffHours" value={v('refundCutoffHours')} />
             It’s free to book. Charging for bookings is part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link>
           </p>
         ) : <>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="grid gap-1.5">
+          {several ? <p className="text-sm">Guests pay the price of the length they choose, by card, when they book. You set the prices next to the lengths above.</p> : <div className="grid gap-1.5">
             <Label htmlFor="price">Price (USD)</Label>
             <div className="flex items-center gap-1.5">
               <span className="text-muted-foreground text-sm">$</span>
               <Input id="price" name="price" inputMode="decimal" value={price} onChange={(ev) => setPrice(ev.target.value)} placeholder="Free" aria-invalid={!!e.priceCents} />
             </div>
             {e.priceCents ? <p className="text-destructive text-xs">{e.priceCents}</p> : <p className="text-muted-foreground text-xs">Leave blank if it’s free. Otherwise guests pay by card when they book.</p>}
-          </div>
+          </div>}
           <Field id="refundCutoffHours" label="Full refund if cancelled at least (hours before)" type="number" min={0} max={720} defaultValue={v('refundCutoffHours')} hint="Guests who cancel later aren’t refunded. If you cancel, they’re always refunded." error={e.refundCutoffHours} />
         </div>
-        {price.trim() !== '' && !paymentsReady && (
+        {priced && !paymentsReady && (
           <Alert variant="warning"><AlertDescription>Guests can’t book and pay until Stripe is connected and ready in Settings → Integrations.</AlertDescription></Alert>
         )}
         </>}

@@ -51,6 +51,8 @@ export interface PlanLimits {
   teamDashboard: boolean
   /** The host's own questions on the booking form (D-083). The optional note is on every plan. */
   customQuestions: boolean
+  /** Event types where guests choose from several lengths (D-100). */
+  severalLengths: boolean
   /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
   hideBranding: boolean
 }
@@ -60,10 +62,10 @@ export interface PlanLimits {
  * coaching parts also need the workspace's coaching switch (D-077).
  */
 export function planLimits(plan: PlanId, seats = 1, coaching = true): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, hideBranding: false }
+  if (plan === 'free') return { people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, severalLengths: false, hideBranding: false }
   const team = plan === 'team'
   return {
-    people: team ? Math.max(1, seats) : 1, bookingPages: null, paidCalls: true, zoom: true, reminders: true, customQuestions: true, hideBranding: true,
+    people: team ? Math.max(1, seats) : 1, bookingPages: null, paidCalls: true, zoom: true, reminders: true, customQuestions: true, severalLengths: true, hideBranding: true,
     clients: team && coaching, teamDashboard: team && coaching,
   }
 }
@@ -78,6 +80,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations and day-before reminders' },
     { feature: 'Your own questions for guests', free: 'No', paid: 'Yes' },
+    { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
   ]
 }
@@ -86,6 +89,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
 const BLOCKED = {
   bookingPages: ['The free plan includes one active event type.', 'Turn the other one off, save this one turned off,'],
   customQuestions: ['Your own questions are part of {plan}.', 'Remove them to save,'],
+  severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
   paidCalls: ['Charging for bookings is part of {plan}.', 'Remove the price to save,'],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
   people: ['Adding people is part of {plan}.', ''],

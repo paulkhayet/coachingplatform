@@ -38,6 +38,7 @@ import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
 import { createZoomMeeting, deleteZoomMeeting, getZoomConnection, updateZoomMeeting } from '@/lib/zoom/server'
 import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
+import { parseLengths } from './lengths'
 import { bookingPath } from './links'
 import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
@@ -155,7 +156,7 @@ export async function listPublicPages(businessSlug: string) {
   // Any one-word address on the site lands here (D-077), so don't ask the database about impossible ones.
   if (!SLUG_PATTERN.test(businessSlug)) return null
   const rows = await adminDb()
-    .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents } })
+    .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents, lengths: bookingPages.lengths } })
     .from(businesses)
     .leftJoin(bookingPages, and(eq(bookingPages.businessId, businesses.id), eq(bookingPages.active, true)))
     .leftJoin(profiles, and(eq(businesses.kind, 'personal'), eq(profiles.id, businesses.createdBy)))
@@ -298,22 +299,29 @@ export type HostSlots = SlotsResult & { byHost: Map<string, Date[]> }
  * it stays with them, so they all have to be free. `recent` is for showing times, never for accepting one
  * (see memberTime).
  */
-export async function availableStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: { ignoreBookingId?: string; hosts?: string[]; recent?: boolean } = {}): Promise<HostSlots> {
-  const hosts = opts.hosts ?? await pageHosts(page)
-  const look = (who: string | string[]) => hostStarts(page, who, from, to, now, { ...opts, limit: page })
-  if (opts.hosts || page.needsEveryone) {
-    const result = await look(hosts)
-    return { ...result, byHost: new Map(hosts.map((h) => [h, result.starts])) }
-  }
-  const results = await Promise.all(hosts.map(async (h) => [h, await look(h)] as const))
-  const byHost = new Map(results.map(([h, r]) => [h, r.starts]))
-  const seen = new Map<number, Date>()
-  for (const [, r] of results) for (const d of r.starts) seen.set(d.getTime(), d)
-  const starts = [...seen.values()].sort((a, b) => a.getTime() - b.getTime())
-  return { starts, calendarUnavailable: starts.length === 0 && results.some(([, r]) => r.calendarUnavailable), byHost }
+export async function availableStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots> {
+  return (await availableStartsFor(page, [page.durationMinutes], from, to, now, opts))[0]
 }
 
-type SlotRules = Pick<BookingPage, 'durationMinutes' | 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>
+type PageStartOptions = { ignoreBookingId?: string; hosts?: string[]; recent?: boolean }
+
+/** The same for several lengths (D-100), in the order given. Calendars are only read once. */
+export async function availableStartsFor(page: BookingPage, lengths: number[], from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots[]> {
+  const hosts = opts.hosts ?? await pageHosts(page)
+  const look = (who: string | string[]) => hostStartsFor(page, lengths, who, from, to, now, { ...opts, limit: page })
+  if (opts.hosts || page.needsEveryone) return (await look(hosts)).map((result) => ({ ...result, byHost: new Map(hosts.map((h) => [h, result.starts])) }))
+  const found = await Promise.all(hosts.map(async (h) => [h, await look(h)] as const))
+  return lengths.map((_, i) => {
+    const results = found.map(([h, all]) => [h, all[i]] as const)
+    const byHost = new Map(results.map(([h, r]) => [h, r.starts]))
+    const seen = new Map<number, Date>()
+    for (const [, r] of results) for (const d of r.starts) seen.set(d.getTime(), d)
+    const starts = [...seen.values()].sort((a, b) => a.getTime() - b.getTime())
+    return { starts, calendarUnavailable: starts.length === 0 && results.some(([, r]) => r.calendarUnavailable), byHost }
+  })
+}
+
+type SlotRules = Pick<BookingPage, 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>
 
 /** `limit` is the event type whose daily limit applies (D-090), if one does. */
 type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: Pick<BookingPage, 'id' | 'maxPerDay'> }
@@ -351,10 +359,15 @@ async function withinDailyLimit<T>(limit: StartOptions['limit'], hosts: { member
 }
 
 /** When one person can start, or several people together (D-095). */
-async function hostStarts(page: SlotRules, hostMembershipIds: string | string[], from: Date, to: Date, now: Date, opts: StartOptions = {}): Promise<SlotsResult> {
+async function hostStarts(page: SlotRules & { durationMinutes: number }, hostMembershipIds: string | string[], from: Date, to: Date, now: Date, opts: StartOptions = {}): Promise<SlotsResult> {
+  return (await hostStartsFor(page, [page.durationMinutes], hostMembershipIds, from, to, now, opts))[0]
+}
+
+/** The same for several lengths, in the order given. */
+async function hostStartsFor(page: SlotRules, lengths: number[], hostMembershipIds: string | string[], from: Date, to: Date, now: Date, opts: StartOptions): Promise<SlotsResult[]> {
   // A day either side: open hours start from the coach's day (so starts line up 9:00, 9:30 … not
   // 11:02, 11:32 …), and slots near the edges still get their full length, buffers and time off checked.
-  const pad = (page.bufferBeforeMinutes + page.bufferAfterMinutes + page.durationMinutes) * 60_000
+  const pad = (page.bufferBeforeMinutes + page.bufferAfterMinutes + Math.max(...lengths)) * 60_000
   const hosts = [hostMembershipIds].flat()
   const times = await Promise.all(hosts.map(async (id) => {
     const time = await memberTime(
@@ -367,16 +380,20 @@ async function hostStarts(page: SlotRules, hostMembershipIds: string | string[],
     return time && (time === 'unknown' ? time : { ...time, full: await fullDays(opts.limit, id, time.timezone, from, to, now, opts.ignoreBookingId) })
   }))
   const known = times.filter((t) => t !== null && t !== 'unknown')
-  if (!known.length || known.length < times.length) return { starts: [], calendarUnavailable: times.includes('unknown') }
-  const all = bookableStarts(known.map((t) => t.open).reduce((a, b) => intersect(a, b)), {
-    durationMinutes: page.durationMinutes,
-    bufferBeforeMinutes: page.bufferBeforeMinutes,
-    bufferAfterMinutes: page.bufferAfterMinutes,
-    minNoticeMinutes: page.minNoticeMinutes,
-    now,
-    busy: known.flatMap((t) => t.busy),
+  if (!known.length || known.length < times.length) return lengths.map(() => ({ starts: [], calendarUnavailable: times.includes('unknown') }))
+  const open = known.map((t) => t.open).reduce((a, b) => intersect(a, b))
+  const busy = known.flatMap((t) => t.busy)
+  return lengths.map((durationMinutes) => {
+    const all = bookableStarts(open, {
+      durationMinutes,
+      bufferBeforeMinutes: page.bufferBeforeMinutes,
+      bufferAfterMinutes: page.bufferAfterMinutes,
+      minNoticeMinutes: page.minNoticeMinutes,
+      now,
+      busy,
+    })
+    return { starts: all.filter((s) => s >= from && s <= to && !known.some((t) => t.full.size && t.full.has(localDay(s, t.timezone)))), calendarUnavailable: false }
   })
-  return { starts: all.filter((s) => s >= from && s <= to && !known.some((t) => t.full.size && t.full.has(localDay(s, t.timezone)))), calendarUnavailable: false }
 }
 
 type CoachingSlotInput = { clientId: string; coachId: string; durationMinutes: number; ignoreBookingId?: string }
@@ -677,6 +694,7 @@ async function context(bookingId: string) {
       business: { name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath },
       hostName: profiles.fullName,
       hostEmail: profiles.email,
+      lengths: bookingPages.lengths,
       // Several people can host together (D-095). The main host comes first.
       hostNames: sql<(string | null)[] | null>`(
         select array_agg(p.full_name order by b.main_booking_id nulls first, p.full_name)
@@ -687,6 +705,7 @@ async function context(bookingId: string) {
     .innerJoin(businesses, eq(businesses.id, bookings.businessId))
     .innerJoin(memberships, eq(memberships.id, bookings.hostMembershipId))
     .leftJoin(profiles, eq(profiles.id, memberships.userId))
+    .leftJoin(bookingPages, eq(bookingPages.id, bookings.bookingPageId))
     .where(eq(bookings.id, bookingId))
     .limit(1)
   return row && { ...row, hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: (await workspacePlan(row.booking.businessId)).limits.hideBranding }
@@ -706,6 +725,8 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     guestName: b.guestName,
     start: b.startsAt,
     end: b.endsAt,
+    // Only worth saying when there were others to choose from.
+    lengthMinutes: parseLengths(c.lengths).length ? minutesOf(b) : undefined,
     timeZone: (forGuest ? guestZone(b) : null) ?? c.business.timezone,
     location: forGuest ? guestMeetingDetail(b, c.hosts) : (b.locationDetail ?? b.meetingError),
     manageUrl: forGuest && !b.coachingClientId ? manageUrl(b.id) : undefined,

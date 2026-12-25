@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { formatCents } from '@/lib/booking/policy'
 import type { BookingPageInput } from '@/lib/booking/schemas'
@@ -25,6 +26,7 @@ type Row = {
   slug: string
   description: string | null
   duration_minutes: number
+  lengths: unknown
   location_type: BookingPageInput['locationType']
   price_cents: number | null
   active: boolean
@@ -34,6 +36,8 @@ type Row = {
 }
 
 const locationLabels = { google_meet: 'Google Meet', video_link: 'Video call', zoom: 'Zoom', phone: 'Phone call', in_person: 'In person' } satisfies Record<Row['location_type'], string>
+
+const options = (page: Row) => lengthOptions({ durationMinutes: page.duration_minutes, priceCents: page.price_cents, lengths: page.lengths })
 
 function BookingPageCard({ page, host, publicPath, canEdit, showPrice }: { page: Row; host: string | null; publicPath: string; canEdit: boolean; showPrice: boolean }) {
   const action = canEdit ? 'Edit' : 'View details'
@@ -49,14 +53,14 @@ function BookingPageCard({ page, host, publicPath, canEdit, showPrice }: { page:
       <CardContent className="grid gap-4">
         {canEdit && showPrice && (
           <div className="flex flex-wrap items-baseline gap-1.5">
-            <span className="text-2xl font-semibold tracking-tight tabular-nums">{page.price_cents === null ? 'Free' : formatCents(page.price_cents)}</span>
+            <span className="text-2xl font-semibold tracking-tight tabular-nums">{priceText(options(page)) ?? 'Free'}</span>
             {page.price_cents !== null && <span className="text-muted-foreground text-sm">/ booking</span>}
           </div>
         )}
         <dl className="bg-muted/60 grid grid-cols-2 gap-3 rounded-lg px-3 py-2.5">
           <div>
             <dt className="text-muted-foreground text-xs">Duration</dt>
-            <dd className="mt-0.5 text-sm font-medium">{page.duration_minutes} min</dd>
+            <dd className="mt-0.5 text-sm font-medium">{lengthText(options(page), 'min')}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground text-xs">Meeting type</dt>
@@ -94,7 +98,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const supabase = await createClient()
   const [{ data: all, error }, coaches, shared, { archived: justArchived }] = await Promise.all([
     supabase.from('booking_pages')
-      .select('id, title, slug, description, duration_minutes, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at')
+      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at')
       .eq('business_id', business.id)
       .order('created_at')
       .returns<Row[]>(),
@@ -158,7 +162,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
                   <li key={page.id} className="flex flex-wrap items-center gap-3 py-3">
                     <div className="min-w-0 flex-1 basis-40">
                       <p className="text-sm font-medium break-words">{page.title}</p>
-                      <p className="text-muted-foreground text-xs">{page.duration_minutes} min · {locationLabels[page.location_type]}</p>
+                      <p className="text-muted-foreground text-xs">{lengthText(options(page), 'min')} · {locationLabels[page.location_type]}</p>
                     </div>
                     {canEdit(page) && <RestoreButton id={page.id} title={page.title} />}
                   </li>

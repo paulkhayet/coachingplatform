@@ -616,6 +616,8 @@ export const bookingPages = pgTable(
     title: text('title').notNull(),
     description: text('description'),
     durationMinutes: integer('duration_minutes').notNull(),
+    // The lengths guests choose from (D-100), each with its price. Empty means it has the one length above.
+    lengths: jsonb('lengths').$type<{ minutes: number; priceCents: number | null }[]>().notNull().default([]),
     locationType: locationType('location_type').notNull().default('video_link'),
     // The meeting link, phone instructions or address, shown to the guest once booked.
     locationDetail: text('location_detail'),
@@ -644,6 +646,7 @@ export const bookingPages = pgTable(
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
     check('booking_pages_questions_array', sql`jsonb_typeof(${t.questions}) = 'array'`),
+    check('booking_pages_lengths_array', sql`jsonb_typeof(${t.lengths}) = 'array'`),
     uniqueIndex('booking_pages_business_slug_key').on(t.businessId, t.slug),
     index('booking_pages_host_idx').on(t.hostMembershipId),
     check('booking_pages_slug_format', sql`${t.slug} ~ '^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$'`),

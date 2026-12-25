@@ -10,8 +10,8 @@ describe('bookingRows', () => {
   it('uses the account’s own days and 24-hour times', () => {
     const [headings, row] = bookingRows([booking()], 'America/Los_Angeles')
     expect(row).toHaveLength(headings.length)
-    expect(row.slice(0, 8)).toEqual(['2026-12-24', '19:30', '20:00', 'America/Los_Angeles', 'Intro', 'Jo', 'jo@example.com', '+1 555 010 0199'])
-    expect(row.slice(9)).toEqual(['Confirmed', null, null, '', null, null, null, '2026-12-20'])
+    expect(row.slice(0, 9)).toEqual(['2026-12-24', '19:30', '20:00', '30', 'America/Los_Angeles', 'Intro', 'Jo', 'jo@example.com', '+1 555 010 0199'])
+    expect(row.slice(10)).toEqual(['Confirmed', null, null, '', null, null, null, '2026-12-20'])
   })
 
   it('says who cancelled, what was paid and what they answered', () => {
@@ -19,8 +19,8 @@ describe('bookingRows', () => {
       status: 'cancelled', cancelled_by: 'guest', price_cents: 4550, payment_status: 'refund_failed',
       answers: [{ questionId: 'a', label: 'Topic', value: 'Budget' }, { questionId: 'b', label: 'Days', value: ['Mon', 'Tue'] }],
     })], 'UTC')
-    expect(row[9]).toBe('Cancelled by the guest')
-    expect(row[12]).toBe('Topic: Budget\nDays: Mon, Tue')
-    expect(row.slice(14, 16)).toEqual(['45.50', 'refund failed'])
+    expect(row[10]).toBe('Cancelled by the guest')
+    expect(row[13]).toBe('Topic: Budget\nDays: Mon, Tue')
+    expect(row.slice(15, 17)).toEqual(['45.50', 'refund failed'])
   })
 })

@@ -7,6 +7,7 @@ import { Avatar } from '@/components/ui/avatar'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { forwardOldLink } from '@/lib/booking/forward'
+import { lengthOptions, lengthText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { hostPreview } from '@/lib/booking/preview'
 import { listPublicPages } from '@/lib/booking/server'
@@ -72,7 +73,7 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
               <Card className="hover:border-primary/50 transition-colors">
                 <CardHeader>
                   <CardTitle>{p.title}</CardTitle>
-                  <CardDescription className="flex items-center gap-1.5"><Clock className="size-3.5" /> {p.durationMinutes} minutes</CardDescription>
+                  <CardDescription className="flex items-center gap-1.5"><Clock className="size-3.5" /> {lengthText(lengthOptions(p))}</CardDescription>
                 </CardHeader>
                 {p.description && <CardContent className="text-muted-foreground text-sm">{p.description}</CardContent>}
               </Card>

@@ -1,0 +1,2 @@
+ALTER TABLE "booking_pages" ADD COLUMN "lengths" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "booking_pages" ADD CONSTRAINT "booking_pages_lengths_array" CHECK (jsonb_typeof("booking_pages"."lengths") = 'array');
