@@ -21,7 +21,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - D-104
 - [x] 7. **Approve bookings first.** An event type can ask the host to say yes. A request holds the time, the guest is told it isn't confirmed yet, and the host accepts or declines from the app or the email. Requests nobody answers run out before the meeting, and the guest is told. On paid event types nobody is charged for a request that's declined or runs out.
   - Done, D-105. “Accept each booking yourself” on an event type turns bookings into requests. Accept or decline in the app, or from a button in the email that works without signing in. The real Stripe page wasn’t opened for this one: the only connected test account on dev is Coach Paul’s, so payment after accepting is covered by tests with Stripe faked. Worth one try with a test card.
-- [ ] 8. **Book for a guest.** The host adds a booking themselves, for example after a phone call, by picking a free time and entering the guest's name and email. The guest gets the usual confirmation and can move or cancel it. The host isn't asked to pay.
+- [x] 8. **Book for a guest.** The host adds a booking themselves, for example after a phone call, by picking a free time and entering the guest's name and email. The guest gets the usual confirmation and can move or cancel it. The host isn't asked to pay.
+  - Done, D-106. “Book for a guest” on the Bookings page: pick the event type, a free time, and the guest’s name and email.
 - [ ] 9. **Pre-filled links.** `?name=` and `?email=` on a booking link or embed fill in the guest's details, which they can still change. Nothing is booked or sent until they press the button.
 - [ ] 10. **The host's own color** (Pro and Team) on booking pages, embeds and guest emails. Text on it stays readable whatever color they pick, in light and dark.
 - [ ] 11. **Small fixes.** Email a host when an owner or administrator cancels their booking. Try failed Zoom changes again, the way Google Calendar ones are (D-092). Add `/favicon.ico`.
@@ -72,6 +73,10 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - A guest can cancel a booking the host accepted, but can’t move it, because the host agreed to that one time. The host can still move it.
 - Accepting bookings first doesn’t work with group events. The form hides it for them.
 - Anyone who has the host’s email can answer the request from its link, without signing in. The email says not to forward it.
+- A booking the host adds is free, even on a paid event type. The page says so, and to collect the money themselves.
+- The host isn’t asked the event type’s questions for guests, because they often won’t know the answers. A phone call still needs the guest’s number.
+- On event types where the host accepts each booking, a guest the host booked can cancel but not move it, the same as any other booking there.
+- A host who books a guest themselves only gets the “New booking” email if they need it to put the booking on their calendar, so not when Google Calendar is connected.
 
 ## Noticed
 

@@ -173,9 +173,9 @@ export function invitedEmail(d: CallDetails, kind: 'booked' | 'moved' | 'cancell
   return { subject: copy.subject, ...render(copy.heading, [copy.line], rows, undefined, footer + (kind === 'cancelled' ? '' : fileFooter(d)), brandOf(d)) }
 }
 
-export function hostNewBooking(d: CallDetails & { guestEmail: string | null; staffBooked?: boolean; extras: [string, string][] }): EmailMessage {
+export function hostNewBooking(d: CallDetails & { guestEmail: string | null; staffBooked?: boolean; /** Who booked it for the guest (D-106). */ addedBy?: string; extras: [string, string][] }): EmailMessage {
   const subject = `New booking: ${d.title} with ${d.guestName}`
-  return { subject, ...render(d.staffBooked ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
+  return { subject, ...render(d.staffBooked || d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
 }
 
 /**

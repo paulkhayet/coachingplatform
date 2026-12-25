@@ -730,6 +730,8 @@ export const bookings = pgTable(
     needsApproval: boolean('needs_approval').notNull().default(false),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     lapseToldAt: timestamp('lapse_told_at', { withTimezone: true }),
+    // Who booked it for the guest, when they didn't do it themselves (D-106).
+    addedBy: uuid('added_by').references(() => profiles.id, { onDelete: 'set null' }),
     paymentStatus: text('payment_status', { enum: PAYMENT_STATUSES }).notNull().default('not_required'),
     priceCents: integer('price_cents'),
     stripeAccountId: text('stripe_account_id'),
@@ -798,6 +800,7 @@ export const bookings = pgTable(
     uniqueIndex('bookings_checkout_session_key').on(t.stripeCheckoutSessionId),
     check('bookings_status', sql`${t.status} in ('requested', 'pending_payment', 'confirmed', 'cancelled', 'expired')`),
     check('bookings_request', sql`${t.status} <> 'requested' or (${t.needsApproval} and ${t.holdExpiresAt} is not null and ${t.places} is null and ${t.sessionId} is null and ${t.coachingClientId} is null)`),
+    index('bookings_added_by_idx').on(t.addedBy).where(sql`${t.addedBy} is not null`),
     index('bookings_lapsed_requests_idx').on(t.holdExpiresAt).where(sql`${t.status} = 'expired' and ${t.needsApproval} and ${t.lapseToldAt} is null and ${t.mainBookingId} is null`),
     check('bookings_payment_status', sql`${t.paymentStatus} in ('not_required', 'pending', 'paid', 'refunded', 'refund_failed')`),
     check('bookings_cancellation_note', sql`${t.cancellationNote} is null or (${t.status} = 'cancelled' and char_length(${t.cancellationNote}) between 1 and 500)`),

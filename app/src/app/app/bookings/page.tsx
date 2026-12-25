@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Form from 'next/form'
 import Link from 'next/link'
-import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, List, Search, TriangleAlert, Video } from 'lucide-react'
+import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, List, Plus, Search, TriangleAlert, Video } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -205,11 +205,15 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const fillWindow = display === 'week'
   return (
     <div className={cn('grid gap-6', fillWindow && 'md:flex md:h-[calc(100svh-7.5rem)] md:min-h-[34rem] md:flex-col')}>
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Bookings</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          {mine ? `Everything people have booked with you, across your accounts. Times are in your time zone (${zone}).` : personal ? `What people have booked with you. Times are in your time zone (${zone}).` : `Bookings${coaching ? ' and coaching sessions' : ''} for ${business.name}. Times are in the business time zone (${zone}).`}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <h1 className="text-2xl font-semibold tracking-tight">Bookings</h1>
+          <p className="text-muted-foreground mt-1 text-sm">
+            {mine ? `Everything people have booked with you, across your accounts. Times are in your time zone (${zone}).` : personal ? `What people have booked with you. Times are in your time zone (${zone}).` : `Bookings${coaching ? ' and coaching sessions' : ''} for ${business.name}. Times are in the business time zone (${zone}).`}
+          </p>
+        </div>
+        {/* It books into the account that’s open. */}
+        {!mine && <Button asChild variant="outline"><Link href="/app/bookings/new"><Plus aria-hidden="true" /> Book for a guest</Link></Button>}
       </div>
       {multiBusiness && (
         <nav className="bg-muted flex w-fit gap-1 rounded-lg p-1 text-sm" aria-label="Which bookings">

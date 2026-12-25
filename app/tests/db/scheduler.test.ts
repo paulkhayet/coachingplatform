@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { acceptRequest, afterConfirmed, answerUrl, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, checkoutForRequest, closeRequest, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, requestFromLink, rescheduleBooking, retryCalendarChanges, sendDueReminders, tellLapsedRequests, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { acceptRequest, afterConfirmed, answerUrl, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, checkoutForRequest, closeRequest, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, requestFromLink, rescheduleBooking, retryCalendarChanges, sendDueReminders, tellLapsedRequests, timesToBook, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
 import { allow } from '@/lib/rate-limit'
@@ -1188,6 +1188,112 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       const { booked } = await bookAction(pam.slug, pam.pageSlug, true, {}, form)
       expect(booked).toMatchObject({ request: { answerBy: expect.any(Date) }, booking: { locationDetail: null } })
       expect(JSON.stringify(booked)).not.toContain('Secret number')
+    })
+  })
+
+  describe('booking for a guest (D-106)', () => {
+    let hana: Person
+    let ren: Person
+    beforeAll(async () => {
+      hana = await person('Hana Sato')
+      ren = await person('Ren Cho')
+      // What guests get is stricter: two days' notice, one a day, a week ahead, and a price.
+      await sql`UPDATE public.booking_pages SET min_notice_minutes = 2880, window_days = 7, max_per_day = 1, price_cents = 5000, location_type = 'phone' WHERE id = ${hana.page}`
+    })
+    afterEach(async () => {
+      await sql`DELETE FROM public.bookings WHERE business_id = ${hana.account}`
+      await sql`UPDATE public.booking_pages SET needs_approval = false, places = NULL WHERE id = ${hana.page}`
+    })
+    const pub = async () => (await findPublicPage(hana.slug, hana.pageSlug))!
+    const input = (at: string, email = 'gus@example.com') => ({ start: at, name: 'Gus', email, phone: '+1 555 010 0000', notes: '', timezone: '', website: '' }) as Parameters<typeof bookCall>[1]
+    const add = async (at: string, email?: string, by = hana.id) => bookCall(await pub(), input(at, email), { answers: [], addedBy: { userId: by } }, now)
+    const added = async (...args: Parameters<typeof add>) => { const r = await add(...args); if (!r.ok) throw new Error(r.reason); return r.bookingId }
+
+    it('takes any free time, whatever guests are limited to, and asks nobody to pay', async () => {
+      const free = (await timesToBook((await pub()).page, undefined, now)).starts.map((d) => d.toISOString())
+      expect(free).toContain('2031-06-02T11:00:00.000Z')
+      expect(free).toContain('2031-07-15T10:00:00.000Z')
+      const id = await added('2031-06-02T11:00:00Z')
+      expect(await saved(id)).toMatchObject({ status: 'confirmed', added_by: hana.id, payment_status: 'not_required', price_cents: null, stripe_account_id: null, guest_timezone: null, needs_approval: false })
+      expect(outside.checkout).not.toHaveBeenCalled()
+      // A second one the same day, though guests would only get one.
+      await added('2031-06-02T12:00:00Z')
+      await added('2031-07-15T10:00:00Z', 'far@example.com')
+      // But never on top of another booking, or in the past.
+      expect(await add('2031-06-02T11:00:00Z', 'late@example.com')).toEqual({ ok: false, reason: 'taken' })
+      expect(await add('2031-06-02T07:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      expect((await timesToBook((await pub()).page, undefined, now)).starts.map((d) => d.toISOString())).not.toContain('2031-06-02T11:00:00.000Z')
+    })
+
+    it('lets only one of two people booking the same time at once have it', async () => {
+      const both = await Promise.all([add('2031-06-03T10:00:00Z', 'a@example.com'), add('2031-06-03T10:00:00Z', 'b@example.com')])
+      expect(both.filter((r) => r.ok)).toHaveLength(1)
+    })
+
+    it('sends the guest the usual confirmation, and a link that works', async () => {
+      const id = await added('2031-06-04T10:00:00Z')
+      const email = emailTo('gus@example.com')!
+      expect(email.subject).toContain('Booked: ')
+      expect(email.text).toContain('Reschedule or cancel: ')
+      expect(email.text).not.toMatch(/\$|paid/)
+      expect(await rescheduleBooking(id, new Date('2031-06-05T10:00:00Z'), now)).toEqual({ ok: true })
+      expect(await cancelBooking(id, 'guest', now)).toEqual({ ok: true, refund: 'not_paid', refundFailed: false })
+    })
+
+    it('says who booked it, and only emails a host who booked it themselves to update their calendar', async () => {
+      await added('2031-06-04T10:00:00Z')
+      // No Google Calendar here, so the file in this email is how it gets on theirs.
+      expect(emailTo(hana.email)).toMatchObject({ text: expect.stringContaining('You booked this for Gus.'), attachments: [expect.anything()] })
+      outside.sendEmail.mockClear()
+      await added('2031-06-05T10:00:00Z', undefined, ren.id)
+      expect(emailTo(hana.email)!.text).toContain('Ren Cho booked this for Gus.')
+
+      await connectGoogle(hana)
+      outside.createBookingEvent.mockResolvedValue({ id: 'evt_added', meetLink: null })
+      outside.sendEmail.mockClear()
+      await added('2031-06-06T10:00:00Z')
+      expect(outside.sendEmail.mock.calls.map((c) => c[0])).not.toContain(hana.email)
+      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${hana.id}`
+      outside.createBookingEvent.mockReset()
+    })
+
+    it('doesn’t ask the host to approve their own booking, but keeps the time they agreed to', async () => {
+      await sql`UPDATE public.booking_pages SET needs_approval = true WHERE id = ${hana.page}`
+      const id = await added('2031-06-04T10:00:00Z')
+      expect(await saved(id)).toMatchObject({ status: 'confirmed', needs_approval: true, approved_at: now })
+      expect(emailTo('gus@example.com')!.text).toContain('Cancel this booking: ')
+      expect(await rescheduleBooking(id, new Date('2031-06-05T10:00:00Z'), now)).toEqual({ ok: false, reason: 'closed' })
+    })
+
+    it('gives them a place at a group event, up to the last one', async () => {
+      await sql`UPDATE public.booking_pages SET places = 2 WHERE id = ${hana.page}`
+      const [a, b] = [await added('2031-06-04T10:00:00Z', 'a@example.com'), await added('2031-06-04T10:00:00Z', 'b@example.com')]
+      const [first, second] = [await saved(a), await saved(b)]
+      expect(second.session_id).toBe(first.session_id)
+      expect([first.added_by, (await saved(first.session_id as string)).added_by]).toEqual([hana.id, null])
+      expect(await add('2031-06-04T10:00:00Z', 'c@example.com')).toEqual({ ok: false, reason: 'taken' })
+    })
+
+    it('gives it to the person chosen when a team takes turns', async () => {
+      const biz = await as(sql, hana.id, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_business('Turns', 'turns') AS id`)[0].id)
+      await sql`UPDATE public.businesses SET timezone = 'UTC' WHERE id = ${biz}`
+      const [{ id: page }] = await sql`INSERT INTO public.booking_pages (business_id, slug, title, duration_minutes, location_type) VALUES (${biz}, 'chat', 'Chat', 30, 'phone') RETURNING id`
+      const members: string[] = []
+      for (const p of [ren, await person('Sol Vega')]) {
+        const [m] = await sql`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${biz}, ${p.id}, 'coach', true) RETURNING id`
+        await sql`INSERT INTO public.booking_page_hosts (booking_page_id, business_id, membership_id) VALUES (${page}, ${biz}, ${m.id})`
+        members.push(m.id)
+      }
+      const turns = (await findPublicPage('turns', 'chat'))!
+      const to = async (host: string | undefined, at: string) => bookCall(turns, input(at), { answers: [], addedBy: { userId: hana.id, host } }, now)
+      for (const at of ['2031-06-04T10:00:00Z', '2031-06-04T11:00:00Z', '2031-06-04T12:00:00Z']) expect(await to(members[1], at)).toMatchObject({ ok: true })
+      expect([...(await sql`SELECT DISTINCT host_membership_id AS host FROM public.bookings WHERE business_id = ${biz}`)]).toEqual([{ host: members[1] }])
+      // They're busy now, even though someone else isn't.
+      expect(await to(members[1], '2031-06-04T10:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      expect((await timesToBook(turns.page, members[1], now)).starts.map((d) => d.toISOString())).not.toContain('2031-06-04T10:00:00.000Z')
+      expect((await timesToBook(turns.page, undefined, now)).starts.map((d) => d.toISOString())).toContain('2031-06-04T10:00:00.000Z')
+      expect(await to(undefined, '2031-06-04T10:00:00Z')).toMatchObject({ ok: true })
+      await sql`DELETE FROM public.businesses WHERE id = ${biz}`
     })
   })
 

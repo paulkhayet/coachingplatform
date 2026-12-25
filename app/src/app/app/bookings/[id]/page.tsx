@@ -40,6 +40,8 @@ type Row = {
   status: BookingStatus
   needs_approval: boolean
   approved_at: string | null
+  /** Who booked it for the guest (D-106). */
+  added_by: string | null
   hold_expires_at: string | null
   payment_status: string
   price_cents: number | null
@@ -66,7 +68,7 @@ type Row = {
   business: { name: string; timezone: string; kind: 'personal' | 'business' } | null
 }
 
-const COLUMNS = 'id, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, main_booking_id, business:businesses(name, timezone, kind)'
+const COLUMNS = 'id, added_by, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, main_booking_id, business:businesses(name, timezone, kind)'
 
 type Guest = Pick<Row, 'id' | 'guest_name' | 'guest_email' | 'guest_phone' | 'payment_status' | 'cancelled_by'> & { status: 'confirmed' | 'cancelled' | 'pending_payment' }
 
@@ -97,6 +99,8 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   // Who has a place in a group session (D-102), and who gave theirs up.
   const { data: guests } = b.places ? await supabase.from('bookings').select('id, guest_name, guest_email, guest_phone, payment_status, cancelled_by, status').eq('session_id', b.id).in('status', ['confirmed', 'cancelled', 'pending_payment']).order('created_at').returns<Guest[]>() : { data: null }
   const coming = (guests ?? []).filter((g) => g.status === 'confirmed')
+
+  const { data: adder } = b.added_by && b.added_by !== user.id ? await supabase.from('profiles').select('full_name').eq('id', b.added_by).maybeSingle<{ full_name: string | null }>() : { data: null }
 
   const now = new Date()
   const start = new Date(b.starts_at)
@@ -162,6 +166,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
           {b.places && (guests ?? []).some((g) => g.payment_status === 'refund_failed') && ' Some refunds didn’t go through, so make those in Stripe.'}
         </AlertDescription></Alert>
       )}
+      {done === 'added' && upcoming && <Alert variant="success"><AlertDescription>{b.title} is booked, and we’ve emailed {b.guest_name} the confirmation.</AlertDescription></Alert>}
       {done === 'accepted' && (upcoming || unpaid) && <Alert variant="success"><AlertDescription>{upcoming ? `You accepted this, and we’ve emailed ${b.guest_name} the confirmation.` : `You accepted this, and we’ve emailed ${b.guest_name} a link to pay ${price}.`}</AlertDescription></Alert>}
       {done === 'declined' && cancelled && <Alert variant="success"><AlertDescription>You declined this, and we’ve emailed {b.guest_name}. The time is free again.</AlertDescription></Alert>}
       {done === 'moved' && upcoming && <Alert variant="success"><AlertDescription>This booking has a new time, and we’ve emailed {b.guest_name}.</AlertDescription></Alert>}
@@ -205,9 +210,9 @@ export default async function BookingDetailPage({ params, searchParams }: { para
             {payment && <Detail label="Payment">{b.payment_status === 'refund_failed' && <TriangleAlert className="text-warning mr-1 inline size-4 align-text-bottom" aria-hidden="true" />}{payment}</Detail>}
             {(b.answers ?? []).map((a) => <Detail key={a.questionId} label={a.label} wide>{formatAnswer(a.value)}</Detail>)}
             {b.guest_notes && <Detail label={`Note from ${firstName}`} wide>{b.guest_notes}</Detail>}
-            <Detail label={b.places ? 'First booked' : b.needs_approval ? 'Requested' : 'Booked'}>{moment(b.created_at)}</Detail>
+            <Detail label={b.places ? 'First booked' : b.needs_approval && !b.added_by ? 'Requested' : 'Booked'}>{moment(b.created_at)}{b.added_by && ` by ${b.added_by === user.id ? 'you' : adder?.full_name ?? 'someone on your team'}`}</Detail>
             {upcoming && b.google_event_id && <Detail label="Google Calendar">Added</Detail>}
-            {b.approved_at && <Detail label="Accepted">{moment(b.approved_at)}</Detail>}
+            {b.approved_at && !b.added_by && <Detail label="Accepted">{moment(b.approved_at)}</Detail>}
             {cancelled && b.cancelled_at && <Detail label={!neverBooked ? 'Cancelled' : b.cancelled_by === 'guest' ? 'Taken back' : 'Declined'}>{moment(b.cancelled_at)}{b.cancelled_by === 'guest' ? (b.places ? ', when the last guest cancelled' : ` by ${b.guest_name}`) : personal && b.cancelled_by ? ' by you' : b.cancelled_by ? ' by the host or an administrator' : ''}</Detail>}
             {b.cancellation_note && <Detail label={`Message sent to ${b.places ? 'everyone' : firstName}`} wide>{b.cancellation_note}</Detail>}
           </dl>
