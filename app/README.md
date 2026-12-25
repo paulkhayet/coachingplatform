@@ -81,7 +81,7 @@ Import the GitHub repository, set **Root Directory** to `app`, and add the envir
 
 ### Plans
 
-Prices and what each plan includes are set in `src/lib/billing/plans.ts`; the products and prices in Stripe are created from it at the first checkout. A personal account can buy Pro ($49, D-083). A business can buy Team, one seat per person ($49 for the first person, $39 for each one after, D-086). Both are single payments, recorded in `licenses`. Nobody can join a team that has no seat free. Everyone can charge for bookings; on Free we keep 1% of each payment as a Stripe application fee (`FREE_FEE_PERCENT`, D-124), and return it when a guest is refunded. A full refund in the Stripe Dashboard ends what that payment bought; nothing already set up breaks, and nobody is removed.
+Prices and what each plan includes are set in `src/lib/billing/plans.ts`; the products and prices in Stripe are created from it at the first checkout. A personal account can buy Pro ($49, D-083). A business can buy Team, one seat per person ($49 for the first person, $24 for each one after, D-086, D-125). Both are single payments, recorded in `licenses`. Nobody can join a team that has no seat free. Everyone can charge for bookings; on Free we keep 1% of each payment as a Stripe application fee (`FREE_FEE_PERCENT`, D-124), and return it when a guest is refunded. A full refund in the Stripe Dashboard ends what that payment bought; nothing already set up breaks, and nobody is removed.
 
 To give a plan away, add a row by hand. For a team of five:
 

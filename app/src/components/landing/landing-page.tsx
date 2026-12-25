@@ -3,14 +3,16 @@ import { ArrowRight, CalendarClock, CalendarX2, Check, ChevronDown, Globe, Link2
 import { Mark } from '@/components/brand'
 import { SiteHeader, homeWidth } from '@/components/site-frame'
 import { Button } from '@/components/ui/button'
-import { FREE_FEE_PERCENT, PRO, TEAM, seatsCents } from '@/lib/billing/plans'
+import { FREE_FEE_PERCENT, PRO, TEAM } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
 import { cn } from '@/lib/utils'
+import { PlanPrice } from './plan-price'
+import { TeamPrice } from './team-price'
 import { BookingPagePreview, BookingsPreview, ConfirmationPreview, EventTypesPreview } from './product-previews'
 
 // The home page (D-084, D-086): a scheduling link that’s free, or a single payment for Pro (one person) or Team
 // (a payment per person). It only promises what works today. It’s made from the same parts as the app and follows
-// its light and dark mode (D-117), and nothing on it needs a script. Its type, buttons and spacing are bigger than
+// its light and dark mode (D-117). Only choosing a team's size needs a script; without one it shows an example. Its type, buttons and spacing are bigger than
 // the app's, the sizes the first home page had (D-121).
 
 const steps = [
@@ -40,6 +42,8 @@ function faqs(price: string, extraPrice: string, googleOpen: boolean): [string, 
     ['Can I leave whenever I want?', 'Yes. You can download all your bookings as a spreadsheet and delete your account yourself, in Settings.'],
   ]
 }
+
+const planNote = 'text-muted-foreground text-sm leading-[1.7] text-pretty'
 
 type Icon = React.ComponentType<{ className?: string }>
 
@@ -74,7 +78,7 @@ function Points({ items }: { items: { icon: Icon; title: string; text: string }[
   )
 }
 
-function Plan({ icon: Icon, name, about, price, unit, note, button, href, includes, items, featured = false }: { icon: Icon; name: string; about: string; price: string; unit?: string; note: string; button: string; href: string; includes: string; items: string[]; featured?: boolean }) {
+function Plan({ icon: Icon, name, about, children, button, href, includes, items, featured = false }: { icon: Icon; name: string; about: string; /** The price, and a line about it. */ children: React.ReactNode; button: string; href: string; includes: string; items: string[]; featured?: boolean }) {
   return (
     <article className={cn('bg-card grid grid-cols-1 content-start gap-6 rounded-2xl border p-7 shadow-xs sm:max-lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:max-lg:gap-8 sm:px-7.5 sm:py-8 lg:row-span-2 lg:grid-rows-subgrid', featured && 'border-primary ring-primary/15 ring-4')}>
       <div className="grid grid-cols-1 content-start gap-5 lg:grid-rows-[auto_1fr_auto]">
@@ -86,10 +90,7 @@ function Plan({ icon: Icon, name, about, price, unit, note, button, href, includ
           </div>
           <p className="text-muted-foreground text-sm leading-[1.7] text-pretty">{about}</p>
         </div>
-        <div className="grid content-start gap-3">
-          <p className="flex flex-wrap items-baseline gap-x-2"><span className="text-[3.5625rem] leading-none font-semibold tracking-[-0.045em]"><span className="mr-0.5 align-[0.95em] text-[0.4em] leading-none tracking-normal">$</span>{price.replace('$', '')}</span>{unit && <span className="text-muted-foreground text-sm">{unit}</span>}</p>
-          <p className="text-muted-foreground text-sm leading-[1.7] text-pretty">{note}</p>
-        </div>
+        <div className="grid grid-cols-1 content-start gap-3">{children}</div>
         <Button asChild size="lg" variant={featured ? 'default' : 'outline'} className="h-12"><Link href={href}>{button}</Link></Button>
       </div>
       <div className="grid grid-cols-1 content-start gap-5 text-sm max-sm:border-t max-sm:pt-6 lg:border-t lg:pt-6">
@@ -183,9 +184,17 @@ export function LandingPage() {
           <div className={homeWidth}>
             <Heading centered kicker="Pricing" title="Free, or pay once.">There’s no monthly plan. Start free, and pay once if you want more from it, for yourself or your team.</Heading>
             <div className="mt-10 grid gap-5 sm:mt-12 lg:grid-cols-3 lg:grid-rows-[auto_auto] lg:gap-y-0">
-              <Plan icon={Link2} name="Free" about="Everything you need to share a link and get booked." price="$0" note="No card needed" button="Get your free link" href="/sign-up" includes="What’s included" items={freeIncludes} />
-              <Plan featured icon={Sparkles} name={PRO.name} about="For one person with more than one kind of meeting." price={price} unit="once" note="One payment. It isn’t a subscription." button="Start free, upgrade inside" href="/sign-up" includes="Everything in Free, plus" items={proIncludes} />
-              <Plan icon={Users} name={TEAM.name} about="For a business where several people take bookings." price={firstPrice} unit="once, for the first person" note={`Then ${extraPrice} for each person after. A team of ${EXAMPLE_TEAM} pays ${formatCents(seatsCents(0, EXAMPLE_TEAM))}, once.`} button="Set up your team" href={TEAM_SIGN_UP} includes="Everything in Pro, plus" items={teamIncludes} />
+              <Plan icon={Link2} name="Free" about="Everything you need to share a link and get booked." button="Get your free link" href="/sign-up" includes="What’s included" items={freeIncludes}>
+                <PlanPrice price="$0" />
+                <p className={planNote}>No card needed</p>
+              </Plan>
+              <Plan featured icon={Sparkles} name={PRO.name} about="For one person with more than one kind of meeting." button="Start free, upgrade inside" href="/sign-up" includes="Everything in Free, plus" items={proIncludes}>
+                <PlanPrice price={price} unit="once" />
+                <p className={planNote}>One payment. It isn’t a subscription.</p>
+              </Plan>
+              <Plan icon={Users} name={TEAM.name} about="For a business where several people take bookings." button="Set up your team" href={TEAM_SIGN_UP} includes="Everything in Pro, plus" items={teamIncludes}>
+                <TeamPrice start={EXAMPLE_TEAM} />
+              </Plan>
             </div>
             <p className="text-muted-foreground mt-6 text-center text-xs">Prices in US dollars, before any sales tax.</p>
           </div>

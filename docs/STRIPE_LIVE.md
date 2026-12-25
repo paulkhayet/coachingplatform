@@ -4,7 +4,7 @@ schedulefa.st runs on Stripe’s test mode, so no real money moves yet. This is 
 
 Two things use Stripe:
 
-- **People paying us** for Pro ($49) or Team ($49 for the first person, $39 for each one after).
+- **People paying us** for Pro ($49) or Team ($49 for the first person, $24 for each one after).
 - **Guests paying hosts** for bookings, through the host’s own Stripe account. Stripe calls this Connect.
 
 | Step | Who | When |
@@ -35,7 +35,7 @@ Our notes from 2026-11-06 say an identity document and a final confirmation were
 
 If Stripe asks what you sell, you can use this:
 
-> schedulefa.st is online scheduling software. People share a booking link and guests pick a time. We sell a one-time license: $49 for one person, or $49 plus $39 for each additional person for teams. Hosts can also connect their own Stripe account to charge their guests directly. On our free plan we take a 1% fee on those payments; with a paid license we take none.
+> schedulefa.st is online scheduling software. People share a booking link and guests pick a time. We sell a one-time license: $49 for one person, or $49 plus $24 for each additional person for teams. Hosts can also connect their own Stripe account to charge their guests directly. On our free plan we take a 1% fee on those payments; with a paid license we take none.
 
 ## 2. Finish the Connect setup
 

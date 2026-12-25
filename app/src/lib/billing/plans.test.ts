@@ -20,11 +20,11 @@ describe('plans', () => {
     expect(feeCents(4500, planLimits('pro').feePercent)).toBe(0)
   })
 
-  it('charges $49 for the first person and $39 for everyone after', () => {
+  it('charges $49 for the first person and $24 for everyone after (D-125)', () => {
     expect(seatsCents(0, 1)).toBe(PRO.cents)
-    expect(seatsCents(0, 2)).toBe(8800)
-    expect(seatsCents(0, 5)).toBe(20500)
-    expect(seatsCents(0, 10)).toBe(40000)
+    expect(seatsCents(0, 2)).toBe(7300)
+    expect(seatsCents(0, 5)).toBe(14500)
+    expect(seatsCents(0, 10)).toBe(26500)
     // Growing costs the same as having bought them together.
     expect(seatsCents(0, 3) + seatsCents(3, 10)).toBe(seatsCents(0, 10))
     expect(seatsCents(1, 2)).toBe(TEAM.extra.cents)

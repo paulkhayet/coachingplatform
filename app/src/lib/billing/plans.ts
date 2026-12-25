@@ -13,7 +13,7 @@ export const PRO = { name: 'Pro', cents: 4900, lookupKey: 'schedulefast_pro_life
 export const TEAM = {
   name: 'Team',
   first: { cents: 4900, lookupKey: 'schedulefast_team_first_lifetime' },
-  extra: { cents: 3900, lookupKey: 'schedulefast_team_extra_lifetime' },
+  extra: { cents: 2400, lookupKey: 'schedulefast_team_extra_lifetime' },
 }
 
 /** What we keep of each payment guests make to an account on Free, in percent (D-124). Pro and Team keep it all. */

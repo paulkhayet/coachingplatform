@@ -489,10 +489,10 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     it('adds up what a team bought, and what it was given', async () => {
       expect(await plan()).toMatchObject({ plan: 'free', seats: 1, bought: [] })
       expect(await checkCanInvite(team, 'ada@seats.test')).toContain('Get Team')
-      await buy('evt_team_1', session('cs_team_1', '2', 8800))
-      await buy('evt_team_1b', session('cs_team_1', '2', 8800))
-      expect(await plan()).toMatchObject({ plan: 'team', seats: 2, bought: [{ amountCents: 8800, seats: 2 }], limits: { people: 2, bookingPages: null, feePercent: 0, zoom: true, teamDashboard: false } })
-      await buy('evt_team_2', session('cs_team_2', '1', 3900))
+      await buy('evt_team_1', session('cs_team_1', '2', 7300))
+      await buy('evt_team_1b', session('cs_team_1', '2', 7300))
+      expect(await plan()).toMatchObject({ plan: 'team', seats: 2, bought: [{ amountCents: 7300, seats: 2 }], limits: { people: 2, bookingPages: null, feePercent: 0, zoom: true, teamDashboard: false } })
+      await buy('evt_team_2', session('cs_team_2', '1', 2400))
       expect(await plan()).toMatchObject({ seats: 3, bought: [{ seats: 1 }, { seats: 2 }] })
       // The way plans were given away before licenses had seats. An old subscription counts for nothing.
       await sql`INSERT INTO public.workspace_subscriptions (business_id, livemode, source, plan, status, seats) VALUES (${team}, true, 'complimentary', 'team', 'active', 5)`
@@ -506,7 +506,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     })
 
     it('never records a purchase without knowing how many seats it was for', async () => {
-      for (const seats of [undefined, '0', 'three', '9999']) await expect(buy(`evt_team_bad_${seats}`, session('cs_team_bad', seats, 3900))).rejects.toThrow(/how many seats/)
+      for (const seats of [undefined, '0', 'three', '9999']) await expect(buy(`evt_team_bad_${seats}`, session('cs_team_bad', seats, 2400))).rejects.toThrow(/how many seats/)
       await expect(sql`INSERT INTO public.licenses (business_id, product, seats, source, livemode) VALUES (${team}, 'pro', 2, 'complimentary', false)`).rejects.toThrow(/licenses_seats/)
       expect(await plan()).toMatchObject({ seats: 3 })
     })
