@@ -1,7 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ChosenTime } from '@/components/booking/chosen-time'
 import { TimeGrid } from '@/components/booking/time-grid'
 import { timeZoneLabel } from '@/lib/time-zones'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -18,8 +18,7 @@ export function AddBookingForm({ starts, tz, askPhone, action }: { starts: strin
   const { errors, values } = state
   return (
     <form action={formAction} className="grid gap-4">
-      <button type="button" onClick={() => setChosen(null)} className="text-muted-foreground flex items-center gap-1 justify-self-start text-sm hover:underline"><ArrowLeft className="size-4" aria-hidden="true" /> Pick a different time</button>
-      <p className="text-sm"><span className="font-medium">{at}</span> ({timeZoneLabel(tz)})</p>
+      <ChosenTime title={at} onChange={() => setChosen(null)}>{timeZoneLabel(tz)}</ChosenTime>
       <TextField id="guest-name" name="name" required autoComplete="off" label="Guest’s name" maxLength={120} defaultValue={values?.name} error={errors?.name} />
       <TextField id="guest-email" name="email" required autoComplete="off" type="email" label="Guest’s email" defaultValue={values?.email} error={errors?.email} />
       {askPhone && <TextField id="guest-phone" name="phone" required autoComplete="off" type="tel" label="Guest’s phone number" maxLength={40} defaultValue={values?.phone} error={errors?.phone} />}

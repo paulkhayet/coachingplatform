@@ -11,12 +11,15 @@ import { Button } from '@/components/ui/button'
 import { PhoneLink } from '@/components/phone-link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { AnswerRequest } from '@/components/booking/answer-request'
+import { Dots } from '@/components/booking/booking-list'
+import { WhenRow } from '@/components/booking/when-row'
 import { PageHeader } from '@/components/ui/page-header'
 import type { BookingAnswer, BookingStatus } from '@/db/schema'
 import { placesTaken } from '@/lib/booking/group'
 import { byText, isLink } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange } from '@/lib/booking/policy'
 import { formatAnswer } from '@/lib/booking/questions'
+import { timeRange } from '@/lib/booking/when'
 import { LOCATION_TYPES } from '@/lib/booking/schemas'
 import { manageUrl, timesToMoveTo } from '@/lib/booking/server'
 import { canChangeBooking } from '@/lib/roles'
@@ -25,6 +28,7 @@ import { isTimeZone } from '@/lib/time-zones'
 import { requireWorkspace } from '@/lib/workspace'
 import { acceptAsHost, cancelAsHost, declineAsHost, moveAsHost } from '../actions'
 import { CancelForm } from './cancel-form'
+import { Change } from './change'
 import { MoveForm } from './move-form'
 
 export const metadata: Metadata = { title: 'Booking' }
@@ -124,15 +128,15 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   // Your own calendar is the one you can do something about.
   const syncError = hosting.find((h) => h.host_user_id === user.id)?.calendar_sync_error ?? b.calendar_sync_error
 
-  const when = (timeZone: string) => {
-    const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(start)
-    const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })
-    const zone = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' }).formatToParts(start).find((p) => p.type === 'timeZoneName')?.value ?? timeZone
-    return `${day}\n${time.format(start)} – ${time.format(end)} ${zone}`
+  const inZone = (timeZone: string) => {
+    const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric' }).format(start)
+    return { day, text: timeRange(start, end, timeZone, { zone: true }) }
   }
   const moment = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: b.business!.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
-  const hostTime = when(b.business.timezone)
-  const guestTime = isTimeZone(b.guest_timezone) ? when(b.guest_timezone) : null
+  const here = inZone(b.business.timezone)
+  const there = isTimeZone(b.guest_timezone) ? inZone(b.guest_timezone) : null
+  // Their own time, and their own day when that's different too.
+  const guestTime = there && there.text !== here.text ? `${there.day === here.day ? '' : `${there.day}, `}${there.text}` : null
   const price = b.price_cents ? formatCents(b.price_cents) : null
   const payment = !price ? null
     : b.payment_status === 'refunded' ? `${price}, refunded`
@@ -176,7 +180,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       {asked && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">{firstName} is waiting for an answer</CardTitle>
+            <CardTitle>{firstName} is waiting for an answer</CardTitle>
             <CardDescription>We’re holding this time until {byText(new Date(b.hold_expires_at!), b.business.timezone)}. If nobody answers by then, the request runs out and we tell {firstName}.</CardDescription>
           </CardHeader>
           <CardContent>
@@ -191,51 +195,56 @@ export default async function BookingDetailPage({ params, searchParams }: { para
 
       <Card>
         <CardContent className="grid gap-5">
-          <dl className="grid gap-4 sm:grid-cols-2">
-            <Detail label="When">{hostTime}</Detail>
-            {guestTime && guestTime !== hostTime && <Detail label={`${firstName}’s time`}>{guestTime}</Detail>}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <WhenRow start={start} end={end} timeZone={b.business.timezone}>
+              {guestTime && <p className="text-muted-foreground text-sm">{guestTime} for {firstName}</p>}
+            </WhenRow>
+            {upcoming && joinUrl && <Button asChild className="max-sm:w-full"><a href={joinUrl} target="_blank" rel="noreferrer"><Video aria-hidden="true" /> Join</a></Button>}
+          </div>
+          <dl className="grid gap-x-6 gap-y-4 border-t pt-5 sm:grid-cols-2">
             {b.places ? <Detail label="Guests">{cancelled ? `Group event for up to ${b.places}` : placesTaken(coming.length, b.places)}</Detail> : <Detail label="Guest">
-              {b.guest_name}
-              {b.guest_email && <><br /><a href={`mailto:${b.guest_email}`} className="text-primary break-all hover:underline">{b.guest_email}</a></>}
-              {b.guest_phone && <><br /><PhoneLink number={b.guest_phone} /></>}
+              <span className="font-medium">{b.guest_name}</span>
+              {b.guest_email && <a href={`mailto:${b.guest_email}`} className="text-primary block break-all hover:underline">{b.guest_email}</a>}
+              {b.guest_phone && <span className="block"><PhoneLink number={b.guest_phone} /></span>}
             </Detail>}
-            {b.other_guests.length > 0 && <Detail label={b.status === 'confirmed' || (cancelled && !neverBooked) ? 'Also invited' : 'Wants to bring'}>{b.other_guests.map((email) => <a key={email} href={`mailto:${email}`} className="text-primary block break-all hover:underline">{email}</a>)}</Detail>}
-            {!personal && <Detail label={hosts.length > 1 ? 'Hosts' : 'Host'}>{new Intl.ListFormat('en').format(hosts)}</Detail>}
             {/* A cancelled booking's meeting is gone, so its link leads nowhere. */}
             {(cancelled || ranOut) && joinUrl ? <Detail label="Where">{locationLabel}</Detail> : (
               <Detail label={locationLabel}>
                 {joinUrl ? <a href={joinUrl} target="_blank" rel="noreferrer" className="text-primary break-all hover:underline">{joinUrl}</a> : b.location_detail || 'No details added'}
               </Detail>
             )}
+            {b.other_guests.length > 0 && <Detail label={b.status === 'confirmed' || (cancelled && !neverBooked) ? 'Also invited' : 'Wants to bring'}>{b.other_guests.map((email) => <a key={email} href={`mailto:${email}`} className="text-primary block break-all hover:underline">{email}</a>)}</Detail>}
+            {!personal && <Detail label={hosts.length > 1 ? 'Hosts' : 'Host'}>{new Intl.ListFormat('en').format(hosts)}</Detail>}
             {payment && <Detail label="Payment">{b.payment_status === 'refund_failed' && <TriangleAlert className="text-warning mr-1 inline size-4 align-text-bottom" aria-hidden="true" />}{payment}</Detail>}
             {(b.answers ?? []).map((a) => <Detail key={a.questionId} label={a.label} wide>{formatAnswer(a.value)}</Detail>)}
             {b.guest_notes && <Detail label={`Note from ${firstName}`} wide>{b.guest_notes}</Detail>}
-            <Detail label={b.places ? 'First booked' : b.needs_approval && !b.added_by ? 'Requested' : 'Booked'}>{moment(b.created_at)}{b.added_by && ` by ${b.added_by === user.id ? 'you' : adder?.full_name ?? 'someone on your team'}`}</Detail>
-            {upcoming && b.google_event_id && <Detail label="Google Calendar">Added</Detail>}
-            {b.approved_at && !b.added_by && <Detail label="Accepted">{moment(b.approved_at)}</Detail>}
-            {cancelled && b.cancelled_at && <Detail label={!neverBooked ? 'Cancelled' : b.cancelled_by === 'guest' ? 'Taken back' : 'Declined'}>{moment(b.cancelled_at)}{b.cancelled_by === 'guest' ? (b.places ? ', when the last guest cancelled' : ` by ${b.guest_name}`) : personal && b.cancelled_by ? ' by you' : b.cancelled_by ? ' by the host or an administrator' : ''}</Detail>}
             {b.cancellation_note && <Detail label={`Message sent to ${b.places ? 'everyone' : firstName}`} wide>{b.cancellation_note}</Detail>}
           </dl>
-          {upcoming && joinUrl && <Button asChild className="justify-self-start"><a href={joinUrl} target="_blank" rel="noreferrer"><Video aria-hidden="true" /> Join</a></Button>}
+          <Dots className="border-t pt-4 text-xs">{[
+            `${b.places ? 'First booked' : b.needs_approval && !b.added_by ? 'Requested' : 'Booked'} ${moment(b.created_at)}${b.added_by ? ` by ${b.added_by === user.id ? 'you' : adder?.full_name ?? 'someone on your team'}` : ''}`,
+            b.approved_at && !b.added_by && `Accepted ${moment(b.approved_at)}`,
+            cancelled && b.cancelled_at && `${!neverBooked ? 'Cancelled' : b.cancelled_by === 'guest' ? 'Taken back' : 'Declined'} ${moment(b.cancelled_at)}${b.cancelled_by === 'guest' ? (b.places ? ', when the last guest cancelled' : ` by ${b.guest_name}`) : personal && b.cancelled_by ? ' by you' : b.cancelled_by ? ' by the host or an administrator' : ''}`,
+            upcoming && b.google_event_id && 'On Google Calendar',
+          ]}</Dots>
         </CardContent>
       </Card>
 
       {guests && guests.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">{upcoming ? 'Who’s coming' : 'Guests'}</CardTitle>
+            <CardTitle>{upcoming ? 'Who’s coming' : 'Guests'}</CardTitle>
             <CardDescription>Guests never see who else is coming.</CardDescription>
           </CardHeader>
           <CardContent>
             <ul className="divide-y">
               {guests.map((g) => (
-                <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+                <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0 text-sm">
                     <p className={g.status === 'cancelled' ? 'text-muted-foreground line-through' : 'font-medium'}>
                       {g.status === 'pending_payment' ? g.guest_name : <Link href={`/app/bookings/${g.id}`} className="break-words hover:underline">{g.guest_name}</Link>}
                     </p>
-                    <p className="text-muted-foreground text-xs break-all">{g.guest_email}</p>
-                    {g.guest_phone && <p className="text-xs"><PhoneLink number={g.guest_phone} /></p>}
+                    <p className="text-muted-foreground break-all">{g.guest_email}</p>
+                    {g.guest_phone && <p><PhoneLink number={g.guest_phone} /></p>}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {g.status === 'pending_payment' && <Badge variant="outline">Paying now</Badge>}
@@ -251,47 +260,36 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         </Card>
       )}
 
-      {canMove && (
-        <Card id="move">
-          <CardHeader>
-            <CardTitle className="text-base">Need a different time?</CardTitle>
-            {!moving && <CardDescription>{b.needs_approval ? `Only you can move it, because you agreed to this time. We’ll email ${firstName}.` : `Move it yourself${guestLink ? `, or let ${firstName} choose` : ''}.`}</CardDescription>}
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            {times ? (
-              <>
-                {times.starts.length > 0
-                  ? <MoveForm starts={times.starts.map((s) => s.toISOString())} tz={b.business.timezone} guestName={firstName} guestZone={isTimeZone(b.guest_timezone) ? b.guest_timezone : null} action={moveAsHost.bind(null, b.id)} />
-                  : <p className="text-sm">{times.calendarUnavailable ? 'Google Calendar can’t be checked right now, so we can’t show free times. Try again in a few minutes.' : 'No free times in the next 60 days.'}</p>}
-                <Link href={`/app/bookings/${b.id}`} scroll={false} className="text-muted-foreground justify-self-start text-sm hover:underline">Keep the current time</Link>
-              </>
-            ) : (
-              <>
-                <Button asChild variant="outline" className="justify-self-start"><Link href={`/app/bookings/${b.id}?move=1`} scroll={false}>Pick a new time</Link></Button>
-                {guestLink && (
-                  <div className="grid min-w-0 gap-1.5">
-                    <p className="text-muted-foreground text-sm">With their private link, {firstName} can pick any time you’re free, or cancel.</p>
-                    <div className="flex min-w-0 flex-wrap items-center gap-3">
-                      <span className="text-muted-foreground min-w-0 flex-1 basis-40 truncate font-mono text-xs">{guestLink.replace(/^https?:\/\/(www\.)?/, '')}</span>
-                      <CopyButton text={guestLink} />
-                    </div>
+      {(canMove || ((upcoming || unpaid) && canChange)) && (
+        <Card id="move" className="py-0">
+          <div className="divide-y">
+            {canMove && (moving && times
+              ? (
+                <div className="grid gap-4 px-5 py-5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                    <h2 className="font-semibold whitespace-nowrap">Pick a new time</h2>
+                    <Button asChild variant="ghost" size="sm" className="-mr-3"><Link href={`/app/bookings/${b.id}`} scroll={false}>Keep this one</Link></Button>
                   </div>
-                )}
-              </>
+                  {times.starts.length > 0
+                    ? <MoveForm starts={times.starts.map((s) => s.toISOString())} tz={b.business.timezone} guestName={firstName} guestZone={isTimeZone(b.guest_timezone) ? b.guest_timezone : null} action={moveAsHost.bind(null, b.id)} />
+                    : <p className="text-sm">{times.calendarUnavailable ? 'Google Calendar can’t be checked right now, so we can’t show free times. Try again in a few minutes.' : 'No free times in the next 60 days.'}</p>}
+                </div>
+              )
+              : (
+                <Change title="Move it" action={<Button asChild variant="outline" size="sm"><Link href={`/app/bookings/${b.id}?move=1`} scroll={false}>Pick a new time</Link></Button>}>
+                  {b.needs_approval ? `Only you can, because you agreed to this time. We’ll email ${firstName}.` : `We’ll email ${firstName} the new time.`}
+                </Change>
+              ))}
+            {canMove && guestLink && !moving && (
+              <Change title={`Let ${firstName} change it`} action={<CopyButton text={guestLink} describe={`Copy ${firstName}’s private link`} />}>
+                With their private link, they can pick any time you’re free, or cancel.
+              </Change>
             )}
-          </CardContent>
-        </Card>
-      )}
-      {(upcoming || unpaid) && canChange && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Cancel</CardTitle>
-            {b.session_id && <CardDescription>This only cancels {firstName}’s place. Everyone else keeps theirs.</CardDescription>}
-            {b.places && <CardDescription>To cancel one guest’s place instead, open their name above.</CardDescription>}
-          </CardHeader>
-          <CardContent className="grid">
-            <CancelForm hosts={hosts.filter((h) => h !== 'You' && h !== 'Former member')} action={cancelAsHost.bind(null, b.id)} guestName={b.guest_name} group={b.places ? coming.length : undefined} refund={b.places ? (coming.some((g) => g.payment_status === 'paid') ? 'paid' : null) : b.payment_status === 'paid' ? price : null} />
-          </CardContent>
+            {(upcoming || unpaid) && canChange && (
+              <CancelForm hosts={hosts.filter((h) => h !== 'You' && h !== 'Former member')} action={cancelAsHost.bind(null, b.id)} guestName={b.guest_name} group={b.places ? coming.length : undefined} refund={b.places ? (coming.some((g) => g.payment_status === 'paid') ? 'paid' : null) : b.payment_status === 'paid' ? price : null}
+                hint={b.session_id ? `This only cancels ${firstName}’s place. Everyone else keeps theirs.` : b.places ? 'To cancel one guest’s place instead, open their name above.' : `We’ll email ${firstName}, and you can say why.`} />
+            )}
+          </div>
         </Card>
       )}
     </div>

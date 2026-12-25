@@ -1,24 +1,27 @@
 import type { Metadata } from 'next'
 import Form from 'next/form'
 import Link from 'next/link'
-import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, List, Plus, Search, TriangleAlert, Video } from 'lucide-react'
+import { CalendarCheck, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, List, Plus, Search, TriangleAlert, Video } from 'lucide-react'
+import { BookingDays, RequestList, type BookingItem } from '@/components/booking/booking-list'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PhoneLink } from '@/components/phone-link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Empty } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from '@/components/ui/page-header'
+import { Segments } from '@/components/ui/segments'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageBookings } from '@/lib/roles'
 import { placesTaken } from '@/lib/booking/group'
 import { isLink } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
-import { formatAnswer } from '@/lib/booking/questions'
 import type { BookingAnswer, BookingStatus } from '@/db/schema'
+import { timeZoneLabel } from '@/lib/time-zones'
 import { cn } from '@/lib/utils'
-import { calendarRange, parseKey, shiftAnchor, toKey, todayIn, type CalendarDisplay } from '@/lib/calendar-view'
+import { calendarRange, parseKey, sameDay, shiftAnchor, toKey, todayIn, type CalendarDisplay } from '@/lib/calendar-view'
 import { busyTimes } from '@/lib/google/calendar'
 import { lookupConnection } from '@/lib/google/server'
 import { merge, subtract, type Interval } from '@/lib/slots'
@@ -75,6 +78,9 @@ const TABS = {
   cancelled: { label: 'Cancelled', empty: 'No cancelled bookings' },
 } as const
 type Tab = keyof typeof TABS
+
+/** Where a booking happens, in a word or two. */
+const WHERE: Record<string, string> = { zoom: 'Zoom', google_meet: 'Google Meet', video_link: 'Video call', phone: 'Phone call', in_person: 'In person' }
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const { business, membership, user, workspaces } = await requireWorkspace()
@@ -192,12 +198,47 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       new Date(Date.UTC(range.days[0].year, range.days[0].month - 1, range.days[0].day)),
       new Date(Date.UTC(range.days[6].year, range.days[6].month - 1, range.days[6].day)))
     : new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(anchor.year, anchor.month - 1, 1))))
+  const todayKey = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone, dateStyle: 'short' }).format(d)
   const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' })
   const dayAndYear = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
-  const thisYear = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' })
-  const dayOf = (iso: string) => (thisYear.format(new Date(iso)) === thisYear.format(nowDate) ? day : dayAndYear).format(new Date(iso))
+  // The year only helps when it's a long way off.
+  const dayOf = (iso: string) => (Math.abs(Date.parse(iso) - nowDate.getTime()) < 180 * 86_400_000 ? day : dayAndYear).format(new Date(iso))
   const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })
-  const zone = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'long' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? timeZone
+  const zone = timeZoneLabel(timeZone)
+  const moment = (iso: string) => `${dayOf(iso)}, ${time.format(new Date(iso)).replace(/\s/, '\u00a0')}`
+  const joinable = (b: Row) => stateOf(b) === 'upcoming' && !b.coaching_client_id && isLink(b.location_detail) && todayKey(new Date(b.starts_at)) === todayKey(nowDate)
+  const items: BookingItem[] = (rows ?? []).map((b) => {
+    const state = stateOf(b)
+    return {
+      id: b.id,
+      href: detailHref(b),
+      start: new Date(b.starts_at),
+      end: new Date(b.ends_at),
+      name: isGroup(b) ? b.title : b.guest_name,
+      label: nameOf(b),
+      off: state === 'cancelled',
+      details: [
+        isGroup(b) ? (b.status === 'cancelled' ? 'Group event' : coming(b)) : b.title,
+        b.guest_phone ? <span key="phone" className="[&_a]:decoration-muted-foreground/40 relative z-1 [&_a]:text-inherit [&_a]:underline [&_a]:underline-offset-4"><PhoneLink number={b.guest_phone} /></span> : WHERE[b.location_type],
+        b.other_guests.length > 0 && `${b.other_guests.length} more invited`,
+        searching && b.guest_email,
+        mine && b.business?.name,
+      ],
+      badges: <>
+        {b.payment_status === 'paid' && b.price_cents && <Badge variant="accent">Paid {formatCents(b.price_cents)}</Badge>}
+        {requestLabel(b) && <Badge variant="outline">{requestLabel(b)}</Badge>}
+        {!requestLabel(b) && searching && (state !== 'cancelled' || !b.cancelled_by) && <Badge variant="outline">{TABS[state].label}</Badge>}
+        {!requestLabel(b) && state === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? (isGroup(b) ? 'Everyone cancelled' : 'Cancelled by the guest') : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
+        {b.payment_status === 'refunded' && <Badge variant="outline">Refunded</Badge>}
+        {b.payment_status === 'refund_failed' && <Badge variant="outline" className="text-warning"><TriangleAlert /> Refund failed</Badge>}
+        {state === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> {b.google_event_id ? 'Google Calendar is out of date' : 'Not on Google Calendar yet'}</Badge>}
+        {b.coaching_client_id && <Badge variant="outline">Coaching session</Badge>}
+        {b.coaching_client_id && tab !== 'cancelled' && <StatusBadge tone={b.credit_covered_at ? 'success' : 'warning'}>{b.credit_covered_at ? 'Covered' : 'Payment needed'}</StatusBadge>}
+        {state === 'upcoming' && b.meeting_error && <p className="text-warning flex basis-full items-start gap-1.5 text-xs"><TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" /> {b.meeting_error}</p>}
+      </>,
+      action: joinable(b) ? <Button asChild variant="outline" size="sm"><a href={b.location_detail!} target="_blank" rel="noreferrer" aria-label={`Join ${nameOf(b)}`}><Video aria-hidden="true" /> Join</a></Button> : undefined,
+    }
+  })
   // Hosts look after their own sessions; owners and administrators can look after any in their business.
   const needsOutcome = (past ?? []).filter((b) => mine || canManageBookings(membership, b.host_membership_id))
 
@@ -208,62 +249,52 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
     <div className={cn('grid gap-6', fillWindow && 'md:flex md:h-[calc(100svh-7.5rem)] md:min-h-[34rem] md:flex-col')}>
       {/* It books into the account that’s open. */}
       <PageHeader title="Bookings" actions={!mine && <Button asChild><Link href="/app/bookings/new"><Plus aria-hidden="true" /> Book for a guest</Link></Button>}>
-            {mine ? `Everything people have booked with you, across your accounts. Times are in your time zone (${zone}).` : personal ? `What people have booked with you. Times are in your time zone (${zone}).` : `Bookings${coaching ? ' and coaching sessions' : ''} for ${business.name}. Times are in the business time zone (${zone}).`}
+        {mine ? 'Everything booked with you, across your accounts.' : personal ? 'What people have booked with you.' : `Bookings${coaching ? ' and coaching sessions' : ''} for ${business.name}.`} Times are {zone}.
+        {multiBusiness && <>{' '}<Link href={mine ? '/app/bookings' : '/app/bookings?view=mine'} className="text-primary font-medium whitespace-nowrap hover:underline">{mine ? `Only ${business.name}` : 'All my accounts'}</Link></>}
       </PageHeader>
-      {multiBusiness && (
-        <nav className="bg-muted flex w-fit gap-1 rounded-lg p-1 text-sm" aria-label="Which bookings">
-          <Link href="/app/bookings" className={cn('rounded-md px-3 py-1.5', !mine ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')} aria-current={!mine ? 'page' : undefined}>{business.name}</Link>
-          <Link href="/app/bookings?view=mine" className={cn('rounded-md px-3 py-1.5', mine ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')} aria-current={mine ? 'page' : undefined}>All my bookings</Link>
-        </nav>
-      )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <nav className="bg-muted flex w-fit gap-1 rounded-lg p-1 text-sm" aria-label="How to show bookings">
-          {(['list', 'week', 'month'] as const).map((d) => (
-            <Link key={d} href={href({ display: d === 'list' ? undefined : d, date: d === 'list' ? undefined : params.date, tab: undefined, q: undefined })} aria-current={display === d ? 'page' : undefined}
-              className={cn('flex items-center gap-1.5 rounded-md px-3 py-1.5', display === d ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
-              {d === 'list' ? <List className="size-4" /> : d === 'week' ? <CalendarRange className="size-4" /> : <CalendarDays className="size-4" />}
-              {d === 'list' ? 'List' : d === 'week' ? 'Week' : 'Month'}
+      <div className="@container">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-3 @2xl:gap-x-4">
+          {!range && !searching && (
+            <nav className="flex gap-1 text-sm @max-2xl:w-full" aria-label="Which bookings to list">
+              {(Object.keys(TABS) as Tab[]).map((t) => (
+                <Link key={t} href={href({ tab: t === 'upcoming' ? undefined : t })} aria-current={tab === t ? 'page' : undefined}
+                  className={cn('flex min-h-9 items-center rounded-md px-3 transition-colors', tab === t ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:text-foreground')}>{TABS[t].label}</Link>
+              ))}
+            </nav>
+          )}
+          {range && (
+            <div className="flex items-center gap-1">
+              <Button asChild variant="outline" size="icon-sm"><Link href={href({ date: toKey(shiftAnchor(display as 'week' | 'month', anchor, -1)) })} aria-label={`Previous ${display}`}><ChevronLeft /></Link></Button>
+              <Button asChild variant="outline" size="icon-sm"><Link href={href({ date: toKey(shiftAnchor(display as 'week' | 'month', anchor, 1)) })} aria-label={`Next ${display}`}><ChevronRight /></Link></Button>
+              {/* On a phone there’s only room for it when it does something. */}
+              <Button asChild variant="ghost" size="sm" className={cn(range.days.some((d) => sameDay(d, today)) && '@max-2xl:hidden')}><Link href={href({ date: undefined })}>Today</Link></Button>
+              <h2 className="ml-1 font-semibold @max-2xl:text-sm">{rangeLabel}</h2>
+            </div>
+          )}
+          {range && googleReady && (
+            <Link href={href({ google: showGoogle ? undefined : '1' })} role="switch" aria-checked={showGoogle}
+              className="text-muted-foreground hover:text-foreground flex items-center gap-2 text-sm @max-2xl:order-last @max-2xl:w-full @2xl:ml-auto">
+              <span className={cn('relative h-5 w-9 rounded-full transition-colors', showGoogle ? 'bg-primary' : 'bg-(--control)')}>
+                <span className={cn('absolute top-0.5 size-4 rounded-full bg-white shadow-xs transition-all', showGoogle ? 'left-[18px]' : 'left-0.5')} />
+              </span>
+              Show my Google Calendar
             </Link>
-          ))}
-        </nav>
-        {!range && !searching && (
-          <nav className="flex gap-1 text-sm" aria-label="Which bookings to list">
-            {(Object.keys(TABS) as Tab[]).map((t) => (
-              <Link key={t} href={href({ tab: t === 'upcoming' ? undefined : t })} aria-current={tab === t ? 'page' : undefined}
-                className={cn('rounded-md px-3 py-1.5', tab === t ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:text-foreground')}>{TABS[t].label}</Link>
-            ))}
-          </nav>
-        )}
-        {!range && (
-          <Form action="/app/bookings" role="search" className={cn('flex w-full items-center gap-2 sm:w-auto', !searching && 'sm:ml-auto')}>
-            {mine && <input type="hidden" name="view" value="mine" />}
-            <Input key={typed} type="search" name="q" defaultValue={typed} maxLength={100} placeholder="Guest name or email" aria-label="Search bookings by guest name or email" className="sm:w-56" />
-            <Button type="submit" variant="outline" size="icon" aria-label="Search"><Search /></Button>
-            {searching && <Button asChild variant="ghost"><Link href={href({ q: undefined })}>Clear</Link></Button>}
-          </Form>
-        )}
-        {range && (
-          <div className="flex items-center gap-1">
-            <Button asChild variant="outline" size="icon-sm"><Link href={href({ date: toKey(shiftAnchor(display as 'week' | 'month', anchor, -1)) })} aria-label={`Previous ${display}`}><ChevronLeft /></Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href={href({ date: undefined })}>Today</Link></Button>
-            <Button asChild variant="outline" size="icon-sm"><Link href={href({ date: toKey(shiftAnchor(display as 'week' | 'month', anchor, 1)) })} aria-label={`Next ${display}`}><ChevronRight /></Link></Button>
-            <h2 className="ml-2 text-sm font-semibold">{rangeLabel}</h2>
-          </div>
-        )}
-        {range && (googleReady ? (
-          <Link href={href({ google: showGoogle ? undefined : '1' })} role="switch" aria-checked={showGoogle}
-            className="text-muted-foreground hover:text-foreground ml-auto flex items-center gap-2 text-sm">
-            <span className={cn('relative h-5 w-9 rounded-full transition-colors', showGoogle ? 'bg-primary' : 'bg-input')}>
-              <span className={cn('bg-background absolute top-0.5 size-4 rounded-full shadow-xs transition-all', showGoogle ? 'left-[18px]' : 'left-0.5')} />
-            </span>
-            Show my Google Calendar
-          </Link>
-        ) : (
-          <Link href="/app/settings/integrations" className="text-muted-foreground hover:text-foreground ml-auto text-sm underline-offset-4 hover:underline">
-            {connection?.status === 'needs_reconnect' ? 'Reconnect Google Calendar to show your events' : 'Connect Google Calendar to show your events'}
-          </Link>
-        ))}
+          )}
+          <Segments small label="How to show bookings" className={cn('ml-auto', !range && 'order-last', (!range || googleReady) && '@2xl:ml-0')} items={(['list', 'week', 'month'] as const).map((d) => ({
+            label: d === 'list' ? 'List' : d === 'week' ? 'Week' : 'Month',
+            icon: d === 'list' ? List : d === 'week' ? CalendarRange : CalendarDays,
+            current: display === d,
+            href: href({ display: d === 'list' ? undefined : d, date: d === 'list' ? undefined : params.date, tab: undefined, q: undefined }),
+          }))} />
+          {!range && (
+            <Form action="/app/bookings" role="search" className={cn('flex min-w-0 flex-1 items-center gap-2 @2xl:max-w-64', searching ? '@2xl:mr-auto' : '@2xl:ml-auto')}>
+              {mine && <input type="hidden" name="view" value="mine" />}
+              <Input key={typed} type="search" name="q" before={<Search className="size-4" aria-hidden="true" />} defaultValue={typed} maxLength={100} enterKeyHint="search" placeholder="Name or email" aria-label="Search bookings by guest name or email" />
+              {searching && <Button asChild variant="ghost"><Link href={href({ q: undefined })}>Clear</Link></Button>}
+            </Form>
+          )}
+        </div>
       </div>
 
       {range ? (
@@ -271,7 +302,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           {calendarError && <Alert variant="destructive"><AlertDescription>Couldn’t load bookings for this {display}. Refresh to try again.</AlertDescription></Alert>}
           {googleError && <Alert variant="warning"><AlertDescription>Couldn’t read your Google Calendar right now, so busy times aren’t shown.</AlertDescription></Alert>}
           {display === 'week'
-            ? <WeekView days={range.days} events={events} busy={busy} timeZone={timeZone} today={today} now={nowDate} />
+            ? <WeekView days={range.days} events={events} busy={busy} timeZone={timeZone} today={today} anchor={anchor} now={nowDate} />
             : <MonthView days={range.days} month={anchor.month} events={events} busy={busy} timeZone={timeZone} today={today} dayHref={(d) => href({ display: 'week', date: toKey(d) })} />}
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <span className="flex items-center gap-1.5"><span className="bg-primary size-2.5 rounded-sm" /> Booking</span>
@@ -281,28 +312,29 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
               <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-amber-500" /> Payment needed</span>
             </>}
             {showGoogle && <span className="flex items-center gap-1.5"><span className="border-muted-foreground/40 size-2.5 rounded-sm border border-dashed" /> Busy on your Google Calendar (times only, no details)</span>}
-            <span>Times in {zone}.</span>
+            {!googleReady && (
+              <Link href="/app/settings/integrations" className="hover:text-foreground ml-auto hover:underline">
+                {connection?.status === 'needs_reconnect' ? 'Reconnect Google Calendar to see your events here' : 'Connect Google Calendar to see your events here'}
+              </Link>
+            )}
           </div>
         </div>
       ) : <>
       {requests && requests.length > 0 && <Card>
         <CardHeader>
-          <h2 className="font-semibold">Requests</h2>
+          <CardTitle><h2>Requests</h2></CardTitle>
           <CardDescription>These aren’t booked yet. We hold the time for each one while it waits.</CardDescription>
         </CardHeader>
         <CardContent>
-          <ul className="divide-y">
-            {requests.map((b) => (
-              <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium break-words">{nameOf(b)}</p>
-                  <p className="text-muted-foreground text-xs">{dayOf(b.starts_at)} · {time.format(new Date(b.starts_at))}{mine && b.business ? ` · ${b.business.name}` : ''}</p>
-                  <p className="text-xs">{b.status === 'requested' ? 'Answer' : 'They have to pay'} by {dayOf(b.hold_expires_at!)}, {time.format(new Date(b.hold_expires_at!))}</p>
-                </div>
-                <Button asChild variant={b.status === 'requested' ? 'default' : 'outline'} size="sm"><Link href={detailHref(b)} aria-label={`${b.status === 'requested' ? 'Answer' : 'View'} ${nameOf(b)}`}>{b.status === 'requested' ? 'Answer' : 'View'}</Link></Button>
-              </li>
-            ))}
-          </ul>
+          <RequestList requests={requests.map((b) => ({
+            id: b.id,
+            href: detailHref(b),
+            name: b.guest_name,
+            label: nameOf(b),
+            details: [b.title, moment(b.starts_at), mine && b.business?.name],
+            deadline: `${b.status === 'requested' ? 'Answer' : 'They have to pay'} by ${moment(b.hold_expires_at!)}`,
+            answer: b.status === 'requested',
+          }))} />
         </CardContent>
       </Card>}
       {needsOutcome.length > 0 && <Card>
@@ -325,56 +357,13 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       {listError ? (
         <Alert variant="destructive"><AlertDescription>Couldn’t load your bookings. Refresh the page to try again.</AlertDescription></Alert>
       ) : !rows?.length ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{pageNumber > 1 ? 'Nothing older than this' : searching ? 'No bookings found' : TABS[tab].empty}</CardTitle>
-            {searching ? pageNumber === 1 && <CardDescription>Nobody whose name or email matches “{typed}” has booked. Try just part of it.</CardDescription> : tab === 'upcoming' && <CardDescription>{mine ? 'When someone books you through any of your accounts, it shows up here.' : 'When someone books through your link, it shows up here.'}</CardDescription>}
-          </CardHeader>
-        </Card>
+        <Empty icon={searching ? Search : CalendarCheck} title={pageNumber > 1 ? 'Nothing older than this' : searching ? 'No bookings found' : TABS[tab].empty}>
+          {searching ? pageNumber === 1 && <>Nobody whose name or email matches “{typed}” has booked. Try just part of it.</> : tab === 'upcoming' && (mine ? 'When someone books you through any of your accounts, it shows up here.' : 'When someone books through your link, it shows up here.')}
+        </Empty>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-4">
           {searching && <p className="text-muted-foreground text-sm">Upcoming, past and cancelled bookings matching “{typed}”, latest first.</p>}
-          {rows.map((b) => {
-            const state = stateOf(b)
-            return (
-            <Card key={b.id} className="py-4">
-              <CardContent className="flex flex-wrap items-start gap-4">
-                <div className="w-32 shrink-0">
-                  <p className={cn('text-sm font-medium', state === 'cancelled' && 'text-muted-foreground line-through')}>{dayOf(b.starts_at)}</p>
-                  <p className="text-muted-foreground text-xs">{time.format(new Date(b.starts_at))} – {time.format(new Date(b.ends_at))}</p>
-                </div>
-                <div className="grid min-w-0 flex-1 basis-48 gap-1">
-                  {mine && b.business && <p className="text-primary text-xs font-medium">{b.business.name}</p>}
-                  <Link href={detailHref(b)} className="justify-self-start text-sm font-medium break-words hover:underline">{nameOf(b)}</Link>
-                  <p className="text-muted-foreground truncate text-xs">{b.guest_email ?? (isGroup(b) ? (b.status === 'cancelled' ? 'Group event' : coming(b)) : null)}</p>
-                  {b.other_guests.length > 0 && <p className="text-muted-foreground text-xs">+ {b.other_guests.length} {b.other_guests.length === 1 ? 'other person' : 'others'}</p>}
-                  {b.guest_phone && <p className="text-xs"><PhoneLink number={b.guest_phone} /></p>}
-                  {(b.answers ?? []).map((a) => <p key={a.questionId} className="text-xs"><span className="text-muted-foreground">{a.label}:</span> {formatAnswer(a.value)}</p>)}
-                  {b.guest_notes && <p className="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">“{b.guest_notes}”</p>}
-                  <div className="flex flex-wrap gap-1.5">
-                    {b.payment_status === 'paid' && b.price_cents && <Badge variant="accent">Paid {formatCents(b.price_cents)}</Badge>}
-                    {requestLabel(b) && <Badge variant="outline">{requestLabel(b)}</Badge>}
-                    {!requestLabel(b) && searching && (state !== 'cancelled' || !b.cancelled_by) && <Badge variant="outline">{TABS[state].label}</Badge>}
-                    {!requestLabel(b) && state === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? (isGroup(b) ? 'Everyone cancelled' : 'Cancelled by the guest') : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
-                    {b.payment_status === 'refunded' && <Badge variant="outline">Refunded</Badge>}
-                    {b.payment_status === 'refund_failed' && <Badge variant="outline" className="text-warning"><TriangleAlert /> Refund failed</Badge>}
-                    {state === 'upcoming' && b.google_event_id && !b.calendar_sync_error && <Badge variant="outline">On Google Calendar</Badge>}
-                    {state === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> {b.google_event_id ? 'Google Calendar is out of date' : 'Not on Google Calendar yet'}</Badge>}
-                    {b.coaching_client_id && <Badge variant="outline">Coaching session</Badge>}
-                    {b.coaching_client_id && tab !== 'cancelled' && <StatusBadge tone={b.credit_covered_at ? 'success' : 'warning'}>{b.credit_covered_at ? 'Covered' : 'Payment needed'}</StatusBadge>}
-                    {tab === 'upcoming' && b.zoom_meeting_id && <Badge variant="outline">{b.guest_email ? 'Zoom link sent' : 'Zoom link ready'}</Badge>}
-                    {tab === 'upcoming' && b.location_type === 'google_meet' && isLink(b.location_detail) && <Badge variant="outline">Google Meet link sent</Badge>}
-                  </div>
-                  {state === 'upcoming' && b.meeting_error && <p className="text-warning flex items-start gap-1.5 text-xs"><TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" /> {b.meeting_error}</p>}
-                </div>
-                {state === 'upcoming' && !b.coaching_client_id && isLink(b.location_detail) && (
-                  <Button asChild variant="outline" size="sm"><a href={b.location_detail} target="_blank" rel="noreferrer"><Video aria-hidden="true" /> Join</a></Button>
-                )}
-                <Button asChild variant="outline" size="sm"><Link href={detailHref(b)} aria-label={`View ${nameOf(b)}`}>{b.coaching_client_id ? 'View session' : 'View'}</Link></Button>
-              </CardContent>
-            </Card>
-            )
-          })}
+          <BookingDays boxed bookings={items} timeZone={timeZone} now={nowDate} />
         </div>
       )}
       {(pageNumber > 1 || hasOlder) && (

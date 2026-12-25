@@ -103,7 +103,8 @@ export default async function TodayPage() {
   // Once people can book, what's left to set up is only an offer, so it moves out of the way.
   const extras = steps.filter((s) => !s.done)
 
-  const moment = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  const momentFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  const moment = (iso: string) => momentFmt.format(new Date(iso)).replace(/\s([AP]M)$/, '\u00a0$1')
   const bookingLink = `${siteUrl}${bookingPath(business.slug)}`
   const upcoming: BookingItem[] = (calls.data ?? []).map((c) => ({
     id: c.id,
@@ -120,8 +121,8 @@ export default async function TodayPage() {
     href: `/app/bookings/${r.id}`,
     name: r.guest_name,
     label: `${r.title} with ${r.guest_name}`,
-    details: [r.title, moment.format(new Date(r.starts_at))],
-    deadline: `Answer by ${moment.format(new Date(r.hold_expires_at))}`,
+    details: [r.title, moment(r.starts_at)],
+    deadline: `Answer by ${moment(r.hold_expires_at)}`,
     answer: true,
   }))
   const openPage = <Button asChild variant="ghost" size="sm"><a href={bookingPath(business.slug)} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>

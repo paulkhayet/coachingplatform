@@ -1,11 +1,12 @@
 'use client'
 
 import { useActionState, useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ChosenTime } from '@/components/booking/chosen-time'
 import { TimeGrid } from '@/components/booking/time-grid'
 import { timeZoneLabel } from '@/lib/time-zones'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Optional } from '@/components/ui/field'
 import { Label } from '@/components/ui/label'
 import type { HostChangeState } from '../actions'
 import { NoteField } from '@/components/booking/note-field'
@@ -18,14 +19,10 @@ export function MoveForm({ starts, tz, guestName, guestZone, action }: { starts:
   const at = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(chosen))
   const theirs = guestZone && at(guestZone) !== at(tz) ? at(guestZone) : null
   return (
-    <form action={formAction} className="grid gap-3">
-      <button type="button" onClick={() => setChosen(null)} className="text-muted-foreground flex items-center gap-1 justify-self-start text-sm hover:underline"><ArrowLeft className="size-4" aria-hidden="true" /> Pick a different time</button>
-      <div className="text-sm">
-        <p>Move to <span className="font-medium">{at(tz)}</span> ({timeZoneLabel(tz)})?</p>
-        {theirs && <p className="text-muted-foreground">{theirs} for {guestName}.</p>}
-      </div>
+    <form action={formAction} className="grid gap-4">
+      <ChosenTime title={at(tz)} onChange={() => setChosen(null)}>{timeZoneLabel(tz)}{theirs && <span className="block">{theirs} for {guestName}</span>}</ChosenTime>
       <div className="grid gap-1.5">
-        <Label htmlFor="move-note">Message to {guestName} <span className="text-muted-foreground font-normal">(optional)</span></Label>
+        <Label htmlFor="move-note">Message to {guestName} <Optional /></Label>
         <NoteField id="move-note" defaultValue={state.note} placeholder="Something came up. Does this time work?" />
       </div>
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}

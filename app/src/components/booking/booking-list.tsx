@@ -54,7 +54,7 @@ export function BookingDays({ bookings, timeZone, now, boxed = false }: { bookin
           <section key={k} className="grid gap-2">
             <h2 className="text-sm font-semibold">
               {name ?? text(k, { weekday: 'long' })}{' '}
-              <span className="text-muted-foreground font-normal">{text(k, { ...(name && { weekday: 'short' }), month: 'short', day: 'numeric', ...(k.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) })}</span>
+              <span className="text-muted-foreground font-normal">{text(k, { ...(name && { weekday: 'short' }), month: 'short', day: 'numeric', ...(Math.abs(midnight(k) - midnight(today)) > 180 * 86_400_000 && { year: 'numeric' }) })}</span>
             </h2>
             <ul className={cn('@container divide-y', boxed ? 'bg-card overflow-hidden rounded-xl border shadow-xs' : '-mx-5 border-y')}>
               {items.map((b) => {
