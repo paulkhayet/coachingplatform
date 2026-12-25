@@ -147,6 +147,13 @@ describe('emails', () => {
     expect(guestConfirmation(d).html).toContain('Sent by schedulefa.st')
     expect(guestConfirmation({ ...d, hideBranding: true }).html).not.toContain('Sent by schedulefa.st')
   })
+  it('uses the host’s own color, with text on it that can be read (D-108)', () => {
+    expect(guestConfirmation(d).html).toContain('background:#3f61ea;color:#fff;')
+    const html = guestConfirmation({ ...d, color: '#facc15', location: 'https://zoom.us/j/1' }).html
+    expect(html).toContain('background:#facc15;color:#000000;')
+    expect(html).toMatch(/href="https:\/\/zoom\.us\/j\/1" style="color:#[0-9a-f]{6}"/)
+    expect(html).not.toMatch(/#3f61ea|style="color:#facc15"/)
+  })
   it('writes family copies about the student, with the portal link and no manage link (D-073)', () => {
     const m = familySessionEmail({ ...d, guestName: 'Maya', portalUrl: 'https://www.schedulefa.st/family' }, 'reminder')
     expect(m.subject).toBe('Reminder: Maya’s Intro call')

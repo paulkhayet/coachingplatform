@@ -20,7 +20,7 @@ import { checkBookingPageLimit, checkCanInvite, readPlan, workspacePlan } from '
 import { refreshLicenses } from '@/lib/billing/license'
 import { processStripeEvent } from '@/lib/stripe/events'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterBookingMoved, afterConfirmed, cancelBooking, expireOldHolds, findPublicPage, listPublicPages, rescheduleBooking, sendDueReminders, switchReadyMadeToMeet } from '@/lib/booking/server'
+import { brandColorOf, afterBookingMoved, afterConfirmed, cancelBooking, expireOldHolds, findPublicPage, listPublicPages, rescheduleBooking, sendDueReminders, switchReadyMadeToMeet } from '@/lib/booking/server'
 import { MAX_INQUIRIES_PER_BUSINESS_PER_HOUR, addInquiry, addInquiryNote, assignInquiry, convertInquiry, moveInquiry, recordFirstCallOutcome, reserveFirstCall, setNextAction, submitInquiry } from '@/lib/intake/server'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
@@ -79,6 +79,18 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     await expect(as(sql, outsider, (tx) => tx`UPDATE profiles SET avatar_path = ${path} WHERE id = ${outsider}`)).rejects.toThrow(/profiles_avatar_path_owner/)
     expect(await as(sql, eleni, (tx) => tx`DELETE FROM storage.objects WHERE name = ${path} RETURNING name`)).toEqual([{ name: path }])
     await as(sql, eleni, (tx) => tx`UPDATE profiles SET avatar_path = null WHERE id = ${eleni}`)
+  })
+
+  it('lets only the owner set the account’s color, and only to a color (D-108)', async () => {
+    const admin = await createUser(sql, 'color-admin@example.com', 'Color Admin')
+    await sql`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${admin}, 'admin')`
+    const set = (who: string, color: string | null) => as(sql, who, (tx) => tx`UPDATE public.businesses SET brand_color = ${color} WHERE id = ${willow} RETURNING brand_color`)
+    expect(await set(eleni, '#0f766e')).toEqual([{ brand_color: '#0f766e' }])
+    expect(await set(admin, '#dc2626')).toEqual([])
+    expect(await set(outsider, '#dc2626')).toEqual([])
+    for (const bad of ['red', '#FFF', '#0f766e}body{display:none', '']) await expect(set(eleni, bad)).rejects.toThrow(/businesses_brand_color/)
+    expect(await set(eleni, null)).toEqual([{ brand_color: null }])
+    await sql`DELETE FROM public.memberships WHERE user_id = ${admin}` // later tests count Willow's team
   })
 
   it('lets only the owner manage the business logo and public profile (D-071)', async () => {
@@ -379,7 +391,15 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       await expect(as(sql, null, (tx) => tx`UPDATE public.licenses SET status = 'active'`)).rejects.toThrow(/permission denied/)
     })
 
-    it('sends reminders, without our name on them, only while the account has Pro', async () => {
+    it('shows the host’s own color only while the account has Pro (D-108)', async () => {
+      await as(sql, nora, (tx) => tx`UPDATE public.businesses SET brand_color = '#facc15' WHERE id = ${account}`)
+      expect(await brandColorOf(account)).toBe('#facc15')
+      await sql`UPDATE public.licenses SET livemode = true WHERE business_id = ${account}`
+      expect(await brandColorOf(account)).toBeNull()
+      await sql`UPDATE public.licenses SET livemode = false WHERE business_id = ${account}`
+    })
+
+    it('sends reminders, in the host’s color and without our name on them, only while the account has Pro', async () => {
       const now = new Date('2033-05-01T12:00:00Z')
       await sql`INSERT INTO public.bookings (business_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, guest_timezone, location_type)
         VALUES (${account}, ${host}, ${nora}, 'Chat', '2033-05-02T09:00:00Z', '2033-05-02T09:30:00Z', 'Guest', 'guest@example.com', 'UTC', 'phone')`
@@ -391,6 +411,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       await sql`UPDATE public.licenses SET livemode = false WHERE business_id = ${account}`
       expect(await sendDueReminders(now)).toEqual({ sent: 1, failed: 0 })
       expect((outside.deliverEmail.mock.calls[0][1] as EmailMessage).html).not.toContain('Sent by schedulefa.st')
+      expect((outside.deliverEmail.mock.calls[0][1] as EmailMessage).html).toContain('background:#facc15;color:#000000;')
       await sql`DELETE FROM public.bookings WHERE business_id = ${account}`
     })
 

@@ -166,6 +166,13 @@ export async function businessIdForBooking(bookingId: string) {
   return row?.id ?? null
 }
 
+/** The host's own color (D-108), while their plan includes it. */
+export const brandColorOf = cache(async (businessId: string) => {
+  if (!(await workspacePlan(businessId)).limits.brandColor) return null
+  const [row] = await adminDb().select({ color: businesses.brandColor }).from(businesses).where(eq(businesses.id, businessId))
+  return row?.color ?? null
+})
+
 export async function listPublicPages(businessSlug: string) {
   // Any one-word address on the site lands here (D-077), so don't ask the database about impossible ones.
   if (!SLUG_PATTERN.test(businessSlug)) return null
@@ -890,7 +897,7 @@ async function context(bookingId: string) {
   const [row] = await adminDb()
     .select({
       booking: bookings,
-      business: { name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath },
+      business: { name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath, brandColor: businesses.brandColor },
       hostName: profiles.fullName,
       hostEmail: profiles.email,
       lengths: bookingPages.lengths,
@@ -908,7 +915,9 @@ async function context(bookingId: string) {
     .leftJoin(bookingPages, eq(bookingPages.id, bookings.bookingPageId))
     .where(eq(bookings.id, bookingId))
     .limit(1)
-  return row && { ...row, group: await groupOf(row.booking), hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: (await workspacePlan(row.booking.businessId)).limits.hideBranding }
+  if (!row) return row
+  const { limits } = await workspacePlan(row.booking.businessId)
+  return { ...row, group: await groupOf(row.booking), hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: limits.hideBranding, color: limits.brandColor ? row.business.brandColor : null }
 }
 
 type Ctx = NonNullable<Awaited<ReturnType<typeof context>>>
@@ -934,6 +943,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     cancelOnly: cancelOnlyFor(b),
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
     logoUrl: businessLogoUrl(c.business.logoPath),
+    color: c.color,
     hideBranding: c.hideBranding,
     calendarFile: forGuest ? guestGetsFile(c.booking) : hostGetsFile(c.booking),
   }

@@ -10,7 +10,10 @@ import { timeZoneLabel } from '@/lib/time-zones'
 import { bookingPath } from '@/lib/booking/links'
 import { BusinessMark } from '@/components/business-mark'
 import { businessLogoUrl } from '@/lib/business-logo'
-import { saveBookingLink, saveBusinessLogo, saveBusinessName, saveBusinessProfile, saveReservationSettings } from './actions'
+import { upgradeMessage } from '@/lib/billing/plans'
+import { workspacePlan } from '@/lib/billing/server'
+import { saveBookingLink, saveBrandColor, saveBusinessLogo, saveBusinessName, saveBusinessProfile, saveReservationSettings } from './actions'
+import { BrandColorForm } from './color-form'
 import { BookingLinkForm, BusinessLogoForm, BusinessNameForm, BusinessProfileForm, OpeningHoursForm, ReservationSettingsForm } from './form'
 
 export const metadata: Metadata = { title: 'Business settings' }
@@ -19,9 +22,9 @@ export default async function BusinessSettingsPage() {
   const { business, membership } = await requireWorkspace()
   const supabase = await createClient()
   const { data, error } = await supabase.from('businesses')
-    .select('opening_hours, payment_reminder_hours, unpaid_cancellation_hours, logo_path, about, website_url, contact_email').eq('id', business.id)
+    .select('opening_hours, payment_reminder_hours, unpaid_cancellation_hours, logo_path, about, website_url, contact_email, brand_color').eq('id', business.id)
     .maybeSingle<{ opening_hours: unknown; payment_reminder_hours: number | null; unpaid_cancellation_hours: number | null
-      logo_path: string | null; about: string | null; website_url: string | null; contact_email: string | null }>()
+      logo_path: string | null; about: string | null; website_url: string | null; contact_email: string | null; brand_color: string | null }>()
   const logoUrl = businessLogoUrl(data?.logo_path)
   const hours = data?.opening_hours ? parseWeeklyHours(data.opening_hours) : null
   const zone = timeZoneLabel(business.timezone)
@@ -30,6 +33,20 @@ export default async function BusinessSettingsPage() {
   const profileForm = (
     <BusinessProfileForm save={saveBusinessProfile.bind(null, business.id)} aboutHint={business.kind === 'personal' ? 'A line or two about you, or what people can book.' : undefined}
       initial={{ about: data?.about ?? null, websiteUrl: data?.website_url ?? null, contactEmail: data?.contact_email ?? null }} />
+  )
+  const { limits } = await workspacePlan(business.id)
+  const colorCard = owner && (
+    <Card>
+      <CardHeader>
+        <CardTitle>Your color</CardTitle>
+        <CardDescription>For the buttons and links on your booking pages, in the calendar on your website and in emails to guests.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {error ? <p className="text-sm">Couldn’t load your color. Refresh the page to try again.</p>
+          : limits.brandColor ? <BrandColorForm initial={data?.brand_color ?? null} save={saveBrandColor.bind(null, business.id)} />
+            : <p className="text-sm">{upgradeMessage('brandColor', business.kind === 'personal')}</p>}
+      </CardContent>
+    </Card>
   )
   if (business.kind === 'personal') {
     // D-077: a personal account has no business settings, just the page guests see.
@@ -49,6 +66,7 @@ export default async function BusinessSettingsPage() {
           </CardHeader>
           <CardContent>{error ? <p className="text-sm">Couldn’t load these details. Refresh the page to try again.</p> : profileForm}</CardContent>
         </Card>
+        {colorCard}
       </div>
     )
   }
@@ -89,6 +107,7 @@ export default async function BusinessSettingsPage() {
           )}
         </CardContent>
       </Card>
+      {colorCard}
       <Card>
         <CardHeader>
           <CardTitle>Opening hours</CardTitle>

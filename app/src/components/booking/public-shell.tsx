@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Logo } from '@/components/brand'
+import { BrandStyle } from './brand-style'
 import { SiteFooter } from '@/components/site-footer'
 import { workspacePlan } from '@/lib/billing/server'
 
@@ -8,6 +9,7 @@ export async function PublicShell({ businessId, children }: { businessId: string
   const hideBranding = businessId ? (await workspacePlan(businessId)).limits.hideBranding : false
   return (
     <div className="bg-muted/30 grid min-h-svh grid-rows-[1fr_auto]">
+      {businessId && <BrandStyle businessId={businessId} />}
       <main className="mx-auto w-full max-w-5xl px-4 py-8 md:py-12">{children}</main>
       <footer className="grid justify-items-center gap-2 p-6">
         {!hideBranding && <Link href="/?ref=booking-page" className="text-muted-foreground flex items-center gap-1.5 text-xs">Powered by <Logo className="text-xs [&_svg]:size-4" /></Link>}

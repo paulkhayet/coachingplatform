@@ -2,6 +2,9 @@
 
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
+import { upgradeMessage } from '@/lib/billing/plans'
+import { workspacePlan } from '@/lib/billing/server'
+import { parseColor } from '@/lib/brand-color'
 import { linkProblem } from '@/lib/booking/link-check'
 import { BUSINESS_LOGOS, MAX_LOGO_BYTES } from '@/lib/business-logo'
 import { profilePhotoType } from '@/lib/profile-photo'
@@ -96,6 +99,25 @@ export async function saveBusinessProfile(businessId: string, _state: OpeningHou
   revalidatePath('/b', 'layout')
   revalidatePath('/[business]', 'layout')
   return { ok: true, message: 'Profile saved.' }
+}
+
+/** The color of the public pages, embeds and guest emails (D-108). Blank goes back to ours. */
+export async function saveBrandColor(businessId: string, _state: OpeningHoursState, form: FormData): Promise<OpeningHoursState> {
+  const { membership, business } = await requireWorkspace()
+  if (business.id !== businessId) return { message: 'You switched accounts. Reopen these settings.' }
+  if (!canManageTeam(membership.role)) return { message: 'Only the owner can change the color.' }
+  const typed = String(form.get('color') ?? '').trim()
+  const color = typed ? parseColor(typed) : null
+  if (typed && !color) return { message: 'Enter a color like #0f766e, or pick one.' }
+  if (color) {
+    const { limits, personal } = await workspacePlan(businessId)
+    if (!limits.brandColor) return { message: upgradeMessage('brandColor', personal) }
+  }
+  const supabase = await createClient()
+  const { data, error } = await supabase.from('businesses').update({ brand_color: color }).eq('id', businessId).select('id')
+  if (error || !data?.length) return { message: 'We couldn’t save the color. Try again.' }
+  revalidatePath('/', 'layout')
+  return { ok: true, message: color ? 'Color saved.' : 'You’re using our color again.' }
 }
 
 /** Upload or remove the logo. Mirrors saveProfilePhoto: new file first, then the row, then the old file. */

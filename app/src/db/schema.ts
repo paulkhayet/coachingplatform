@@ -30,6 +30,8 @@ export const businesses = pgTable(
     about: text('about'),
     websiteUrl: text('website_url'),
     contactEmail: text('contact_email'),
+    // Their own color on booking pages, embeds and emails to guests, as #rrggbb (D-108). Null = ours. Pro and Team.
+    brandColor: text('brand_color'),
     createdBy: uuid('created_by').references(() => authUsers.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -46,6 +48,7 @@ export const businesses = pgTable(
       and ${t.paymentReminderHours} > ${t.unpaidCancellationHours}`),
     check('businesses_logo_path_owner', sql`${t.logoPath} is null or split_part(${t.logoPath}, '/', 1) = ${t.id}::text`),
     check('businesses_profile_lengths', sql`char_length(${t.about}) <= 600 and char_length(${t.contactEmail}) <= 254`),
+    check('businesses_brand_color', sql`${t.brandColor} ~ '^#[0-9a-f]{6}$'`),
     check('businesses_website_url', sql`${t.websiteUrl} is null or (char_length(${t.websiteUrl}) <= 200 and ${t.websiteUrl} ~ '^https?://')`),
   ],
 )

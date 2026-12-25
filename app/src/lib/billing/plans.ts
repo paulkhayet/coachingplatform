@@ -55,6 +55,8 @@ export interface PlanLimits {
   severalLengths: boolean
   /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
   hideBranding: boolean
+  /** The host's own color on booking pages, embeds and guest emails (D-108). */
+  brandColor: boolean
 }
 
 /**
@@ -62,10 +64,10 @@ export interface PlanLimits {
  * coaching parts also need the workspace's coaching switch (D-077).
  */
 export function planLimits(plan: PlanId, seats = 1, coaching = true): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, severalLengths: false, hideBranding: false }
+  if (plan === 'free') return { people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, severalLengths: false, hideBranding: false, brandColor: false }
   const team = plan === 'team'
   return {
-    people: team ? Math.max(1, seats) : 1, bookingPages: null, paidCalls: true, zoom: true, reminders: true, customQuestions: true, severalLengths: true, hideBranding: true,
+    people: team ? Math.max(1, seats) : 1, bookingPages: null, paidCalls: true, zoom: true, reminders: true, customQuestions: true, severalLengths: true, hideBranding: true, brandColor: true,
     clients: team && coaching, teamDashboard: team && coaching,
   }
 }
@@ -81,6 +83,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
     { feature: 'Your own questions for guests', free: 'No', paid: 'Yes' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
+    { feature: 'Your own color on booking pages and emails', free: 'No', paid: 'Yes' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
   ]
 }
@@ -93,6 +96,7 @@ const BLOCKED = {
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
   paidCalls: ['Charging for bookings is part of {plan}.', 'Remove the price to save,'],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
+  brandColor: ['Your own color is part of {plan}.', ''],
   people: ['Adding people is part of {plan}.', ''],
   clients: ['Clients, packages and files are part of {plan}.', ''],
   teamDashboard: ['The team dashboard is part of {plan}.', ''],

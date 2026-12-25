@@ -1,5 +1,6 @@
 import { CONTACT_EMAIL } from '@/lib/site'
 import type { CalendarAttachment } from './calendar-file'
+import { shades } from '@/lib/brand-color'
 import { byText, changeLabel, type CancelOnly } from './meeting'
 
 // Booking emails (D-056). Pure templates: each returns a subject plus plain-text and HTML bodies.
@@ -31,6 +32,8 @@ export interface CallDetails {
   paymentLine?: string
   /** The business's public logo (D-071), shown at the top of the email. */
   logoUrl?: string | null
+  /** The host's own color (D-108). */
+  color?: string | null
   /** Leaves out “Sent by schedulefa.st” (D-083). */
   hideBranding?: boolean
   /** The email carries a calendar file (D-087). */
@@ -41,6 +44,7 @@ export interface CallDetails {
 export interface Brand {
   name: string
   logoUrl?: string | null
+  color?: string | null
   hideBranding?: boolean
 }
 
@@ -61,15 +65,17 @@ function brandHeader(brand: Brand) {
 
 function render(heading: string, paragraphs: string[], details: [string, string][], action?: { label: string; url: string }, footer?: string, brand?: Brand): { text: string; html: string } {
   const text = [heading, '', ...paragraphs, '', ...details.map(([k, v]) => `${k}: ${v}`), ...(action ? ['', `${action.label}: ${action.url}`] : []), ...(footer ? ['', footer] : [])].join('\n')
+  // Emails have a light background everywhere.
+  const { fill, on, text: link } = brand?.color ? shades(brand.color, 'light') : { fill: '#3f61ea', on: '#fff', text: '#3f61ea' }
   const html = `<!doctype html><html><body style="margin:0;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#17181c">
 <div style="max-width:520px;margin:0 auto;padding:32px 20px">
 ${brand ? brandHeader(brand) : ''}
 <h1 style="font-size:20px;margin:0 0 16px">${esc(heading)}</h1>
 ${paragraphs.map((p) => `<p style="font-size:15px;line-height:1.5;margin:0 0 12px">${esc(p)}</p>`).join('\n')}
 ${details.length ? `<table style="width:100%;border-collapse:collapse;margin:16px 0;background:#fff;border:1px solid #e5e7eb;border-radius:8px">
-${details.map(([k, v]) => `<tr><td style="padding:10px 14px;font-size:13px;color:#6b7280;width:110px;vertical-align:top">${esc(k)}</td><td style="padding:10px 14px;font-size:14px">${/^https?:\/\//.test(v) ? `<a href="${esc(v)}" style="color:#3f61ea">${esc(v)}</a>` : esc(v)}</td></tr>`).join('\n')}
+${details.map(([k, v]) => `<tr><td style="padding:10px 14px;font-size:13px;color:#6b7280;width:110px;vertical-align:top">${esc(k)}</td><td style="padding:10px 14px;font-size:14px">${/^https?:\/\//.test(v) ? `<a href="${esc(v)}" style="color:${link}">${esc(v)}</a>` : esc(v)}</td></tr>`).join('\n')}
 </table>` : ''}
-${action ? `<p style="margin:20px 0"><a href="${esc(action.url)}" style="background:#3f61ea;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-size:14px;display:inline-block">${esc(action.label)}</a></p>` : ''}
+${action ? `<p style="margin:20px 0"><a href="${esc(action.url)}" style="background:${fill};color:${on};text-decoration:none;padding:10px 16px;border-radius:6px;font-size:14px;display:inline-block">${esc(action.label)}</a></p>` : ''}
 ${footer ? `<p style="font-size:12px;color:#6b7280;margin-top:24px">${esc(footer)}</p>` : ''}
 ${brand?.hideBranding ? '' : '<p style="font-size:12px;color:#9ca3af;margin-top:24px">Sent by schedulefa.st, simple scheduling software.</p>'}
 </div></body></html>`
@@ -89,7 +95,7 @@ function detailRows(d: CallDetails): [string, string][] {
   return rows
 }
 
-const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.logoUrl, hideBranding: d.hideBranding })
+const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.logoUrl, color: d.color, hideBranding: d.hideBranding })
 
 const changeFooter = (d: CallDetails) => (d.manageUrl ? `You can ${d.cancelOnly === 'place' ? 'cancel your place' : d.cancelOnly ? 'cancel' : 'reschedule or cancel'} with the button above until it starts. Reply to this email to reach the host.` : 'Reply to this email to reach the host.')
 /** The button that opens the guest's own booking page. */

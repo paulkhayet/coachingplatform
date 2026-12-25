@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { BrandStyle } from '@/components/booking/brand-style'
 import { Logo } from '@/components/brand'
 import { workspacePlan } from '@/lib/billing/server'
 import { forwardOldLink } from '@/lib/booking/forward'
@@ -29,6 +30,7 @@ export default async function EmbeddedBookingPage({ params, searchParams }: { pa
   const { hideBranding } = (await workspacePlan(pub.business.id)).limits
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-3 p-1">
+      <BrandStyle businessId={pub.business.id} />
       <BookingPageView pub={pub} prefill={prefillFrom(query)} embedded />
       <footer className="text-muted-foreground flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pb-1 text-xs">
         {!hideBranding && <a href="/?ref=embed" target="_blank" className="flex items-center gap-1.5">Powered by <Logo className="text-xs [&_svg]:size-4" /></a>}

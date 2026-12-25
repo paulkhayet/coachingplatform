@@ -25,7 +25,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done, D-106. “Book for a guest” on the Bookings page: pick the event type, a free time, and the guest’s name and email.
 - [x] 9. **Pre-filled links.** `?name=` and `?email=` on a booking link or embed fill in the guest's details, which they can still change. Nothing is booked or sent until they press the button.
   - Done, D-107. Works on event type links, embeds, the main booking link (which passes the details on) and old links that forward. Each event type’s page shows an example.
-- [ ] 10. **The host's own color** (Pro and Team) on booking pages, embeds and guest emails. Text on it stays readable whatever color they pick, in light and dark.
+- [x] 10. **The host's own color** (Pro and Team) on booking pages, embeds and guest emails. Text on it stays readable whatever color they pick, in light and dark.
+  - Done, D-108. In Settings → Booking page (Business, for a business). Used on the booking pages, embeds, the pages guests get by email, and emails to guests.
 - [ ] 11. **Small fixes.** Email a host when an owner or administrator cancels their booking. Try failed Zoom changes again, the way Google Calendar ones are (D-092). Add `/favicon.ico`.
 
 ## Rules
@@ -79,6 +80,8 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - On event types where the host accepts each booking, a guest the host booked can cancel but not move it, the same as any other booking there.
 - A host who books a guest themselves only gets the “New booking” email if they need it to put the booking on their calendar, so not when Google Calendar is connected.
 - Only the name and email can be filled in, as the list says. Answers to an event type’s own questions can’t.
+- One color for the whole account, not one for each event type.
+- Very pale colors on a light page, and very dark ones on a dark page, are moved slightly on buttons, or guests couldn’t see the button.
 
 ## Noticed
 
