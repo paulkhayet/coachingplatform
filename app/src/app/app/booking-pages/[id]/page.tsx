@@ -58,6 +58,7 @@ type Row = {
   host_membership_id: string | null
   needs_everyone: boolean
   archived_at: string | null
+  updated_at: string
 }
 
 /** A price as it's typed, e.g. "45" or "45.50". */
@@ -133,10 +134,17 @@ export default async function EditBookingPage({ params, searchParams }: { params
 
   return (
     <div className="grid max-w-2xl gap-6">
-      <PageHeader title={p.title} back={{ href: '/app/booking-pages', label: 'Event types' }} actions={canEdit && <PageMenu id={p.id} title={p.title} />} />
-      {saved && <Alert variant="success"><AlertDescription>Saved.</AlertDescription></Alert>}
-      {copied && <Alert variant="success"><AlertDescription>Here’s your copy. It’s turned off, so change what you need, then turn it on at the bottom and save.</AlertDescription></Alert>}
-      {restored && <Alert variant="success"><AlertDescription>Restored. It’s still turned off. Turn it on at the bottom and save when you’re ready for bookings.</AlertDescription></Alert>}
+      <PageHeader title={p.title} back={{ href: '/app/booking-pages', label: 'Event types' }} actions={
+        <>
+          <CopyButton text={`${siteUrl}${publicPath}`} />
+          {p.active && <Button asChild variant="outline" size="sm"><a href={publicPath} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>}
+          {canEdit && <PageMenu id={p.id} title={p.title} />}
+        </>
+      }>
+        <span className="break-all">schedulefa.st{publicPath}</span>
+      </PageHeader>
+      {copied && <Alert variant="success"><AlertDescription>Here’s your copy. It’s turned off, so change what you need, then turn it on and save.</AlertDescription></Alert>}
+      {restored && <Alert variant="success"><AlertDescription>Restored. It’s still turned off. Turn it on and save when you’re ready for bookings.</AlertDescription></Alert>}
       {missingZoom.length > 0 && <Alert variant="warning"><AlertDescription>{missingZoom.join(', ')} {missingZoom.length === 1 ? 'hasn’t' : 'haven’t'} connected Zoom, so their bookings on this page won’t get a meeting link. They can connect it in Settings → Integrations.</AlertDescription></Alert>}
       {missingGoogle.length > 0 && (
         <Alert variant="warning"><AlertDescription>
@@ -146,21 +154,9 @@ export default async function EditBookingPage({ params, searchParams }: { params
         </AlertDescription></Alert>
       )}
       {hosts === 'failed' && <Alert variant="destructive"><AlertDescription>The event type was created but its group of hosts couldn’t be saved, so it’s turned off. Choose them again and save.</AlertDescription></Alert>}
-      <Card className="py-4">
-        <CardContent className="grid gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs">schedulefa.st{publicPath}</span>
-            <CopyButton text={`${siteUrl}${publicPath}`} />
-            {p.active && <Button asChild variant="outline" size="sm"><a href={publicPath} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>}
-          </div>
-          {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} />}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent>
-          <BookingPageForm key={p.slug} action={updateBookingPage.bind(null, p.id)} defaults={defaults} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Save changes" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
-        </CardContent>
-      </Card>
+      {/* Starts again after each save, with nothing left over from a mistake before it. */}
+      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaults} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Save changes" saved={Boolean(saved)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} />}
     </div>
   )
 }

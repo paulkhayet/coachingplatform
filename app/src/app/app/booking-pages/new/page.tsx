@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Card, CardContent } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireWorkspace } from '@/lib/workspace'
 import { NEW_PAGE } from '../defaults'
@@ -31,11 +30,7 @@ export default async function NewBookingPage() {
       <PageHeader title="New event type" back={{ href: '/app/booking-pages', label: 'Event types' }}>
         {manager ? 'Choose who hosts. Guests can book times inside their availability.' : personal ? 'Guests can book times inside your availability.' : 'You’ll be the host. Guests can book times inside your availability.'}
       </PageHeader>
-      <Card>
-        <CardContent>
-          <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Create event type" paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
-        </CardContent>
-      </Card>
+      <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel={<span>Create<span className="max-sm:sr-only"> event type</span></span>} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
     </div>
   )
 }

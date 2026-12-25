@@ -7,7 +7,7 @@ import { FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import type { BookingQuestion } from '@/db/schema'
-import { QuestionsEditor } from '../../booking-pages/form'
+import { QuestionsEditor } from '../../booking-pages/questions-editor'
 import type { IntakeSettingsState } from './actions'
 
 export function IntakeSettingsForm({ save, initial, staff }: {

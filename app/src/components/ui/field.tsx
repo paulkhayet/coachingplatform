@@ -7,7 +7,7 @@ export function Hint({ className, ...props }: React.ComponentProps<'p'>) {
   return <p className={cn('text-muted-foreground text-xs text-pretty', className)} {...props} />
 }
 export function FieldError({ className, ...props }: React.ComponentProps<'p'>) {
-  return <p className={cn('text-destructive text-xs', className)} {...props} />
+  return <p data-slot="field-error" className={cn('text-destructive text-xs', className)} {...props} />
 }
 export const Optional = ({ children = 'optional' }: { children?: React.ReactNode }) => <span className="text-muted-foreground font-normal">({children})</span>
 

@@ -1,24 +1,28 @@
 'use client'
 
-import { useActionState, useState } from 'react'
+import { useActionState, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Plus, Trash2 } from 'lucide-react'
-import { Choice } from '@/components/ui/choice'
-import { NativeSelect } from '@/components/ui/native-select'
-import { Textarea } from '@/components/ui/textarea'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertDescription, FormMessage } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Choice } from '@/components/ui/choice'
+import { Field, FieldError, Hint, Optional, TextField } from '@/components/ui/field'
+import { Fold, Folds } from '@/components/ui/fold'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Textarea } from '@/components/ui/textarea'
 import { ANSWER_DAYS } from '@/lib/booking/answers'
 import { MAX_PLACES, MIN_PLACES } from '@/lib/booking/group'
 import { MAX_LENGTHS } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
-import { MAX_OTHERS } from '@/lib/booking/others'
 import { makesOwnLink } from '@/lib/booking/meeting'
-import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
+import { MAX_OTHERS } from '@/lib/booking/others'
 import { MAX_REMINDERS, MAX_REMINDER_NOTE, REMINDER_TIMES, reminderLabel } from '@/lib/booking/reminders'
-import { MAX_QUESTIONS, QUESTION_TYPES, newQuestionId } from '@/lib/booking/questions'
+import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
+import { daysText, guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary, type Rules } from '@/lib/booking/summaries'
 import { keepChoices } from '@/lib/forms'
 import { PLAN_PATH } from '@/lib/settings-paths'
 import type { FieldErrors } from '@/lib/validation'
@@ -26,6 +30,10 @@ import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { DayRows, useDays } from '../availability/forms'
 import type { BookingPageState } from './actions'
 import type { PageDefaults } from './defaults'
+import { HostPicker, type HostChoice } from './host-picker'
+import { QuestionsEditor } from './questions-editor'
+
+export type { HostChoice }
 
 const locationHint: Record<string, string> = {
   video_link: 'Your meeting link, or how you’ll send one. Guests see it once they’ve booked.',
@@ -33,338 +41,312 @@ const locationHint: Record<string, string> = {
   in_person: 'The address. Guests see it once they’ve booked.',
 }
 
-function Field({ id, label, error, hint, ...props }: { id: string; label: string; error?: string; hint?: string } & React.ComponentProps<typeof Input>) {
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input id={id} name={id} aria-invalid={!!error} {...props} />
-      {error ? <p className="text-destructive text-xs">{error}</p> : hint && <p className="text-muted-foreground text-xs">{hint}</p>}
-    </div>
-  )
+type Part = 'hours' | 'rules' | 'guests' | 'price' | 'questions' | 'reminders'
+/** The folded part each mistake is in, so it can be opened. The rest are always on show. */
+const PART_OF: Record<string, Part> = {
+  hours: 'hours',
+  minNoticeMinutes: 'rules', windowDays: 'rules', bufferBeforeMinutes: 'rules', bufferAfterMinutes: 'rules', maxPerDay: 'rules',
+  places: 'guests',
+  priceCents: 'price', refundCutoffHours: 'price',
+  questions: 'questions',
+  reminders: 'reminders', reminderNote: 'reminders',
 }
 
 type Length = PageDefaults['lengths'][number]
 
 /** The event type's length, or the lengths guests choose from and what each costs (D-100). */
-function LengthPicker({ minutes, onMinutes, lengths, onLengths, errors, upgradeTo, group }: { group: boolean; minutes: string; onMinutes: (m: string) => void; lengths: Length[]; onLengths: (l: Length[]) => void; errors: FieldErrors; upgradeTo?: string }) {
-  const several = lengths.length > 0
+function LengthPicker({ minutes, onMinutes, lengths, onLengths, onSeveral, errors }: { minutes: string; onMinutes: (m: string) => void; lengths: Length[]; onLengths: (l: Length[]) => void; /** Left out when there can only be one: its plan doesn't include a choice, or it's a group event. */ onSeveral?: () => void; errors: FieldErrors }) {
   const change = (i: number, patch: Partial<Length>) => onLengths(lengths.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  if (!lengths.length) {
+    return (
+      <div className="grid content-start gap-1.5">
+        <TextField id="durationMinutes" label="Length" type="number" min={5} max={480} step={5} after="minutes" value={minutes} onChange={(ev) => onMinutes(ev.target.value)} error={errors.durationMinutes ?? errors.lengths} />
+        {onSeveral && <Button type="button" variant="ghost" size="sm" className="text-primary -ml-2.5 justify-self-start" onClick={onSeveral}><Plus /> Let guests choose from several</Button>}
+      </div>
+    )
+  }
   return (
-    <div className="grid content-start gap-3">
-      {several ? (
-        <div role="group" aria-labelledby="lengths-label" className="grid gap-2">
-          <p id="lengths-label" className="text-sm leading-none font-medium">Lengths guests can choose</p>
-          <input type="hidden" name="lengths" value={JSON.stringify(lengths)} />
-          {lengths.map((l, i) => (
-            <div key={i} className="flex items-center gap-2 text-sm">
-              <Input type="number" min={5} max={480} step={5} value={l.minutes} onChange={(ev) => change(i, { minutes: ev.target.value })} aria-label={`Length ${i + 1} in minutes`} aria-invalid={!!errors.lengths} className="w-20" />
-              <span className="text-muted-foreground">minutes</span>
-              <span className="text-muted-foreground ml-1">$</span>
-              <Input inputMode="decimal" value={l.price} onChange={(ev) => change(i, { price: ev.target.value })} placeholder="Free" aria-label={`Price for length ${i + 1}`} aria-invalid={!!errors.lengths} className="w-20" />
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove length ${i + 1}`} disabled={lengths.length <= 2} onClick={() => onLengths(lengths.filter((_, j) => j !== i))}><Trash2 /></Button>
-            </div>
-          ))}
-          {lengths.length < MAX_LENGTHS && <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => onLengths([...lengths, { minutes: '', price: '' }])}><Plus /> Add a length</Button>}
-          {errors.lengths
-            ? <p className="text-destructive text-xs">{errors.lengths}</p>
-            : <p className="text-muted-foreground text-xs">Guests pick one first, then see the times with room for it. Leave every price blank if it’s free.</p>}
+    <div role="group" aria-labelledby="lengths-label" className="grid min-w-0 grid-cols-1 content-start gap-2">
+      <p id="lengths-label" className="text-sm leading-none font-medium">Lengths guests can choose</p>
+      <input type="hidden" name="lengths" value={JSON.stringify(lengths)} />
+      {lengths.map((l, i) => (
+        <div key={i} className="flex items-center gap-2 text-sm">
+          <Input type="number" min={5} max={480} step={5} after="minutes" value={l.minutes} onChange={(ev) => change(i, { minutes: ev.target.value })} aria-label={`Length ${i + 1} in minutes`} aria-invalid={!!errors.lengths || undefined} className="min-w-0 flex-3" />
+          <Input inputMode="decimal" before="$" value={l.price} onChange={(ev) => change(i, { price: ev.target.value })} placeholder="Free" aria-label={`Price for length ${i + 1}`} aria-invalid={!!errors.lengths || undefined} className="min-w-0 flex-2" />
+          <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove length ${i + 1}`} onClick={() => onLengths(lengths.filter((_, j) => j !== i))}><Trash2 /></Button>
         </div>
-      ) : (
-        <Field id="durationMinutes" label="Length (minutes)" type="number" min={5} max={480} step={5} value={minutes} onChange={(ev) => onMinutes(ev.target.value)} error={errors.durationMinutes} />
-      )}
-      {group ? null : upgradeTo && !several ? (
-        <p className="text-muted-foreground text-xs">Letting guests choose from several lengths is part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></p>
-      ) : (
-        <Choice checked={several} onChange={(ev) => {
-            const first = Number(minutes) || 30
-            if (!ev.target.checked) onMinutes(lengths[0].minutes)
-            onLengths(ev.target.checked ? [{ minutes: String(first), price: '' }, { minutes: String(Math.min(first * 2, 480)), price: '' }] : [])
-          }}>Let guests choose from several lengths</Choice>
-      )}
-    </div>
-  )
-}
-
-type HostMode = 'one' | 'shared' | 'everyone'
-
-/** Who takes the page's calls (D-061, D-095): shown to owners and administrators only. */
-export interface HostChoice {
-  options: { id: string; name: string }[]
-  mode: HostMode
-  hostId: string
-  pool: string[]
-  businessName: string
-}
-
-function HostPicker({ choice, values, error }: { choice: HostChoice; values?: Record<string, string>; error?: string }) {
-  const [mode, setMode] = useState<HostMode>((values?.hostMode as HostMode | undefined) ?? choice.mode)
-  const [pool, setPool] = useState<string[]>(values?.poolHost !== undefined ? values.poolHost.split(',').filter(Boolean) : choice.pool)
-  const hostId = values?.hostMembershipId || choice.hostId || choice.options[0]?.id || ''
-  const people = (explanation: string) => (
-    <div className="ml-6 grid gap-2">
-      <p className="text-muted-foreground text-xs">{explanation}</p>
-      {choice.options.map((o) => (
-        <Choice key={o.id} name="poolHost" value={o.id} checked={pool.includes(o.id)} onChange={(ev) => setPool(ev.target.checked ? [...pool, o.id] : pool.filter((x) => x !== o.id))}>{o.name}</Choice>
       ))}
+      {errors.lengths ? <FieldError>{errors.lengths}</FieldError> : <Hint>Guests pick one first. Leave every price blank if it’s free.</Hint>}
+      {lengths.length < MAX_LENGTHS && <Button type="button" variant="ghost" size="sm" className="text-primary -ml-2.5 justify-self-start" onClick={() => onLengths([...lengths, { minutes: '', price: '' }])}><Plus /> Add a length</Button>}
     </div>
-  )
-  return (
-    <fieldset className="grid gap-3 rounded-lg border p-4">
-      <legend className="px-1 text-sm font-medium">Who hosts?</legend>
-      <input type="hidden" name="hostMode" value={mode} />
-      <Choice type="radio" checked={mode === 'one'} onChange={() => setMode('one')}>One person</Choice>
-      {mode === 'one' && (
-        <NativeSelect name="hostMembershipId" defaultValue={hostId} aria-label="Host" className="ml-6 max-w-xs">
-          {choice.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </NativeSelect>
-      )}
-      <Choice type="radio" checked={mode === 'shared'} onChange={() => setMode('shared')}>Whoever’s free from a group</Choice>
-      {mode === 'shared' && people('Guests see every time at least one of these people is free. Each booking goes to someone who is, shared out evenly, and stays with them if it’s moved.')}
-      <Choice type="radio" checked={mode === 'everyone'} onChange={() => setMode('everyone')}>Several people together</Choice>
-      {mode === 'everyone' && people('Guests only see times when all of these people are free. Each booking goes on everyone’s schedule.')}
-      {choice.options.length <= 1 && <p className="text-muted-foreground text-xs">Only people who take bookings can host. Invite others from Team.</p>}
-      {error && <p className="text-destructive text-xs">{error}</p>}
-    </fieldset>
   )
 }
 
-export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug: string; submitLabel: string; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string }) {
+const UNITS = [{ minutes: 1440, label: 'days' }, { minutes: 60, label: 'hours' }, { minutes: 1, label: 'minutes' }]
+
+/** Minimum notice, typed in whichever unit suits it. It's saved in minutes. */
+function NoticeField({ value, onChange, error }: { value: string; onChange: (minutes: string) => void; error?: string }) {
+  const [unit, setUnit] = useState(() => (Number(value) ? UNITS.find((u) => Number(value) % u.minutes === 0)!.minutes : 60))
+  const [typed, setTyped] = useState(() => (value === '' || Number.isNaN(Number(value)) ? value : String(Number(value) / unit)))
+  const change = (text: string, per: number) => {
+    setTyped(text)
+    setUnit(per)
+    onChange(text.trim() === '' || Number.isNaN(Number(text)) ? text : String(Math.round(Number(text) * per)))
+  }
+  return (
+    <Rule id="notice" label="Minimum notice" hint="How long before it starts guests can still book." error={error}>
+      <input type="hidden" name="minNoticeMinutes" value={value} />
+      <div className="flex gap-2">
+        <Input id="notice" type="number" min={0} value={typed} onChange={(ev) => change(ev.target.value, unit)} aria-invalid={!!error || undefined} aria-describedby="notice-note" className="min-w-0 flex-1" />
+        <NativeSelect aria-label="Unit for minimum notice" value={unit} onChange={(ev) => change(typed, Number(ev.target.value))} className="w-28">
+          {UNITS.toReversed().map((u) => <option key={u.minutes} value={u.minutes}>{u.label}</option>)}
+        </NativeSelect>
+      </div>
+    </Rule>
+  )
+}
+
+/** A setting with its words on the left and its field on the right. */
+function Rule({ id, label, hint, error, children }: { id: string; label: React.ReactNode; hint: React.ReactNode; error?: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-x-8 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="grid gap-1.5 sm:row-span-2 sm:self-center">{children}</div>
+      {error ? <FieldError id={`${id}-note`} className="sm:self-start">{error}</FieldError> : <Hint id={`${id}-note`} className="sm:self-start">{hint}</Hint>}
+    </div>
+  )
+}
+
+export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string }) {
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
   const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders'>) => state.values?.[k] ?? String(defaults[k])
-  const [price, setPrice] = useState(v('price'))
-  const [approval, setApproval] = useState(state.values ? state.values.needsApproval === 'on' : defaults.needsApproval)
-  const [questions, setQuestions] = useState<BookingQuestion[]>(() => {
-    try {
-      return state.values?.questions ? JSON.parse(state.values.questions) : defaults.questions
-    } catch {
-      return defaults.questions
-    }
-  })
-  const [minutes, setMinutes] = useState(v('durationMinutes'))
-  const [lengths, setLengths] = useState<Length[]>(() => {
-    try {
-      return state.values?.lengths ? JSON.parse(state.values.lengths) : defaults.lengths
-    } catch {
-      return defaults.lengths
-    }
-  })
-  const [reminders, setReminders] = useState<number[]>(() => {
-    try {
-      return state.values?.reminders ? JSON.parse(state.values.reminders) : defaults.reminders
-    } catch {
-      return defaults.reminders
-    }
-  })
-  const [ownHours, setOwnHours] = useState(Boolean(state.values ? state.values.hours : defaults.hours))
+  const [title, setTitle] = useState(defaults.title)
+  const [slug, setSlug] = useState(defaults.slug)
+  const [slugEdited, setSlugEdited] = useState(Boolean(defaults.slug))
+  const [minutes, setMinutes] = useState(String(defaults.durationMinutes))
+  const [lengths, setLengths] = useState<Length[]>(defaults.lengths)
+  const [locationType, setLocationType] = useState(defaults.locationType)
+  const [ownHours, setOwnHours] = useState(Boolean(defaults.hours))
   const { days, update, weekly } = useDays(defaults.hours ?? usualHours)
-  const [group, setGroup] = useState((state.values ? state.values.groupEvent : defaults.places) !== '')
+  const [rules, setRules] = useState<Rules>({ minNoticeMinutes: String(defaults.minNoticeMinutes), windowDays: String(defaults.windowDays), bufferBeforeMinutes: String(defaults.bufferBeforeMinutes), bufferAfterMinutes: String(defaults.bufferAfterMinutes), maxPerDay: defaults.maxPerDay })
+  const [group, setGroup] = useState(defaults.places !== '')
+  const [places, setPlaces] = useState(defaults.places || '10')
+  const [others, setOthers] = useState(defaults.allowOthers)
+  const [approval, setApproval] = useState(defaults.needsApproval)
+  const [price, setPrice] = useState(defaults.price)
+  const [refundHours, setRefundHours] = useState(String(defaults.refundCutoffHours))
+  const [questions, setQuestions] = useState<BookingQuestion[]>(defaults.questions)
+  const [note, setNote] = useState(defaults.askNotes)
+  const [reminders, setReminders] = useState<number[]>(defaults.reminders)
+  const [active, setActive] = useState(defaults.active)
+  const [changed, setChanged] = useState(false)
+
+  const e = state.errors ?? {}
+  const mistakes = Object.keys(e)
+  const [open, setOpen] = useState<ReadonlySet<Part>>(new Set())
+  const fold = (part: Part) => ({
+    open: open.has(part),
+    onOpenChange: (on: boolean) => setOpen((o) => (o.has(part) === on ? o : new Set(on ? [...o, part] : [...o].filter((p) => p !== part)))),
+    wrong: mistakes.some((k) => PART_OF[k] === part),
+  })
+
+  // After a mistake, open the parts it's in, then go to the first one.
+  const [seen, setSeen] = useState(state)
+  if (seen !== state) {
+    setSeen(state)
+    setOpen(new Set([...open, ...mistakes.flatMap((k) => PART_OF[k] ?? [])]))
+  }
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (!state.errors) return
+    const first = form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-slot="field-error"]')
+    first?.focus({ preventScroll: true })
+    first?.scrollIntoView({ block: 'center' })
+  }, [state])
+
   const several = lengths.length > 0
   const priced = several ? lengths.some((l) => l.price.trim() !== '') : price.trim() !== ''
   const whenPaid = approval && !group ? 'once their booking is accepted' : 'when they book'
-  const [title, setTitle] = useState(v('title'))
-  const [slug, setSlug] = useState(v('slug'))
-  const [slugEdited, setSlugEdited] = useState(Boolean(defaults.slug))
-  const [locationType, setLocationType] = useState(v('locationType'))
   const shownSlug = slugEdited ? slug : pageSlugify(title)
-  const e = state.errors ?? {}
   const offered = (type: string) => type === defaults.locationType || (type === 'zoom' ? zoomAvailable : type === 'google_meet' ? meetAvailable : true)
+  const rule = (key: keyof Rules) => ({ id: key, name: key, type: 'number', value: rules[key], onChange: (ev: React.ChangeEvent<HTMLInputElement>) => setRules((r) => ({ ...r, [key]: ev.target.value })), 'aria-invalid': !!e[key] || undefined, 'aria-describedby': `${key}-note` })
+  const locked = Boolean(upgradeTo)
+  // On Free, what a price would be is only shown when there's one already.
+  const noPrice = locked && !defaults.price && !several
+  const badge = locked && <Badge variant="accent">{upgradeTo}</Badge>
+
+  // One length has its price under Price; several have theirs beside each length. Changing between them keeps it.
+  const offerSeveral = () => {
+    const first = Number(minutes) || 30
+    setLengths([{ minutes: String(first), price }, { minutes: String(Math.min(first * 2, 480)), price }])
+  }
+  const changeLengths = (next: Length[]) => {
+    if (next.length > 1) return setLengths(next)
+    setMinutes(next[0].minutes)
+    setPrice(next[0].price)
+    setLengths([])
+  }
 
   return (
-    <form action={formAction} onReset={keepChoices} className="grid gap-5" noValidate>
-      <Field id="title" label="Name" value={title} onChange={(ev) => setTitle(ev.target.value)} placeholder="30-minute meeting" error={e.title} autoFocus={!defaults.title} />
-      <div className="grid gap-1.5">
-        <Label htmlFor="slug">Link</Label>
-        <div className="flex items-center gap-1.5">
-          <span className="text-muted-foreground shrink-0 text-sm">schedulefa.st{bookingPath(businessSlug)}/</span>
-          <Input id="slug" name="slug" value={shownSlug} aria-invalid={!!e.slug} placeholder="30min" onChange={(ev) => { setSlugEdited(true); setSlug(ev.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')) }} />
-        </div>
-        {e.slug ? <p className="text-destructive text-xs">{e.slug}</p> : defaults.slug && shownSlug !== defaults.slug && <p className="text-muted-foreground text-xs">Your old link will keep working. It’ll go to this one.</p>}
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="description">Description <span className="text-muted-foreground font-normal">(optional)</span></Label>
-        <Textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder="What it’s for, and anything guests should bring." />
-        {e.description && <p className="text-destructive text-xs">{e.description}</p>}
-      </div>
-      {hostChoice && <HostPicker choice={hostChoice} values={state.values} error={e.host} />}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <LengthPicker minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={setLengths} errors={e} upgradeTo={upgradeTo} group={group} />
-        <div className="grid min-w-0 content-start gap-1.5">
-          <Label htmlFor="locationType">Where</Label>
-          <NativeSelect id="locationType" name="locationType" value={locationType} onChange={(ev) => setLocationType(ev.target.value)} className="w-full min-w-0">
-            {LOCATION_TYPES.filter((l) => offered(l.value)).map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
-          </NativeSelect>
-          {e.locationType && <p className="text-destructive text-xs">{e.locationType}</p>}
-        </div>
-      </div>
-      <div className="grid gap-2">
-        <Choice name="groupEvent" checked={group} onChange={(ev) => {
-            setGroup(ev.target.checked)
-            // One length for everyone who comes.
-            if (ev.target.checked && several) {
-              setMinutes(lengths[0].minutes)
-              setLengths([])
-            }
-          }} hint="For classes, workshops and open sessions. Guests see how many places are left, never who else is coming.">Let several guests book the same time</Choice>
-        {group && (
-          <div className="ml-6 max-w-48">
-            <Field id="places" label="Most guests at a time" type="number" min={MIN_PLACES} max={MAX_PLACES} defaultValue={v('places') || '10'} error={e.places} />
+    <form ref={form} action={formAction} onReset={keepChoices} onChange={() => setChanged(true)} onSubmit={() => setChanged(false)} className="grid gap-5" noValidate>
+      <Card>
+        <CardContent className="grid gap-5">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <TextField id="title" label="Name" value={title} onChange={(ev) => setTitle(ev.target.value)} placeholder="30-minute meeting" error={e.title} autoFocus={!defaults.title} />
+            <TextField id="slug" label="Link" before={<span className="inline-block max-w-40 truncate align-bottom max-sm:max-w-44">{bookingPath(businessSlug)}/</span>} value={shownSlug} placeholder="30min" autoCapitalize="none" spellCheck={false} error={e.slug}
+              hint={defaults.slug && shownSlug !== defaults.slug ? 'Your old link will keep working. It’ll go to this one.' : undefined}
+              onChange={(ev) => { setSlugEdited(true); setSlug(ev.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')) }} />
           </div>
-        )}
-      </div>
-      {makesOwnLink(locationType) ? (
-        <p className="text-muted-foreground -mt-2 text-xs">
-          {locationType === 'zoom'
-            ? `Each ${group ? 'group' : 'booking'} gets its own meeting on the host’s Zoom account, sent with the confirmation. Hosts connect Zoom in Settings → Integrations.`
-            : connectGoogle
-              ? <>Each {group ? 'group' : 'booking'} gets its own Google Meet link once you’ve <Link href="/app/settings/integrations" className="text-primary hover:underline">connected Google Calendar</Link>. Until then, you’d send guests a link yourself.</>
-              : `Each ${group ? 'group' : 'booking'} gets its own Google Meet link, sent with the confirmation.${group ? ' Guests ask to join when they open it, and the host lets them in.' : ''}${hostChoice ? ' Hosts connect Google Calendar in Settings → Integrations.' : ''}`}
-        </p>
-      ) : (
-        <Field id="locationDetail" label="Location details" defaultValue={v('locationDetail')} hint={locationHint[locationType]} error={e.locationDetail} />
-      )}
-      <fieldset className="grid gap-3 rounded-lg border p-4 text-sm">
-        <legend className="px-1 font-medium">Hours</legend>
-        <input type="hidden" name="hours" value={ownHours ? JSON.stringify(weekly) : ''} />
-        <Choice type="radio" name="hoursMode" checked={!ownHours} onChange={() => setOwnHours(false)}>Use {hostChoice ? 'the host’s' : 'your'} usual hours</Choice>
-        <Choice type="radio" name="hoursMode" checked={ownHours} onChange={() => setOwnHours(true)}>Set hours just for this event type</Choice>
-        {ownHours && <>
-          <DayRows days={days} update={update} offLabel="Not offered" className="max-sm:-mx-4 max-sm:rounded-none max-sm:border-x-0" />
-          {e.hours && <p className="text-destructive text-xs">{e.hours}</p>}
-          <p className="text-muted-foreground text-xs">In {hostChoice ? 'each host’s' : 'your'} own time zone. {hostChoice ? 'Opening hours, time' : 'Time'} off, hours set for one date and busy calendars still apply.</p>
-        </>}
-      </fieldset>
-      <fieldset className="grid gap-4 rounded-lg border p-4">
-        <legend className="px-1 text-sm font-medium">Scheduling rules</legend>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field id="minNoticeMinutes" label="Minimum notice (minutes)" type="number" min={0} step={15} defaultValue={v('minNoticeMinutes')} hint="240 = guests must book at least 4 hours ahead." error={e.minNoticeMinutes} />
-          <Field id="windowDays" label="Booking window (days)" type="number" min={1} max={365} defaultValue={v('windowDays')} hint="How far ahead guests can book." error={e.windowDays} />
-          <Field id="bufferBeforeMinutes" label="Buffer before (minutes)" type="number" min={0} max={240} step={5} defaultValue={v('bufferBeforeMinutes')} hint="Free time needed before each booking." error={e.bufferBeforeMinutes} />
-          <Field id="bufferAfterMinutes" label="Buffer after (minutes)" type="number" min={0} max={240} step={5} defaultValue={v('bufferAfterMinutes')} hint="Free time needed after each booking." error={e.bufferAfterMinutes} />
-          <Field id="maxPerDay" label={group ? 'Most sessions a day' : 'Most bookings a day'} type="number" min={1} max={100} defaultValue={v('maxPerDay')} placeholder="No limit" hint={`Once you reach it, that day closes.${hostChoice ? ' With a group, each person has their own count.' : ''} Leave blank for no limit.`} error={e.maxPerDay} />
-        </div>
-      </fieldset>
-      {!group && (
-        <fieldset className="grid gap-3 rounded-lg border p-4">
-          <legend className="px-1 text-sm font-medium">Approval</legend>
-          <Choice name="needsApproval" checked={approval} onChange={(ev) => setApproval(ev.target.checked)} hint={<>Guests send a request, and it’s only booked once {hostChoice ? 'a host' : 'you'} accept{hostChoice ? 's' : ''}. We hold the time for up to {ANSWER_DAYS} days while {hostChoice ? 'they' : 'you'} decide.</>}>Accept each booking {hostChoice ? 'first' : 'yourself'}</Choice>
-        </fieldset>
-      )}
-      <fieldset className="grid gap-4 rounded-lg border p-4">
-        <legend className="px-1 text-sm font-medium">Price</legend>
-        {upgradeTo && !defaults.price && !several ? (
-          <p className="text-sm">
-            <input type="hidden" name="refundCutoffHours" value={v('refundCutoffHours')} />
-            It’s free to book. Charging for bookings is part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link>
-          </p>
-        ) : <>
-        <div className="grid gap-4 sm:grid-cols-2">
-          {several ? <p className="text-sm">Each length has its own price, which you set next to the lengths above. Guests pay by card {whenPaid}.</p> : <div className="grid gap-1.5">
-            <Label htmlFor="price">Price (USD)</Label>
-            <div className="flex items-center gap-1.5">
-              <span className="text-muted-foreground text-sm">$</span>
-              <Input id="price" name="price" inputMode="decimal" value={price} onChange={(ev) => setPrice(ev.target.value)} placeholder="Free" aria-invalid={!!e.priceCents} />
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <LengthPicker minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={changeLengths} onSeveral={group || locked ? undefined : offerSeveral} errors={e} />
+            <div className="grid min-w-0 content-start gap-2">
+              <Field id="locationType" label="Where" error={e.locationType}>
+                <NativeSelect id="locationType" name="locationType" value={locationType} onChange={(ev) => setLocationType(ev.target.value)}>
+                  {LOCATION_TYPES.filter((l) => offered(l.value)).map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+                </NativeSelect>
+              </Field>
+              {makesOwnLink(locationType) ? (
+                <Hint className="-mt-0.5">
+                  {locationType === 'zoom'
+                    ? `Each ${group ? 'group' : 'booking'} gets its own meeting on the host’s Zoom account, sent with the confirmation. Hosts connect Zoom in Settings → Integrations.`
+                    : connectGoogle
+                      ? <>Each {group ? 'group' : 'booking'} gets its own Google Meet link once you’ve <Link href="/app/settings/integrations" className="text-primary hover:underline">connected Google Calendar</Link>. Until then, you’d send guests a link yourself.</>
+                      : `Each ${group ? 'group' : 'booking'} gets its own Google Meet link, sent with the confirmation.${group ? ' Guests ask to join when they open it, and the host lets them in.' : ''}${hostChoice ? ' Hosts connect Google Calendar in Settings → Integrations.' : ''}`}
+                </Hint>
+              ) : (
+                <div className="grid gap-1.5">
+                  <Input name="locationDetail" aria-label="Location details" defaultValue={v('locationDetail')} placeholder={locationType === 'video_link' ? 'https://' : locationType === 'phone' ? 'I’ll call you' : 'Address'} aria-invalid={!!e.locationDetail || undefined} aria-describedby="where-note" />
+                  {e.locationDetail ? <FieldError id="where-note">{e.locationDetail}</FieldError> : <Hint id="where-note">{locationHint[locationType]}</Hint>}
+                </div>
+              )}
             </div>
-            {e.priceCents ? <p className="text-destructive text-xs">{e.priceCents}</p> : <p className="text-muted-foreground text-xs">Leave blank if it’s free. Otherwise {group ? 'each guest pays' : 'guests pay'} by card {whenPaid}.</p>}
-          </div>}
-          <Field id="refundCutoffHours" label="Full refund if cancelled at least (hours before)" type="number" min={0} max={720} defaultValue={v('refundCutoffHours')} hint="Guests who cancel later aren’t refunded. If you cancel, they’re always refunded." error={e.refundCutoffHours} />
-        </div>
-        {priced && !paymentsReady && (
-          <Alert variant="warning"><AlertDescription>Guests can’t book and pay until Stripe is connected and ready in Settings → Integrations.</AlertDescription></Alert>
-        )}
-        </>}
-      </fieldset>
-      <fieldset className="grid gap-4 rounded-lg border p-4">
-        <legend className="px-1 text-sm font-medium">Questions for guests</legend>
-        <p className="text-muted-foreground -mt-1 text-xs">Guests always give their name and email.{upgradeTo ? '' : ' Ask anything else you need here.'}</p>
-        <Choice name="askNotes" defaultChecked={state.values ? state.values.askNotes === 'on' : defaults.askNotes}>Let guests add an optional note (“Anything else you’d like to share?”)</Choice>
-        {!group && <Choice name="allowOthers" defaultChecked={state.values ? state.values.allowOthers === 'on' : defaults.allowOthers} hint={<>They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only the guest who booked can move or cancel it.</>}>Let guests bring others</Choice>}
-        <input type="hidden" name="questions" value={JSON.stringify(questions)} />
-        {upgradeTo && (
-          <p className="text-sm">
-            {questions.length ? `Guests still answer the questions below, but changing them is part of ${upgradeTo}.` : `Asking your own questions is part of ${upgradeTo}.`}{' '}
-            <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link>
-          </p>
-        )}
-        <QuestionsEditor questions={questions} onChange={setQuestions} locked={Boolean(upgradeTo)} />
-        {e.questions && <p className="text-destructive text-xs">{e.questions}</p>}
-      </fieldset>
-      <fieldset className="grid gap-3 rounded-lg border p-4">
-        <legend className="px-1 text-sm font-medium">Reminder emails</legend>
-        <input type="hidden" name="reminders" value={JSON.stringify(reminders)} />
-        {upgradeTo ? (
-          <p className="text-sm">
-            <input type="hidden" name="reminderNote" value={v('reminderNote')} />
-            Guests get a confirmation when they book. Reminding them before it starts is part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link>
-          </p>
-        ) : <>
-          {reminders.length === 0 && <p className="text-sm">Guests won’t be reminded.</p>}
-          {reminders.map((minutes, i) => (
-            <div key={i} className="flex items-center gap-2 text-sm">
-              <NativeSelect value={minutes} aria-label={`Reminder ${i + 1}`} className="w-44" onChange={(ev) => setReminders(reminders.map((m, j) => (j === i ? Number(ev.target.value) : m)))}>
-                {[...new Set([...REMINDER_TIMES, minutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m} disabled={m !== minutes && reminders.includes(m)}>{reminderLabel(m)}</option>)}
-              </NativeSelect>
-              before
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove reminder ${i + 1}`} onClick={() => setReminders(reminders.filter((_, j) => j !== i))}><Trash2 /></Button>
+          </div>
+          <Field id="description" label="Description" optional error={e.description}>
+            <Textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder="What it’s for, and anything guests should bring." aria-invalid={!!e.description || undefined} />
+          </Field>
+          {hostChoice && <HostPicker choice={hostChoice} values={state.values} error={e.host} />}
+        </CardContent>
+      </Card>
+
+      <Folds>
+        <Fold title="Hours" summary={ownHours ? `Its own: ${daysText(weekly.map((w) => w.day))}` : `${hostChoice ? 'The host’s' : 'Your'} usual hours`} {...fold('hours')}>
+          <input type="hidden" name="hours" value={ownHours ? JSON.stringify(weekly) : ''} />
+          <div className="grid gap-2.5">
+            <Choice type="radio" name="hoursMode" checked={!ownHours} onChange={() => setOwnHours(false)}>Use {hostChoice ? 'the host’s' : 'your'} usual hours</Choice>
+            <Choice type="radio" name="hoursMode" checked={ownHours} onChange={() => setOwnHours(true)}>Set hours just for this event type</Choice>
+          </div>
+          {ownHours && (
+            <div className="grid gap-2">
+              <DayRows days={days} update={update} offLabel="Not offered" />
+              {e.hours && <FieldError>{e.hours}</FieldError>}
+              <Hint>In {hostChoice ? 'each host’s' : 'your'} own time zone. {hostChoice ? 'Opening hours, time' : 'Time'} off, hours set for one date and busy calendars still apply.</Hint>
             </div>
-          ))}
-          {reminders.length < MAX_REMINDERS && (
-            <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => setReminders([...reminders, [1440, 60, 10080].find((m) => !reminders.includes(m))!])}><Plus /> Add a reminder</Button>
           )}
-          {reminders.length > 0 ? (
-            <div className="grid gap-1.5">
-              <Label htmlFor="reminderNote">Your own words <span className="text-muted-foreground font-normal">(optional)</span></Label>
-              <Textarea id="reminderNote" name="reminderNote" defaultValue={v('reminderNote')} rows={2} maxLength={MAX_REMINDER_NOTE} placeholder="What to bring, or where to park." aria-invalid={!!e.reminderNote} />
-              {e.reminderNote ? <p className="text-destructive text-xs">{e.reminderNote}</p> : <p className="text-muted-foreground text-xs">Added to each reminder, with the time and place. Guests who book after a reminder’s time has passed don’t get that one.</p>}
-            </div>
-          ) : <input type="hidden" name="reminderNote" value={v('reminderNote')} />}
-        </>}
-        {e.reminders && <p className="text-destructive text-xs">{e.reminders}</p>}
-      </fieldset>
-      <Choice name="active" defaultChecked={state.values ? state.values.active === 'on' : defaults.active}>On (guests can book it)</Choice>
-      {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
-      <Button type="submit" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : submitLabel}</Button>
-    </form>
-  )
-}
+        </Fold>
 
-/** `locked`: existing questions can be read and removed, but not changed or added to. */
-export function QuestionsEditor({ questions, onChange, locked = false }: { questions: BookingQuestion[]; onChange: (q: BookingQuestion[]) => void; locked?: boolean }) {
-  const update = (i: number, patch: Partial<BookingQuestion>) => onChange(questions.map((q, j) => (j === i ? { ...q, ...patch } : q)))
-  return (
-    <div className="grid gap-3">
-      {questions.map((q, i) => {
-        const choice = q.type === 'single' || q.type === 'multiple'
-        return (
-          <div key={q.id} className="bg-muted/40 grid gap-3 rounded-md border p-3">
-            <div className="flex items-start gap-2">
-              <Input aria-label={`Question ${i + 1}`} value={q.label} maxLength={200} disabled={locked} placeholder="What would you like to talk about?" onChange={(ev) => update(i, { label: ev.target.value })} />
-              <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove question" onClick={() => onChange(questions.filter((_, j) => j !== i))}><Trash2 /></Button>
+        <Fold title="Scheduling rules" summary={rulesSummary(rules)} {...fold('rules')}>
+          <NoticeField value={rules.minNoticeMinutes} onChange={(minNoticeMinutes) => setRules((r) => ({ ...r, minNoticeMinutes }))} error={e.minNoticeMinutes} />
+          <Rule id="windowDays" label="Booking window" hint="How far ahead guests can book." error={e.windowDays}><Input min={1} max={365} after="days" {...rule('windowDays')} /></Rule>
+          <Rule id="bufferBeforeMinutes" label="Buffer before" hint="Free time needed before each booking." error={e.bufferBeforeMinutes}><Input min={0} max={240} step={5} after="minutes" {...rule('bufferBeforeMinutes')} /></Rule>
+          <Rule id="bufferAfterMinutes" label="Buffer after" hint="Free time needed after each booking." error={e.bufferAfterMinutes}><Input min={0} max={240} step={5} after="minutes" {...rule('bufferAfterMinutes')} /></Rule>
+          <Rule id="maxPerDay" label={group ? 'Most sessions a day' : 'Most bookings a day'} hint={`Once you reach it, that day closes.${hostChoice ? ' With a group, each person has their own count.' : ''}`} error={e.maxPerDay}><Input min={1} max={100} placeholder="No limit" {...rule('maxPerDay')} /></Rule>
+        </Fold>
+
+        <Fold title="Guests" summary={guestsSummary({ places: group ? places : '', others, accepts: approval ? (hostChoice ? 'a host accepts' : 'you accept') : null })} {...fold('guests')}>
+          <Choice name="groupEvent" checked={group} onChange={(ev) => {
+              setGroup(ev.target.checked)
+              // One length for everyone who comes.
+              if (ev.target.checked && several) changeLengths(lengths.slice(0, 1))
+            }} hint="For classes, workshops and open sessions. Guests see how many places are left, never who else is coming.">Let several guests book the same time</Choice>
+          {group && <TextField id="places" label="Most guests at a time" type="number" min={MIN_PLACES} max={MAX_PLACES} value={places} onChange={(ev) => setPlaces(ev.target.value)} error={e.places} fieldClassName="ml-6.5 max-w-40" />}
+          {!group && <>
+            <Choice name="allowOthers" checked={others} onChange={(ev) => setOthers(ev.target.checked)} hint={<>They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only the guest who booked can move or cancel it.</>}>Let guests bring others</Choice>
+            <Choice name="needsApproval" checked={approval} onChange={(ev) => setApproval(ev.target.checked)} hint={<>Guests send a request, and it’s only booked once {hostChoice ? 'a host' : 'you'} accept{hostChoice ? 's' : ''}. We hold the time for up to {ANSWER_DAYS} days while {hostChoice ? 'they' : 'you'} decide.</>}>Accept each booking {hostChoice ? 'first' : 'yourself'}</Choice>
+          </>}
+        </Fold>
+
+        <Fold title="Price" badge={badge} summary={priceSummary(several ? lengths.map((l) => l.price) : [price], refundHours)} {...fold('price')}>
+          {noPrice ? (
+            <p className="text-sm">
+              <input type="hidden" name="refundCutoffHours" value={refundHours} />
+              It’s free to book. With {upgradeTo}, guests can pay by card when they book.
+            </p>
+          ) : <>
+            {several
+              ? <div className="grid gap-1.5"><p className="text-sm">Each length has its own price, which you set next to the lengths above. Guests pay by card {whenPaid}.</p>{e.priceCents && <FieldError>{e.priceCents}</FieldError>}</div>
+              : (
+                <Rule id="price" label="Price in US dollars" hint={<>Leave it blank if it’s free. Otherwise {group ? 'each guest pays' : 'guests pay'} by card {whenPaid}.</>} error={e.priceCents}>
+                  <Input id="price" name="price" inputMode="decimal" before="$" value={price} onChange={(ev) => setPrice(ev.target.value)} placeholder="Free" aria-invalid={!!e.priceCents || undefined} aria-describedby="price-note" />
+                </Rule>
+              )}
+            {priced ? <Rule id="refundCutoffHours" label="Full refund if they cancel at least" hint="Guests who cancel later aren’t refunded. If you cancel, they’re always refunded." error={e.refundCutoffHours}>
+              <Input id="refundCutoffHours" name="refundCutoffHours" type="number" min={0} max={720} after="hours before" value={refundHours} onChange={(ev) => setRefundHours(ev.target.value)} aria-invalid={!!e.refundCutoffHours || undefined} aria-describedby="refundCutoffHours-note" />
+            </Rule> : <input type="hidden" name="refundCutoffHours" value={refundHours} />}
+            {priced && !paymentsReady && <Alert variant="warning"><AlertDescription>Guests can’t book and pay until Stripe is connected and ready in Settings → Integrations.</AlertDescription></Alert>}
+          </>}
+        </Fold>
+
+        <Fold title="Questions for guests" badge={badge} summary={questionsSummary(questions.length, note)} {...fold('questions')}>
+          <Hint className="-mb-2 text-sm">Guests always give their name and email.</Hint>
+          <Choice name="askNotes" checked={note} onChange={(ev) => setNote(ev.target.checked)} hint="“Anything else you’d like to share?”">Let guests add a note</Choice>
+          <input type="hidden" name="questions" value={JSON.stringify(questions)} />
+          {locked && <p className="text-sm">{questions.length ? `Guests still answer the questions below, but changing them is part of ${upgradeTo}.` : `Asking your own questions is part of ${upgradeTo}.`}</p>}
+          {(!locked || questions.length > 0) && <QuestionsEditor questions={questions} onChange={setQuestions} locked={locked} />}
+          {e.questions && <FieldError>{e.questions}</FieldError>}
+        </Fold>
+
+        <Fold title="Reminder emails" badge={badge} summary={locked ? 'None' : remindersSummary(reminders)} {...fold('reminders')}>
+          <input type="hidden" name="reminders" value={JSON.stringify(reminders)} />
+          {locked ? (
+            <p className="text-sm">
+              <input type="hidden" name="reminderNote" value={v('reminderNote')} />
+              Guests get a confirmation when they book. With {upgradeTo}, they’re also reminded before it starts.
+            </p>
+          ) : <>
+            <div className="grid gap-2">
+              {reminders.length === 0 && <p className="text-sm">Guests won’t be reminded.</p>}
+              {reminders.map((minutes, i) => (
+                <div key={i} className="flex items-center gap-2 text-sm">
+                  <NativeSelect value={minutes} aria-label={`Reminder ${i + 1}`} className="w-36" onChange={(ev) => setReminders(reminders.map((m, j) => (j === i ? Number(ev.target.value) : m)))}>
+                    {[...new Set([...REMINDER_TIMES, minutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m} disabled={m !== minutes && reminders.includes(m)}>{reminderLabel(m)}</option>)}
+                  </NativeSelect>
+                  before
+                  <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove reminder ${i + 1}`} onClick={() => setReminders(reminders.filter((_, j) => j !== i))}><Trash2 /></Button>
+                </div>
+              ))}
+              {reminders.length < MAX_REMINDERS && (
+                <Button type="button" variant="ghost" size="sm" className="text-primary -ml-2.5 justify-self-start" onClick={() => setReminders([...reminders, [1440, 60, 10080].find((m) => !reminders.includes(m))!])}><Plus /> Add a reminder</Button>
+              )}
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <NativeSelect aria-label="Answer type" value={q.type} disabled={locked} className="w-44" onChange={(ev) => update(i, { type: ev.target.value as BookingQuestion['type'], options: ev.target.value === 'single' || ev.target.value === 'multiple' ? (q.options.length ? q.options : ['', '']) : [] })}>
-                {QUESTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </NativeSelect>
-              <Choice checked={q.required} disabled={locked} onChange={(ev) => update(i, { required: ev.target.checked })}>Required</Choice>
-            </div>
-            {choice && (
-              <div className="grid gap-2">
-                {q.options.map((o, k) => (
-                  <div key={k} className="flex items-center gap-2">
-                    <Input aria-label={`Choice ${k + 1}`} value={o} maxLength={100} disabled={locked} placeholder={`Choice ${k + 1}`} onChange={(ev) => update(i, { options: q.options.map((x, m) => (m === k ? ev.target.value : x)) })} />
-                    <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove choice" disabled={locked || q.options.length <= 2} onClick={() => update(i, { options: q.options.filter((_, m) => m !== k) })}><Trash2 /></Button>
-                  </div>
-                ))}
-                {!locked && q.options.length < 20 && <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => update(i, { options: [...q.options, ''] })}><Plus /> Add choice</Button>}
+            {reminders.length > 0 ? (
+              <div className="grid gap-1.5">
+                <Label htmlFor="reminderNote">Your own words <Optional /></Label>
+                <Textarea id="reminderNote" name="reminderNote" defaultValue={v('reminderNote')} rows={2} maxLength={MAX_REMINDER_NOTE} placeholder="What to bring, or where to park." aria-invalid={!!e.reminderNote || undefined} />
+                {e.reminderNote ? <FieldError>{e.reminderNote}</FieldError> : <Hint>Added to each reminder, with the time and place. Guests who book after a reminder’s time has passed don’t get that one.</Hint>}
               </div>
-            )}
+            ) : <input type="hidden" name="reminderNote" value={v('reminderNote')} />}
+          </>}
+          {e.reminders && <FieldError>{e.reminders}</FieldError>}
+        </Fold>
+      </Folds>
+
+      {locked && <Hint className="px-1">Several lengths, prices, your own questions and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
+
+      {/* Always in reach. It stops at the end of the form, above whatever comes next. */}
+      <div className="from-background sticky bottom-0 z-10 -mb-3 bg-linear-to-t from-60% to-transparent pb-3">
+        <div className="bg-card grid gap-3 rounded-xl border p-3 pl-4 shadow-lg shadow-black/8 sm:pl-5 dark:shadow-black/40">
+          {state.message && <Alert variant="destructive" className="-ml-2"><AlertDescription>{state.message}</AlertDescription></Alert>}
+          <div className="flex items-center justify-between gap-4">
+            <Choice type="switch" name="active" checked={active} onChange={(ev) => setActive(ev.target.checked)}>Guests can book it</Choice>
+            <div className="flex items-center gap-4">
+              {!pending && (mistakes.length > 0
+                ? <p role="alert" className="text-destructive text-sm max-sm:sr-only">Fix what’s marked in red</p>
+                : saved && !changed && <FormMessage state={{ ok: true, message: 'Saved' }} />)}
+              <Button type="submit" disabled={pending}>{pending ? 'Saving…' : submitLabel}</Button>
+            </div>
           </div>
-        )
-      })}
-      {!locked && questions.length < MAX_QUESTIONS && (
-        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => onChange([...questions, { id: newQuestionId(), label: '', type: 'short', options: [], required: false }])}>
-          <Plus /> Add a question
-        </Button>
-      )}
-    </div>
+        </div>
+      </div>
+    </form>
   )
 }
