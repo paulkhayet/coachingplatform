@@ -41,6 +41,7 @@ type Row = {
   guest_name: string
   guest_email: string | null
   guest_phone: string | null
+  other_guests: string[]
   guest_notes: string | null
   guest_timezone: string | null
   answers: BookingAnswer[] | null
@@ -58,7 +59,7 @@ type Row = {
   business: { name: string; timezone: string; kind: 'personal' | 'business' } | null
 }
 
-const COLUMNS = 'id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, main_booking_id, business:businesses(name, timezone, kind)'
+const COLUMNS = 'id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, main_booking_id, business:businesses(name, timezone, kind)'
 
 function Detail({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
   return (
@@ -153,6 +154,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               {b.guest_email && <><br /><a href={`mailto:${b.guest_email}`} className="text-primary break-all hover:underline">{b.guest_email}</a></>}
               {b.guest_phone && <><br /><PhoneLink number={b.guest_phone} /></>}
             </Detail>
+            {b.other_guests.length > 0 && <Detail label="Also invited">{b.other_guests.map((email) => <a key={email} href={`mailto:${email}`} className="text-primary block break-all hover:underline">{email}</a>)}</Detail>}
             {!personal && <Detail label={hosts.length > 1 ? 'Hosts' : 'Host'}>{new Intl.ListFormat('en').format(hosts)}</Detail>}
             {/* A cancelled booking's meeting is gone, so its link leads nowhere. */}
             {cancelled && joinUrl ? <Detail label="Where">{locationLabel}</Detail> : (

@@ -76,6 +76,7 @@ export async function BookingPageView({ pub, paymentCancelled = false, embedded 
       lengths={options.map((o, i) => ({ minutes: o.minutes, priceLabel: o.priceCents === null ? undefined : formatCents(o.priceCents), starts: found[i].starts.map((s) => s.toISOString()) }))}
       questions={parseQuestions(pub.page.questions)}
       askNotes={pub.page.askNotes}
+      askOthers={pub.page.allowOthers}
       askPhone={pub.page.locationType === 'phone'}
       notice={paymentCancelled ? <Alert variant="info"><AlertDescription>Payment wasn’t completed, so nothing was booked. You can choose a time again.</AlertDescription></Alert> : undefined}
       action={bookAction.bind(null, pub.business.slug, pub.page.slug, embedded)}

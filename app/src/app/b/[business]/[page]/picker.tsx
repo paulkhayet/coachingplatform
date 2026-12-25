@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, CalendarDays, CircleCheck, ExternalLink, Globe } from 'lucide-react'
+import { ArrowLeft, CalendarDays, CircleCheck, ExternalLink, Globe, Plus } from 'lucide-react'
 import type { DayButton } from 'react-day-picker'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { BookedDetails } from '@/components/booking/booked-details'
 import { useGuestTimezone, zoneName } from '@/components/booking/time-grid'
+import { MAX_OTHERS } from '@/lib/booking/others'
 import { groupByDay } from '@/lib/booking/schemas'
 import { US_TIME_ZONES } from '@/lib/validation'
 import { cn } from '@/lib/utils'
@@ -96,12 +97,14 @@ export interface LengthChoice {
   starts: string[]
 }
 
-export function BookingFlow({ info, lengths, questions, askNotes, askPhone, notice, action }: {
+export function BookingFlow({ info, lengths, questions, askNotes, askOthers, askPhone, notice, action }: {
   info: React.ReactNode
   /** Usually one. With several, the guest chooses first (D-100). */
   lengths: LengthChoice[]
   questions: BookingQuestion[]
   askNotes: boolean
+  /** Guests can bring other people (D-101). */
+  askOthers: boolean
   askPhone: boolean
   /** Shown above the calendar, e.g. "payment wasn't completed". */
   notice?: React.ReactNode
@@ -241,6 +244,7 @@ export function BookingFlow({ info, lengths, questions, askNotes, askPhone, noti
             tz={tz}
             questions={questions}
             askNotes={askNotes}
+            askOthers={askOthers}
             askPhone={askPhone}
             priceLabel={priceLabel}
             onBack={() => setChosen(null)}
@@ -285,7 +289,7 @@ function AvailableDayButton(props: React.ComponentProps<typeof DayButton>) {
   )
 }
 
-function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askPhone, priceLabel, onBack }: {
+function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askOthers, askPhone, priceLabel, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
@@ -295,11 +299,14 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
   tz: string
   questions: BookingQuestion[]
   askNotes: boolean
+  /** Guests can bring other people (D-101). */
+  askOthers: boolean
   askPhone: boolean
   priceLabel?: string
   onBack: () => void
 }) {
   const e = state.errors ?? {}
+  const [bringing, setBringing] = useState(Boolean(state.values?.others))
   const val = (k: string) => {
     const x = state.values?.[k]
     return typeof x === 'string' ? x : ''
@@ -329,6 +336,15 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
         <Input id="email" name="email" type="email" autoComplete="email" defaultValue={val('email')} aria-invalid={!!e.email} />
         {e.email ? err('email') : <p className="text-muted-foreground text-xs">Your confirmation and calendar invitation go here.</p>}
       </div>
+      {askOthers && (bringing ? (
+        <div className="grid gap-1.5">
+          <Label htmlFor="others">Who else is coming? <span className="text-muted-foreground font-normal">(optional)</span></Label>
+          <textarea id="others" name="others" rows={2} maxLength={600} autoCapitalize="none" spellCheck={false} placeholder="sam@example.com, alex@example.com" defaultValue={val('others')} className={textareaClass} aria-invalid={!!e.others} />
+          {e.others ? err('others') : <p className="text-muted-foreground text-xs">Up to {MAX_OTHERS} email addresses. We’ll send them the invitation and any changes.</p>}
+        </div>
+      ) : (
+        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setBringing(true)}><Plus aria-hidden="true" /> Bring others</Button>
+      ))}
       {askPhone && (
         <div className="grid gap-1.5">
           <Label htmlFor="phone">Phone number</Label>

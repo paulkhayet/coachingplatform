@@ -43,7 +43,7 @@ import { bookingPath } from './links'
 import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
 import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, refundOnCancel, verifyManageToken } from './policy'
-import { familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestReminder, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, reservationPaymentCancelled, reservationPaymentReminder, type CallDetails, type EmailMessage } from './emails'
+import { type CallDetails, type EmailMessage, familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestReminder, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, invitedEmail, reservationPaymentCancelled, reservationPaymentReminder } from './emails'
 import type { GuestBookingInput } from './schemas'
 
 // Public booking (D-049, D-056). Guests have no account, so these run with the server's own database
@@ -489,6 +489,8 @@ export type BookResult = { ok: true; bookingId: string; checkoutUrl?: string } |
 
 export interface GuestExtras {
   answers: BookingAnswer[]
+  /** Email addresses of people they're bringing (D-101). */
+  others?: string[]
 }
 
 /** The admin connection, or a transaction on it (so callers inside a transaction don't need a second connection). */
@@ -553,6 +555,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
       guestNotes: input.notes || null,
       guestTimezone: input.timezone || null,
       answers: extras.answers,
+      otherGuests: extras.others ?? [],
       locationType: page.locationType,
       locationDetail: page.locationDetail,
       // The guest pays, and is invited, once. The other hosts get a calendar file unless Google has it.
@@ -728,6 +731,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     // Only worth saying when there were others to choose from.
     lengthMinutes: parseLengths(c.lengths).length ? minutesOf(b) : undefined,
     timeZone: (forGuest ? guestZone(b) : null) ?? c.business.timezone,
+    others: b.otherGuests,
     location: forGuest ? guestMeetingDetail(b, c.hosts) : (b.locationDetail ?? b.meetingError),
     manageUrl: forGuest && !b.coachingClientId ? manageUrl(b.id) : undefined,
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
@@ -763,6 +767,18 @@ function calendarEntry(c: Ctx, forGuest: boolean): CalendarEntry {
 const attach = (message: EmailMessage, file: CalendarAttachment | false): EmailMessage => (file ? { ...message, attachments: [file] } : message)
 const guestFile = (c: Ctx, method: CalendarMethod, at: Date) => guestGetsFile(c.booking) && calendarAttachment(calendarEntry(c, true), method, at)
 const hostFile = (c: Ctx, method: CalendarMethod, at: Date) => hostGetsFile(c.booking) && calendarAttachment(calendarEntry(c, false), method, at)
+
+/**
+ * Tells the people a guest is bringing (D-101). They always hear from us rather than Google Calendar, with a
+ * file for their own calendar, and never get the link to change the booking.
+ */
+async function emailOthers(c: Ctx, kind: Parameters<typeof invitedEmail>[1], key: string, at: Date) {
+  const b = c.booking
+  if (!b.otherGuests.length) return
+  const message = invitedEmail({ ...details(c, true), manageUrl: undefined, calendarFile: true }, kind)
+  const entry = { ...calendarEntry(c, true), description: `Booked with ${c.business.name} by ${b.guestName}.` }
+  await Promise.all(b.otherGuests.map((email, i) => sendEmail(email, attach(message, calendarAttachment({ ...entry, attendee: { name: email, email } }, kind === 'cancelled' ? 'cancel' : 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `other-${key}:${i}` })))
+}
 
 /** Google didn't invite the guest, so their emails carry a file from now on, even if Google can be reached later. */
 async function settleGuestInvite(bookingId: string) {
@@ -817,6 +833,7 @@ const makesMeetLink = (b: Booking) => b.locationType === 'google_meet' && !b.mai
 function eventDescription(c: Ctx) {
   const b = c.booking
   const lines = [`Booked through schedulefa.st (${c.business.name}).`, `Guest: ${b.guestName}${b.guestEmail ? ` <${b.guestEmail}>` : ''}`]
+  if (b.otherGuests.length) lines.push(`Also invited: ${b.otherGuests.join(', ')}`)
   if (b.guestPhone) lines.push(`Phone: ${b.guestPhone}`)
   if ((c.hostNames?.length ?? 0) > 1) lines.push(`Hosts: ${c.hosts}`)
   // Google shows an event's own Meet link by itself.
@@ -902,6 +919,7 @@ export async function retryCalendarChanges(now = new Date()) {
 async function emailLateLink(c: Ctx) {
   const b = c.booking
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestMeetingLink(details(c, true)), guestFile(c, 'request', new Date())), { replyTo: c.hostEmail, idempotencyKey: `link:${b.id}` })
+  await emailOthers(c, 'link', `link:${b.id}`, new Date())
   if (c.hostEmail) await sendEmail(c.hostEmail, hostMeetingLink(details(c, false)), { replyTo: b.guestEmail, idempotencyKey: `host-link:${b.id}` })
   await forExtraHosts(b.id, async (other) => {
     await moveInGoogleCalendar(other)
@@ -1023,6 +1041,7 @@ export async function afterConfirmed(bookingId: string) {
   const c = await setUpMeeting(first)
   const b = c.booking
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
+  await emailOthers(c, 'booked', `confirm:${b.id}`, b.createdAt)
   await emailFamily(c, 'booked', `confirm:${b.id}`)
   const tellHost = async (h: Ctx) => {
     if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(h, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), extras: guestAnswers(b) }), hostFile(h, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${h.booking.id}` })
@@ -1091,6 +1110,7 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
       const message = b.unpaidCancelled ? reservationPaymentCancelled(call) : guestCancelled(call, by, decision, b.cancellationNote)
       await sendEmail(b.guestEmail, attach(message, guestFile(c, 'cancel', b.cancelledAt ?? new Date())), { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}` })
     }
+    await emailOthers(c, 'cancelled', `cancel:${b.id}`, b.cancelledAt ?? new Date())
     // Guardians only heard about sessions that were covered and confirmed, so only those get a cancellation.
     if (b.creditCoveredAt && !b.unpaidCancelled) await emailFamily(c, 'cancelled', `cancel:${b.id}`)
     const tellHost = async (h: Ctx) => {
@@ -1206,6 +1226,7 @@ export async function afterBookingMoved(moved: Booking, host?: HostMove) {
   const at = new Date()
   const stamp = at.getTime()
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestRescheduled(details(c, true), host && { note: host.note, paid: b.paymentStatus === 'paid' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}` })
+  await emailOthers(c, 'moved', `moved:${b.id}:${stamp}`, at)
   await emailFamily(c, 'moved', `moved:${b.id}:${stamp}`)
   // A host who moved it themselves only needs an email when it brings their calendar up to date.
   const tellHost = async (h: Ctx) => {
@@ -1296,6 +1317,7 @@ async function afterHandedOver(before: Ctx) {
   const at = new Date()
   const key = `${b.id}:${b.hostMembershipId}`
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestNewHost(details(c, true), { host, paid: b.paymentStatus === 'paid', googleInvited: old.guestInvite === 'google' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `new-host:${key}` })
+  await emailOthers(c, 'host', `new-host:${key}`, at)
   if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostHandedOver({ ...details(c, false), guestEmail: b.guestEmail, extras: guestAnswers(b) }, { host, checkLocation: !makesOwnLink(b.locationType) && b.locationType !== 'phone' }), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `handed-over:${key}` })
 }
 
@@ -1336,6 +1358,7 @@ async function leaveTogether(b: Booking): Promise<boolean> {
     const host = before.hostName ?? 'One of your hosts'
     const at = new Date()
     if (c.booking.guestEmail) await sendEmail(c.booking.guestEmail, attach(guestNewHost(details(c, true), { host, paid: c.booking.paymentStatus === 'paid', googleInvited: Boolean(replaced) && b.guestInvite === 'google', together: true }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `hosts:${b.id}:${b.hostMembershipId}` })
+    await emailOthers(c, 'host', `hosts:${mainId}:${b.hostMembershipId}`, at)
     const tellHost = async (h: Ctx) => {
       if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostLeftBooking(details(h, false), { host }), hostFile(h, 'publish', at)), { replyTo: c.booking.guestEmail, idempotencyKey: `host-left:${h.booking.id}:${b.hostMembershipId}` })
     }

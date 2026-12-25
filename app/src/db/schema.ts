@@ -635,6 +635,8 @@ export const bookingPages = pgTable(
     questions: jsonb('questions').$type<BookingQuestion[]>().notNull().default([]),
     // Whether guests get the optional "anything else?" note (D-064).
     askNotes: boolean('ask_notes').notNull().default(true),
+    /** Guests can bring other people along (D-101). */
+    allowOthers: boolean('allow_others').notNull().default(false),
     // Put away by its owner (D-082): off, and out of the way, but its bookings and link are kept.
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -719,6 +721,8 @@ export const bookings = pgTable(
     // Asked for when the booking is a phone call (D-091), as they typed it.
     guestPhone: text('guest_phone'),
     guestNotes: text('guest_notes'),
+    /** Email addresses of people the guest is bringing (D-101). They hear about the booking but can't change it. */
+    otherGuests: text('other_guests').array().notNull().default(sql`'{}'`),
     guestTimezone: text('guest_timezone'),
     locationType: locationType('location_type').notNull(),
     locationDetail: text('location_detail'),
@@ -781,6 +785,7 @@ export const bookings = pgTable(
     check('bookings_guest_email_length', sql`(${t.guestEmail} is null and ${t.coachingClientId} is not null) or (${t.guestEmail} is not null and char_length(${t.guestEmail}) between 3 and 254)`),
     check('bookings_guest_phone_length', sql`char_length(${t.guestPhone}) between 7 and 40`),
     check('bookings_guest_notes_length', sql`char_length(${t.guestNotes}) <= 2000`),
+    check('bookings_other_guests_limit', sql`cardinality(${t.otherGuests}) <= 10`),
     check('bookings_coaching_series', sql`${t.coachingSeriesId} is null or ${t.coachingClientId} is not null`),
     check('bookings_coaching_terms', sql`
       (${t.coachingClientId} is null and ${t.creditPeriodId} is null and ${t.creditUnits} is null

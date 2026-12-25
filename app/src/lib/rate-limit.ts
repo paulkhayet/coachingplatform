@@ -22,22 +22,26 @@ export const LIMITS = {
   /** Times a guest can move one booking. Each one emails both people. */
   movesPerBooking: { max: 5, seconds: DAY },
   hostMovesPerBooking: { max: 10, seconds: DAY },
+  /** People that guests on one internet address add to their bookings (D-101). Each of them gets emails they didn't ask for. */
+  othersPerAddress: { max: 20, seconds: DAY },
+  /** The same for one page, however many addresses it comes from. */
+  othersPerPage: { max: 60, seconds: DAY },
   contactPerAddress: { max: 5, seconds: HOUR },
 } as const
 
 export type Limit = keyof typeof LIMITS
 
-/** Counts one use and says whether it's still allowed. The count and the check are one step, so uses at the same moment can't slip past. */
-export async function allow(limit: Limit, who: string, db: AdminDb = adminDb()): Promise<boolean> {
+/** Counts one use, or several, and says whether it's still allowed. The count and the check are one step, so uses at the same moment can't slip past. */
+export async function allow(limit: Limit, who: string, db: AdminDb = adminDb(), uses = 1): Promise<boolean> {
   const { max, seconds } = LIMITS[limit]
   const over = sql`${rateLimits.resetsAt} <= now()`
   const next = sql`now() + ${seconds} * interval '1 second'`
   const [row] = await db
     .insert(rateLimits)
-    .values({ key: `${limit}:${scramble(who)}`, hits: 1, resetsAt: next })
+    .values({ key: `${limit}:${scramble(who)}`, hits: uses, resetsAt: next })
     .onConflictDoUpdate({
       target: rateLimits.key,
-      set: { hits: sql`case when ${over} then 1 else ${rateLimits.hits} + 1 end`, resetsAt: sql`case when ${over} then ${next} else ${rateLimits.resetsAt} end` },
+      set: { hits: sql`case when ${over} then ${uses}::int else ${rateLimits.hits} + ${uses}::int end`, resetsAt: sql`case when ${over} then ${next} else ${rateLimits.resetsAt} end` },
     })
     .returning({ hits: rateLimits.hits })
   return row.hits <= max

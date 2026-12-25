@@ -58,6 +58,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
         </CardHeader>
         <CardContent className="grid gap-3 text-sm">
           <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
+          {booking.status === 'confirmed' && booking.otherGuests.length > 0 && <p className="break-words"><span className="text-muted-foreground">Also invited:</span> {booking.otherGuests.join(', ')}</p>}
           {booking.cancellationNote && <p className="break-words whitespace-pre-line">{view.hostName}: “{booking.cancellationNote}”</p>}
           {booking.status === 'confirmed' && <MeetingDetail booking={booking} hostName={view.hostName} />}
           {changeable && booking.guestInvite !== 'google' && <AddToCalendar booking={booking} hostName={view.hostName} location={guestMeetingDetail(booking, view.hostName)} fileUrl={`/m/${token}/calendar.ics`} />}

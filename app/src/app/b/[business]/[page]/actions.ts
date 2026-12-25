@@ -9,6 +9,7 @@ import { BOOKED_COOKIE, bookCall, bookingView, findPublicPage, guestToken, manag
 import type { BookedInfo } from '@/components/booking/booked-details'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
+import { hasWebAddress, readOthers } from '@/lib/booking/others'
 import { allow, visitorAddress } from '@/lib/rate-limit'
 
 export interface GuestBookingState {
@@ -35,14 +36,20 @@ const tooMany = {
   address: 'There have been a lot of bookings from your network in the last hour. Please try again later.',
   email: 'That email address has made a lot of bookings today. Please try again tomorrow.',
   page: 'This page is getting a lot of bookings right now. Please try again in an hour.',
+  others: 'We can’t invite any more people from here today. Book without them and tell them the time yourself.',
 }
 
 /** Which limit this attempt goes over, if any (D-079). Someone over their own limit doesn't use up the page's. */
-async function overLimit(email: string, pageId: string): Promise<keyof typeof tooMany | null> {
+async function overLimit(email: string, pageId: string, others: string[]): Promise<keyof typeof tooMany | null> {
   const address = visitorAddress(await headers())
   if (address && !(await allow('bookingsPerAddress', address))) return 'address'
   if (!(await allow('bookingsPerEmail', email))) return 'email'
   if (!(await allow('bookingsPerPage', pageId))) return 'page'
+  if (others.length) {
+    if (address && !(await allow('othersPerAddress', address, undefined, others.length))) return 'others'
+    if (!(await allow('othersPerPage', pageId, undefined, others.length))) return 'others'
+    for (const other of others) if (!(await allow('bookingsPerEmail', other))) return 'others'
+  }
   return null
 }
 
@@ -55,7 +62,7 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   const byPhone = pub.page.locationType === 'phone'
   const values: Record<string, string | string[]> = {}
   for (const key of new Set(formData.keys())) {
-    if (key === 'name' || key === 'email' || key === 'phone' || key === 'notes') values[key] = String(formData.get(key) ?? '')
+    if (key === 'name' || key === 'email' || key === 'phone' || key === 'notes' || key === 'others') values[key] = String(formData.get(key) ?? '')
     else if (key.startsWith('q_')) values[key] = formData.getAll(key).map(String)
   }
   const parsed = guestBookingSchema.safeParse({
@@ -71,6 +78,11 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   const errors: FieldErrors = parsed.success ? {} : fieldErrors(parsed.error)
   if (byPhone && !values.phone) errors.phone = 'Enter your phone number'
 
+  // People they're bringing, if the host lets them (D-101).
+  const others = pub.page.allowOthers ? readOthers(String(formData.get('others') ?? ''), [String(values.email ?? ''), pub.hostEmail]) : { emails: [] }
+  if (others.error) errors.others = others.error
+  else if (others.emails.length && hasWebAddress(String(values.name ?? ''))) errors.name = 'Enter your name without a web address, because the people you bring will see it'
+
   // Where guests choose how long, they get one of the host's choices and nothing else (D-100).
   const lengths = lengthOptions(pub.page)
   const length = lengths.length === 1 ? lengths[0] : lengths.find((o) => String(o.minutes) === formData.get('minutes'))
@@ -82,9 +94,9 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
 
   let result: Awaited<ReturnType<typeof bookCall>>
   try {
-    const over = await overLimit(parsed.data.email, pub.page.id)
+    const over = await overLimit(parsed.data.email, pub.page.id, others.emails)
     if (over) return { message: tooMany[over], values }
-    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, parsed.data, { answers })
+    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, parsed.data, { answers, others: others.emails })
   } catch (error) {
     console.error('Booking failed', error)
     return { message: 'Something went wrong with your booking. Please try again.', values }

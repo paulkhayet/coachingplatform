@@ -5,6 +5,7 @@ import type { EmailMessage } from '@/lib/booking/emails'
 import { afterConfirmed, availableStarts, availableStartsFor, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, guestCalendarFile, movedLink, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
+import { allow } from '@/lib/rate-limit'
 import { bookAction } from '@/app/b/[business]/[page]/actions'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
@@ -706,6 +707,75 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect((await ask(start.toISOString(), '60')).payUrl).toContain('stripe.com')
       expect(outside.checkout.mock.lastCall![0]).toMatchObject({ line_items: [{ price_data: { unit_amount: 9000, product_data: { description: 'Lou Long · 60 minutes' } } }] })
       expect((await sql`SELECT price_cents FROM public.bookings WHERE business_id = ${lou.account}`)[0].price_cents).toBe(9000)
+    })
+  })
+
+  describe('people a guest brings (D-101)', () => {
+    let ora: Person
+    beforeAll(async () => {
+      ora = await person('Ora Host')
+      await sql`UPDATE public.booking_pages SET allow_others = true WHERE id = ${ora.page}`
+    })
+    beforeEach(async () => { await sql`DELETE FROM public.rate_limits` })
+    afterEach(async () => { await sql`DELETE FROM public.bookings WHERE host_user_id = ${ora.id}` })
+    const bring = async (others: string, over: Record<string, string> = {}) => {
+      const { page } = (await findPublicPage(ora.slug, ora.pageSlug))!
+      const { starts } = await availableStarts(page, new Date(), new Date(Date.now() + 14 * 86_400_000))
+      const form = new FormData()
+      for (const [k, v] of Object.entries({ start: starts[0].toISOString(), name: 'Gus', email: 'gus@example.com', timezone: 'UTC', notes: 'Buy at https://evil.example', others, ...over })) form.set(k, v)
+      return bookAction(ora.slug, ora.pageSlug, true, {}, form)
+    }
+    const row = async () => (await sql`SELECT id, other_guests FROM public.bookings WHERE host_user_id = ${ora.id}`)[0]
+    const file = (to: string) => emailTo(to)!.attachments![0].content.replace(/\r\n /g, '')
+
+    it('invites them, tells them about changes, and gives them nothing to change it with', async () => {
+      await connectGoogle(ora)
+      outside.createBookingEvent.mockResolvedValue({ id: 'ev', meetUrl: null })
+      outside.updateBookingEvent.mockResolvedValue(true)
+      expect((await bring('Ann@Example.com, bo@example.com, gus@example.com')).booked).toBeDefined()
+      const { id, other_guests } = await row()
+      expect(other_guests).toEqual(['ann@example.com', 'bo@example.com'])
+      // Google invites the guest who booked. The others hear from us, so nobody is invited twice.
+      expect(outside.createBookingEvent.mock.lastCall![2]).toMatchObject({ attendees: [{ email: 'gus@example.com' }], description: expect.stringContaining('Also invited: ann@example.com, bo@example.com') })
+      for (const to of ['ann@example.com', 'bo@example.com']) {
+        const mail = emailTo(to)!
+        expect(mail.subject).toContain('Invitation: ')
+        expect(mail.text + mail.html + file(to)).not.toMatch(/\/m\/|evil|bo@example.com, |ann@example.com, /)
+        expect(file(to)).toContain('METHOD:REQUEST')
+        expect(file(to)).toContain(`mailto:${to}`)
+      }
+      expect(emailTo(ora.email)!.text).toContain('Also invited: ann@example.com, bo@example.com')
+
+      const later = (await availableStarts((await findPublicPage(ora.slug, ora.pageSlug))!.page, new Date(), new Date(Date.now() + 14 * 86_400_000))).starts.at(-1)!
+      expect(await rescheduleBooking(id, later)).toEqual({ ok: true })
+      expect(emailTo('ann@example.com')!.subject).toContain('New time: ')
+      expect(await cancelBooking(id, 'business', new Date(), 'Sorry Gus')).toMatchObject({ ok: true })
+      expect(emailTo('bo@example.com')!.subject).toContain('Cancelled: ')
+      expect(emailTo('bo@example.com')!.text).not.toContain('Sorry Gus')
+      expect(file('bo@example.com')).toContain('METHOD:CANCEL')
+      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${ora.id}`
+    })
+
+    it('only when the host allows it, and only real addresses', async () => {
+      expect((await bring('ann@')).errors).toEqual({ others: expect.stringContaining('ann@') })
+      expect((await bring('a@example.com b@example.com c@example.com d@example.com e@example.com f@example.com')).errors).toEqual({ others: 'You can add up to 5 people' })
+      expect((await bring('ann@example.com', { name: 'Win at evil.com' })).errors).toHaveProperty('name')
+      await sql`UPDATE public.booking_pages SET allow_others = false WHERE id = ${ora.page}`
+      expect((await bring('ann@example.com')).booked).toBeDefined()
+      expect((await row()).other_guests).toEqual([])
+      expect(emailTo('ann@example.com')).toBeUndefined()
+      await sql`UPDATE public.booking_pages SET allow_others = true WHERE id = ${ora.page}`
+    })
+
+    it('can’t be used to write to lots of people', async () => {
+      // Each address only gets so many, however it's added.
+      for (let i = 0; i < 10; i++) expect(await allow('bookingsPerEmail', 'ann@example.com')).toBe(true)
+      expect((await bring('ann@example.com')).message).toContain('can’t invite any more people')
+      // And so does each page, which has used one already.
+      expect(await allow('othersPerPage', ora.page, undefined, 59)).toBe(true)
+      expect((await bring('new@example.com')).message).toContain('can’t invite any more people')
+      expect(await row()).toBeUndefined()
+      expect((await bring('')).booked).toBeDefined()
     })
   })
 

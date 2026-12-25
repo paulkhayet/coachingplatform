@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { MAX_LENGTHS } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
+import { MAX_OTHERS } from '@/lib/booking/others'
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
 import { MAX_QUESTIONS, QUESTION_TYPES, newQuestionId } from '@/lib/booking/questions'
@@ -224,7 +225,7 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
           </p>
         ) : <>
         <div className="grid gap-4 sm:grid-cols-2">
-          {several ? <p className="text-sm">Guests pay the price of the length they choose, by card, when they book. You set the prices next to the lengths above.</p> : <div className="grid gap-1.5">
+          {several ? <p className="text-sm">Each length has its own price, which you set next to the lengths above. Guests pay by card when they book.</p> : <div className="grid gap-1.5">
             <Label htmlFor="price">Price (USD)</Label>
             <div className="flex items-center gap-1.5">
               <span className="text-muted-foreground text-sm">$</span>
@@ -245,6 +246,10 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="askNotes" defaultChecked={state.values ? state.values.askNotes === 'on' : defaults.askNotes} className="accent-primary size-4" />
           Let guests add an optional note (“Anything else you’d like to share?”)
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="allowOthers" defaultChecked={state.values ? state.values.allowOthers === 'on' : defaults.allowOthers} className="accent-primary mt-0.5 size-4 shrink-0" />
+          <span>Let guests bring others<span className="text-muted-foreground block text-xs">They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only the guest who booked can move or cancel it.</span></span>
         </label>
         <input type="hidden" name="questions" value={JSON.stringify(questions)} />
         {upgradeTo && (

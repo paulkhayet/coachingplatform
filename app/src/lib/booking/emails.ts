@@ -20,6 +20,8 @@ export interface CallDetails {
   /** Set when the guest chose from several lengths (D-100). */
   lengthMinutes?: number
   timeZone: string
+  /** Email addresses of people the guest is bringing (D-101). */
+  others?: string[]
   location?: string | null
   manageUrl?: string
   /** e.g. "$45 paid" */
@@ -78,6 +80,7 @@ function detailRows(d: CallDetails): [string, string][] {
     ['With', d.hostName],
   ]
   if (d.lengthMinutes) rows.splice(2, 0, ['Length', `${d.lengthMinutes} minutes`])
+  if (d.others?.length) rows.push(['Also invited', d.others.join(', ')])
   if (d.location) rows.push(['Where', d.location])
   if (d.paymentLine) rows.push(['Payment', d.paymentLine])
   return rows
@@ -144,6 +147,24 @@ export function guestCancelled(d: CallDetails, by: 'guest' | 'business', refund:
   if (refund === 'full') lines.push('You’ll get a full refund to your card. It usually appears within 5–10 business days.')
   if (refund === 'none') lines.push('This was cancelled after the refund cutoff, so the payment isn’t refunded. Reply to this email if you have questions.')
   return { subject, ...render('Your booking is cancelled', lines, detailRows({ ...d, paymentLine: undefined, location: undefined }), undefined, undefined, brandOf(d)) }
+}
+
+/**
+ * To someone the guest is bringing (D-101). They may not know the host, or want to come, so it says who added
+ * them. What's only the guest's stays out: the link to change the booking, the payment and who else is invited.
+ */
+export function invitedEmail(d: CallDetails, kind: 'booked' | 'moved' | 'cancelled' | 'link' | 'host'): EmailMessage {
+  const what = `${d.title} with ${d.businessName}`
+  const copy = {
+    booked: { subject: `Invitation: ${what}`, heading: `You’re invited: ${d.title}`, line: `${d.guestName} booked this with ${d.hostName} and added you.` },
+    moved: { subject: `New time: ${what}`, heading: 'Your meeting has a new time', line: `${what} has moved.` },
+    cancelled: { subject: `Cancelled: ${what}`, heading: 'Your meeting is cancelled', line: `${what} isn’t going ahead.` },
+    link: { subject: `Your meeting link: ${what}`, heading: 'Here’s your meeting link', line: `Use the link below to join ${what}.` },
+    host: { subject: `Change of hosts: ${what}`, heading: 'A change to who you’re meeting', line: `${d.hostName} will meet you now. The time hasn’t changed.` },
+  }[kind]
+  const rows = detailRows({ ...d, others: undefined, paymentLine: undefined, ...(kind === 'cancelled' ? { location: undefined } : {}) })
+  const footer = `You’re getting this because ${d.guestName} added you${kind === 'cancelled' ? '.' : '. Only they can change or cancel it.'} Reply to this email to reach the host.`
+  return { subject: copy.subject, ...render(copy.heading, [copy.line], rows, undefined, footer + (kind === 'cancelled' ? '' : fileFooter(d)), brandOf(d)) }
 }
 
 export function hostNewBooking(d: CallDetails & { guestEmail: string | null; staffBooked?: boolean; extras: [string, string][] }): EmailMessage {

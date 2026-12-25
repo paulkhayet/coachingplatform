@@ -23,6 +23,7 @@ export interface PageDefaults {
   lengths: { minutes: string; price: string }[]
   questions: BookingQuestion[]
   askNotes: boolean
+  allowOthers: boolean
 }
 
 export const NEW_PAGE: PageDefaults = {
@@ -43,4 +44,5 @@ export const NEW_PAGE: PageDefaults = {
   lengths: [],
   questions: [],
   askNotes: true,
+  allowOthers: false,
 }
