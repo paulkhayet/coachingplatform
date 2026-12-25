@@ -15,6 +15,8 @@ import {
   googleCalendarConnections,
   membershipAvailability,
   memberships,
+  oldBusinessLinks,
+  oldPageLinks,
   profiles,
   stripeAccounts,
   type Booking,
@@ -115,6 +117,27 @@ export const findPublicPage = cache(async (businessSlug: string, pageSlug: strin
   if (!r.hostActive) return null
   return { page: r.page, business: r.business, photoPath: r.business.kind === 'personal' ? r.hostPhoto : null, hostName: r.hostName ?? r.business.name, hostEmail: r.hostEmail, shared: false }
 })
+
+/**
+ * Where a booking link goes now, if its owner has changed it (D-099): their own link, one of their event types'
+ * links, or both. Null when nothing has changed or nobody ever had it.
+ */
+export async function movedLink(businessSlug: string, pageSlug?: string): Promise<{ business: string; page?: string } | null> {
+  if (!SLUG_PATTERN.test(businessSlug)) return null
+  const db = adminDb()
+  // Nobody can take a link that still forwards, so at most one of these matches.
+  const [business] = await db.select({ id: businesses.id, slug: businesses.slug }).from(businesses)
+    .leftJoin(oldBusinessLinks, and(eq(oldBusinessLinks.businessId, businesses.id), eq(oldBusinessLinks.slug, businessSlug)))
+    .where(or(eq(businesses.slug, businessSlug), isNotNull(oldBusinessLinks.slug))).limit(1)
+  if (!business) return null
+  if (pageSlug === undefined) return business.slug === businessSlug ? null : { business: business.slug }
+  // An event type using the link today comes before one that used to.
+  const [page] = await db.select({ slug: bookingPages.slug }).from(bookingPages)
+    .leftJoin(oldPageLinks, and(eq(oldPageLinks.bookingPageId, bookingPages.id), eq(oldPageLinks.slug, pageSlug)))
+    .where(and(eq(bookingPages.businessId, business.id), eq(bookingPages.active, true), or(eq(bookingPages.slug, pageSlug), isNotNull(oldPageLinks.slug)))).limit(1)
+  if (!page || (business.slug === businessSlug && page.slug === pageSlug)) return null
+  return { business: business.slug, page: page.slug }
+}
 
 /** Whose public pages these are, for the frame around them. */
 export async function businessIdForSlug(slug: string) {

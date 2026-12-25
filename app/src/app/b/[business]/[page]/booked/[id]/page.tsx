@@ -1,12 +1,12 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { cookies } from 'next/headers'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { CircleCheck, Loader, Mail } from 'lucide-react'
 import { BookedDetails } from '@/components/booking/booked-details'
 import { LocalTime } from '@/components/booking/local-time'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, syncCheckout } from '@/lib/booking/server'
+import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, movedLink, syncCheckout } from '@/lib/booking/server'
 import { bookingPath } from '@/lib/booking/links'
 import { formatCents } from '@/lib/booking/policy'
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: 'Your booking' }
 export const dynamic = 'force-dynamic'
 
 export default async function BookedPage({ params, searchParams }: { params: Promise<{ business: string; page: string; id: string }>; searchParams: Promise<{ session_id?: string }> }) {
-  const [{ business, id }, { session_id }] = await Promise.all([params, searchParams])
+  const [{ business, page, id }, { session_id }] = await Promise.all([params, searchParams])
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound()
   // Back from Stripe: confirm the payment now if the webhook hasn't arrived yet.
   if (session_id && /^cs_[A-Za-z0-9_]+$/.test(session_id)) {
@@ -25,7 +25,12 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
     }
   }
   const view = await bookingView(id)
-  if (!view || view.business.slug !== business) notFound()
+  if (!view) notFound()
+  if (view.business.slug !== business) {
+    // The link was changed while they were paying (D-099).
+    if ((await movedLink(business))?.business !== view.business.slug) notFound()
+    redirect(`${bookingPath(view.business.slug, page)}/booked/${id}${session_id ? `?session_id=${encodeURIComponent(session_id)}` : ''}`)
+  }
   const { booking } = view
 
   if (booking.status === 'pending_payment') {

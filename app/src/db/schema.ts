@@ -657,6 +657,23 @@ export const bookingPages = pgTable(
   ],
 )
 
+/**
+ * Links that have been changed (D-099), so the old address can send people to the new one. The database fills
+ * these in whenever a link changes, and refuses to give one to anybody else (see migration). Server only.
+ */
+export const oldBusinessLinks = pgTable('old_business_links', {
+  slug: text('slug').primaryKey(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('old_business_links_business_idx').on(t.businessId, t.changedAt)])
+
+export const oldPageLinks = pgTable('old_page_links', {
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  slug: text('slug').notNull(),
+  bookingPageId: uuid('booking_page_id').notNull().references(() => bookingPages.id, { onDelete: 'cascade' }),
+  changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.businessId, t.slug] }), index('old_page_links_page_idx').on(t.bookingPageId)])
+
 /** A booked call. The database refuses overlapping confirmed bookings for the same host (see migration). */
 export const bookings = pgTable(
   'bookings',

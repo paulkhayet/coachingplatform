@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { BusinessMark } from '@/components/business-mark'
 import { Card, CardContent } from '@/components/ui/card'
 import { workspacePlan } from '@/lib/billing/server'
+import { forwardOldLink } from '@/lib/booking/forward'
 import { bookingPath } from '@/lib/booking/links'
 import { parseQuestions } from '@/lib/booking/questions'
 import { businessLogoUrl } from '@/lib/business-logo'
@@ -19,8 +20,12 @@ export async function generateMetadata({ params }: { params: Promise<{ business:
 
 /** The public inquiry form (D-074): families tell a business what they're looking for, without an account. */
 export default async function InquirePage({ params }: { params: Promise<{ business: string }> }) {
-  const found = await publicIntake((await params).business)
-  if (!found) notFound()
+  const slug = (await params).business
+  const found = await publicIntake(slug)
+  if (!found) {
+    await forwardOldLink(slug, undefined, {}, (now) => bookingPath(now, 'inquire'))
+    notFound()
+  }
   const { business, settings } = found
   const open = Boolean(settings?.enabled) && (await workspacePlan(business.id)).limits.teamDashboard
   return (

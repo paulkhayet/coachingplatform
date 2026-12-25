@@ -2,7 +2,8 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, availableStarts, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, guestCalendarFile, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { afterConfirmed, availableStarts, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, guestCalendarFile, movedLink, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
 import { bookAction } from '@/app/b/[business]/[page]/actions'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
@@ -53,6 +54,83 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     VALUES (${p.id}, ${p.email}, ${`g-${p.slug}`}, '{}', '{primary}', 'primary')`
   const emailTo = (to: string) => outside.sendEmail.mock.calls.findLast((call) => call[0] === to)?.[1] as EmailMessage | undefined
   const now = new Date('2031-06-02T08:00:00Z') // a Monday
+
+  describe('links that have been changed (D-099)', () => {
+    let nia: Person
+    beforeAll(async () => { nia = await person('Nia Old') })
+    const rename = (slug: string, who = nia) => as(sql, who.id, (tx) => tx`UPDATE public.businesses SET slug = ${slug} WHERE id = ${who.account}`)
+    const renamePage = (slug: string, id = nia.page) => as(sql, nia.id, (tx) => tx`UPDATE public.booking_pages SET slug = ${slug} WHERE id = ${id}`)
+
+    it('sends people from the old address to the new one, and back again if it’s changed back', async () => {
+      expect(await movedLink('nia-old', '30min')).toBeNull()
+      await rename('nia-new')
+      await renamePage('half-hour')
+      expect(await movedLink('nia-old')).toEqual({ business: 'nia-new' })
+      expect(await movedLink('nia-old', '30min')).toEqual({ business: 'nia-new', page: 'half-hour' })
+      expect(await movedLink('nia-new', '30min')).toEqual({ business: 'nia-new', page: 'half-hour' })
+      expect(await movedLink('nia-old', 'half-hour')).toEqual({ business: 'nia-new', page: 'half-hour' })
+      expect(await movedLink('nia-new')).toBeNull()
+      expect(await movedLink('nia-new', 'half-hour')).toBeNull()
+      expect(await movedLink('nia-old', 'never-was')).toBeNull()
+      await rename('nia-old')
+      expect(await movedLink('nia-old')).toBeNull()
+      expect(await movedLink('nia-new', '30min')).toEqual({ business: 'nia-old', page: 'half-hour' })
+    })
+
+    it('books someone who had the page open when its link changed', async () => {
+      const [first] = (await availableStarts((await findPublicPage('nia-old', 'half-hour'))!.page, new Date(), new Date(Date.now() + 14 * 24 * 3600_000))).starts
+      const form = new FormData()
+      for (const [k, v] of Object.entries({ start: first.toISOString(), name: 'Gus', email: 'gus@example.com', timezone: 'UTC' })) form.set(k, v)
+      await expect(bookAction('nia-new', '30min', false, {}, form)).rejects.toMatchObject({ digest: expect.stringMatching(/;\/nia-old\/half-hour\/booked\//) })
+      await sql`DELETE FROM public.bookings WHERE business_id = ${nia.account}`
+    })
+
+    it('gives nobody else a link that still forwards, even at the same moment', async () => {
+      const max = await person('Max Next')
+      await expect(rename('nia-new', max)).rejects.toMatchObject({ code: '23505' })
+      expect(await linkProblem('nia-new')).toContain('already taken')
+      expect(await linkProblem('nia-new', nia.account)).toBeNull()
+      expect(await suggestLink('Nia New')).toBe('nia-new-2')
+
+      // Max asks for Nia's link while she's giving it up: he waits for her, and then still can't have it.
+      const other = postgres(DB_URL!, { max: 1, onnotice: () => {} })
+      try {
+        let waiting: Promise<unknown> | undefined
+        await other.begin(async (tx) => {
+          await tx`UPDATE public.businesses SET slug = 'nia-third' WHERE id = ${nia.account}`
+          waiting = rename('nia-old', max).then(() => 'taken', (error: { code?: string }) => error.code)
+          await new Promise((resolve) => setTimeout(resolve, 200))
+        })
+        expect(await waiting).toBe('23505')
+      } finally {
+        await other.end()
+      }
+    })
+
+    it('keeps the last 10 and lets the rest go', async () => {
+      for (let i = 1; i <= 11; i++) await rename(`nia-move-${i}`)
+      expect(await movedLink('nia-third')).toBeNull()
+      expect(await linkProblem('nia-third')).toBeNull()
+      expect(await movedLink('nia-move-1')).toEqual({ business: 'nia-move-11' })
+    })
+
+    it('lets another of their event types use an old link, and forwards to nothing that’s off', async () => {
+      const [{ id: second }] = await sql`INSERT INTO public.booking_pages (business_id, host_membership_id, slug, title, duration_minutes) VALUES (${nia.account}, ${nia.host}, '30min', 'Another', 45) RETURNING id`
+      expect(await movedLink('nia-move-11', '30min')).toBeNull()
+      expect((await findPublicPage('nia-move-11', '30min'))!.page.id).toBe(second)
+      await renamePage('forty-five', second)
+      expect(await movedLink('nia-move-11', '30min')).toMatchObject({ page: 'forty-five' })
+      await sql`UPDATE public.booking_pages SET active = false WHERE id = ${second}`
+      expect(await movedLink('nia-move-11', '30min')).toBeNull()
+    })
+
+    it('is kept by the server alone', async () => {
+      for (const table of ['old_business_links', 'old_page_links']) {
+        await expect(as(sql, nia.id, (tx) => tx`SELECT * FROM ${sql(`public.${table}`)}`)).rejects.toThrow(/permission denied/)
+        await expect(as(sql, nia.id, (tx) => tx`DELETE FROM ${sql(`public.${table}`)}`)).rejects.toThrow(/permission denied/)
+      }
+    })
+  })
 
   describe('calendar files (D-087)', () => {
     let vera: Person

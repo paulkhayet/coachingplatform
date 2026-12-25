@@ -1,51 +1,44 @@
-# Goal: finish the scheduler features
+# Goal: what people expect when they switch from Calendly
 
 Work through the list in order. It runs from most to least useful, so stopping partway is fine.
-Background: `docs/PIVOT_AUDIT.md` (Progress), `docs/PRODUCT_PLAN.md` (decisions D-077 to D-086), `app/README.md`.
+Background: `docs/PRODUCT_PLAN.md` (decisions D-077 to D-098), `app/README.md`. The last list is `docs/goals/2026-12-scheduler-features.md`.
 
 ## List
 
 Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how it was checked.
 
-- [x] 1. **Add to calendar.** Guests and hosts get a calendar file with the confirmation, reschedule and cancellation emails, and an "Add to calendar" link on the confirmation page. Most hosts can't connect Google until Google approves the app. No duplicate event when Google already sent an invitation.
-  - Done (D-087). Checked with unit and database tests (new, moved, cancelled, Google connected, Google down) and a real guest booking on dev at both widths, including the downloaded file. Not checked: how Gmail, Outlook and Apple Mail show the emailed file, because dev can't send email.
-- [x] 2. **Host picks a new time.** From a booking's page the host moves it to another free time, with an optional message. The guest is emailed, and the calendar event and meeting link are kept up to date.
-  - Done (D-088). Checked with database tests (times offered, emails, calendar event, two people moving it at once) and by moving a real booking on dev with a message, at both widths.
-- [x] 3. **Hours for one date.** Set different or extra hours on a chosen date, on top of weekly hours and time off. Covered by slot tests, including clock changes.
-  - Done (D-089). Checked with slot tests (both clock changes, far-off time zones, time off, opening hours), database tests, and on dev: opened a Saturday, saw only that Saturday offered to guests, then removed it. Both widths.
-- [x] 4. **Daily limit.** An optional most-bookings-per-day on an event type, which holds when two people book at once.
-  - Done (D-090). Checked with database tests (five people booking the same day at the same moment, days in the host's own time zone, cancelling, moving) and on dev: set a limit of 1 and saw the day with a booking close for guests. Both widths.
-- [x] 5. **Guest phone number.** Phone-call event types ask for it. It shows on the booking, in the host's email and in the CSV.
-  - Done (D-091). Checked with unit and database tests, and on dev: a bad number was refused, then a real booking showed the number in the list, on the booking page and in the CSV. Both widths. The host's email and calendar text are covered by a test, because dev can't send email.
-- [x] 6. **Repairs in the background.** Retry calendar updates that failed, clear unpaid holds that ran out, and email the host once when Google needs reconnecting.
-  - Done (D-092). Clearing unpaid holds and the one reconnect email already existed (D-079) and still pass their tests. New: failed calendar changes are tried again. Checked with unit and database tests (adding, moving, removing, a lost answer, cancelling while it's being added, waiting for a reconnect) and by looking at the messages on dev at both widths. Not tried against a real Google account, because dev has none connected.
-- [x] 7. **Search bookings** by guest name or email, across upcoming, past and cancelled.
-  - Done (D-093). Checked with unit tests and on dev with upcoming, past and cancelled bookings, including names with quotes, commas, accents, % and _. Both widths.
-- [x] 8. **Handing bookings over.** When someone leaves a team, the owner can give their upcoming bookings to someone who is free, instead of cancelling them. Guests are told.
-  - Done (D-094). Checked with database tests (its own group first, busy people skipped, nobody free, calendar event and Meet link moved, nobody chosen) and by removing someone from a throwaway team on dev: two bookings moved, one outside everyone's hours was cancelled, and each guest was told. Both widths.
-- [x] 9. **Meetings that need everyone.** A team event type that offers only times when all its hosts are free, and blocks all of them. Update the landing page FAQ, which says this isn't possible yet.
-  - Done (D-095). Checked with database tests (common hours, busy people, an unreadable calendar, three guests booking at once, moving, cancelling, unpaid holds, someone leaving, calendar events and links) and on dev with a throwaway team of three: a time one host had taken wasn't offered, the booking showed up once with all three hosts, and cancelling told the other two. Both widths. The landing page FAQ is updated. Not tried against real Google accounts.
-- [x] 10. **Website embed.** A snippet that shows a booking page on another site. Only booking pages may be framed; the rest of the app stays protected.
-  - Done (D-096). Edit an event type → “Add it to your website” gives the code. Checked by putting that code on a page at a different address: the calendar showed, a booking went through and was confirmed inside the frame, and the browser refused to frame the ordinary booking page and the app. Tests cover which addresses may be framed, and booking from another site, free and paid (with a stand-in for Stripe). The paid step wasn’t tried with real Stripe test checkout. Both widths, plus 320px.
-- [x] 11. **Search and sharing basics.** Sitemap, robots file and a share image for the home page. Booking pages stay out of search results unless they already appear there on purpose.
-  - Done (D-097). Checked the sitemap, robots file and tags each page sends on dev, that only the home page has the share image, and that every booking page address (short, `/b/`, confirmation, embed) says not to list it. Tests cover the same. The landing page was looked at in both widths. How the image looks in real apps can only be seen once it’s live.
+- [x] 1. **Old links keep working.** When someone changes their own link or an event type's link, the old address forwards to the new one, in shared links and in website embeds. Nobody else can take an old link while it still forwards, so guests never land on a stranger's page.
+  - Done (D-099). Checked with database tests (renaming either link, both, changing back, someone else asking for an old link even at the same moment, booking from a page that was already open) and on dev by renaming both links in the app: the ordinary, `/b/` and `/embed/` addresses all forward and keep whatever followed the `?`.
+- [ ] 2. **Several lengths for one event type** (Pro and Team). The host decides, for each event type: one length, as now and by default, or a choice they set, such as 15, 30 and 60 minutes. Guests only pick from the host's list and can't type their own. They choose the length first, then see only times with room for it. On paid event types each length has its own price. Emails, calendar entries, the CSV and link previews show the length that was booked.
+- [ ] 3. **Guests can bring others.** When booking, a guest can add a few email addresses. Those people get the invitation, and hear about changes and cancellations, but can't change the booking. The host sees who's coming. It can't be used to send email to strangers in bulk.
+- [ ] 4. **Group events.** Several guests can book the same time, up to a limit the host sets, for classes and webinars. The page shows how many places are left. Each guest can cancel their own place, and never sees who else is coming. The host can cancel the whole session. The last place can't be taken twice.
+- [ ] 5. **Different hours for different event types.** An event type uses the host's usual hours, or hours of its own, such as sales calls only in the mornings. Time off, hours for one date and busy calendars still apply.
+- [ ] 6. **Reminders the host controls** (Pro and Team). For each event type: when reminders go out, up to three, and a few words of the host's own. The day-before reminder stays the default. None is sent twice, or for a time that's already passed when they book.
+- [ ] 7. **Approve bookings first.** An event type can ask the host to say yes. A request holds the time, the guest is told it isn't confirmed yet, and the host accepts or declines from the app or the email. Requests nobody answers run out before the meeting, and the guest is told. On paid event types nobody is charged for a request that's declined or runs out.
+- [ ] 8. **Book for a guest.** The host adds a booking themselves, for example after a phone call, by picking a free time and entering the guest's name and email. The guest gets the usual confirmation and can move or cancel it. The host isn't asked to pay.
+- [ ] 9. **Pre-filled links.** `?name=` and `?email=` on a booking link or embed fill in the guest's details, which they can still change. Nothing is booked or sent until they press the button.
+- [ ] 10. **The host's own color** (Pro and Team) on booking pages, embeds and guest emails. Text on it stays readable whatever color they pick, in light and dark.
+- [ ] 11. **Small fixes.** Email a host when an owner or administrator cancels their booking. Try failed Zoom changes again, the way Google Calendar ones are (D-092). Add `/favicon.ico`.
 
 ## Rules
 
-- **Branch:** work on `goal/scheduler-features`, made from `main`. One commit per finished item. Never push, merge to `main`, deploy or open a pull request.
-- **Databases:** only the dev Supabase project (`agfwvmihdjmwftbvlefh`). Never production, never another project. New migrations are allowed on dev if they only add things; never edit one that's already applied, and never drop or rewrite data.
+- **Branch:** work on `goal/switching-from-calendly`, made from `main`. This file and the move of the old list aren't committed yet, so include them in the first commit. One commit per finished item. Never push, merge to `main`, deploy or open a pull request.
+- **Databases:** only the dev Supabase project (`agfwvmihdjmwftbvlefh`). Never production, never another project. New migrations are allowed on dev if they only add things. Replacing a rule with one that allows more, such as a new booking status, is fine too. Never edit a migration that's already applied, and never drop or rewrite data.
+- **Double bookings:** `bookings_no_overlap` must keep protecting every ordinary booking as strictly as it does now. Group events and requests have to work with it, not around it.
+- **Existing accounts:** nothing changes for an event type until its host turns something on.
 - **Secrets:** never print, move or commit keys. Leave `.mcp.json` out of commits.
 - **Money and messages:** Stripe test mode only, with Stripe's test cards. No email to real people. Use example.com addresses.
-- **Test accounts:** throwaway accounts on dev are fine. Delete them afterwards, along with test bookings, and leave Paul's own data as it was.
+- **Test accounts:** throwaway accounts on dev are fine. Delete them afterwards, along with test bookings, and leave Paul's own data as it was, including Coach Paul, Test Tutoring Agency, `test@example.com` and `qa.coach@example.com`.
 - **Coaching stays hidden.** No coaching words or screens where people can see them, and don't break the coaching code or its tests.
-- **Scope:** only what's on the list. No new paid services, and no new packages unless an item can't be done without one. Write other ideas under "Noticed" below.
+- **Embeds:** anything new on a booking page also has to work in `/embed/…` (D-096), where our cookies and other pages don't.
+- **Scope:** only what's on the list. No Outlook calendar and no text messages. No new paid services, and no new packages unless an item can't be done without one. Write other ideas under "Noticed" below.
 - **Decisions:** don't stop to ask. Pick the simplest sensible option and write it under "Decisions for Paul". If an item truly needs him, mark it blocked and go on to the next.
-- **Copy:** plain, short, and only what works today. Free, Pro and Team limits are in `app/src/lib/billing/plans.ts`; new features are on every plan unless they need a team.
+- **Copy:** plain, short, and only what works today. Limits are in `app/src/lib/billing/plans.ts`. New features are on every plan unless the list says Pro and Team. For those, update the plan table, the landing page's pricing and the message people on Free see.
 - **Cost:** work directly, without subagents. Read only what an item needs.
 
 ## Before each commit
 
-From `app/`: `npm run typecheck`, `npx vitest run --project unit`, `npx vitest run --project db` and, with the dev server stopped, `npm run build`. New behaviour gets tests. Anything people can see is also tried in the browser on localhost:3100, at desktop and phone width.
+From `app/`, side by side to save time: `npm run typecheck`, `npx vitest run --project unit`, `npx vitest run --project db` and, with the dev server stopped, `npm run build`. New behaviour gets tests. Anything people can see is also tried in the browser on localhost:3100, at desktop and phone width.
 
 The database tests need a throwaway Postgres in `TEST_DATABASE_URL`, never Supabase. To make one with Homebrew's Postgres 14 (`/opt/homebrew/opt/postgresql@14/bin`), in a temporary folder:
 
@@ -57,39 +50,9 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 
 ## Decisions for Paul
 
-- **1. Who gets a file.** Guests get either Google's invitation or our file, never both. A host whose Google Calendar is connected gets no file. When a host cancels a booking themselves they get no email, as before, so someone who added it by hand has to remove it by hand.
-- **1. Links.** The confirmation page offers Google, Outlook and "Apple or other" (the file). The guest's private link is in the file, but not in the Google and Outlook links.
-- **2. Refunds.** If the host moves a paid booking, the guest can cancel for a full refund right up to the start, whatever the refund cutoff was.
-- **2. Hours.** The host can only pick times inside their weekly hours. To use another time, they change their hours for that date first (item 3).
-- **3. What a date's hours replace.** They replace the weekly hours that day, including any hours set just for one business. Picking a date starts from the usual hours, so adding an extra block is quick. Up to a year ahead.
-- **3. Time off wins.** If the date falls in time off, it stays blocked and the page says so when you save.
-- **4. What counts.** Confirmed bookings and ones being paid for, of that event type only, in the host's own day. With a group, each person has their own count.
-- **4. Hosts can go over it** when they move a booking themselves. Guests can't.
-- **5. Always asked.** Every phone-call event type needs the guest's number, even when the host's details say “call me at…”.
-- **5. In the CSV,** numbers starting with + have an apostrophe in front, like other cells that a spreadsheet could read as a sum.
-- **5. Privacy Policy.** It now says we collect a phone number for phone-call bookings.
-- **6. Late Meet links** are emailed to the guest automatically, and the host is told they don't need to send their own.
-- **6. Deleted events.** If a host deletes a booking's event in Google Calendar and the booking is later moved, it's added again, since the booking is still on.
-- **7. One list of results.** While searching, the Upcoming, Past and Cancelled tabs step aside and each result says which it is, latest first. The search is in the list view, not in Week or Month.
-- **8. Who decides.** Only the owner can hand bookings over, when removing someone. If a person leaves by themselves, their bookings are still cancelled, and the leave screen now says to ask the owner to remove them instead.
-- **8. Giving to whoever's free is the default** in the remove screen. Cancelling is still there.
-- **8. Coaching sessions** aren't handed over. They're released as before.
-- **9. Up to 10 hosts together**, because every one of their calendars is checked each time a guest looks.
-- **9. One link.** The first host with Google Calendar (or Zoom) connected makes the meeting link, and everyone gets the same one.
-- **9. Someone leaves the team.** Their joint bookings go ahead with the other hosts. The guest is told, and can cancel for a full refund.
-- **10. Every plan can embed.** Free ones keep the “Powered by schedulefa.st” line, like the ordinary page.
-- **10. One event type per snippet,** at a fixed height of 700 pixels, scrolling inside if it needs more. It’s plain HTML with no script, so it works in website builders that block scripts.
-- **10. Embeds are always light,** even for visitors whose computers are set to dark, so they don’t clash with the site around them.
-- **11. Booking pages stay out of search.** Someone who wants clients to find them on Google might want the opposite. A switch in settings could come later.
-- **11. The sitemap lists four pages:** home, contact, privacy and terms.
+- **2. Several lengths are part of Pro and Team.** Free includes one active event type, and three lengths in one would give away most of what more event types are for. (Decided when the list was written.)
+- **1. An account’s last 10 old links forward.** Older ones are let go, and someone else could then take them. An event type’s old links forward for as long as it exists.
 
 ## Noticed
 
-- When an owner or administrator cancels a booking hosted by someone else, the host isn't emailed. They only see it in the app and in Google Calendar.
-- Zoom changes that fail aren't tried again yet, only Google Calendar ones. Zoom isn't open to everyone until Zoom approves the app.
-- Event types that only the removed person hosted are turned off, not handed over. The owner can turn them back on by picking another host.
-- Fixed along the way: after an error in the event type form, ticked hosts looked unticked and would have been lost on the next save. Menus were already protected from this.
-- Fixed along the way: on phones, the booking calendar was slightly wider than its card, so it sat off-centre.
-- The snippet stops working if an event type’s link changes (visitors see “Online booking isn’t available here right now”). Forwarding old links would fix this for shared links too.
-- Fixed after the list was done (D-098): links to booking pages showed our own description in message previews. They now show the event’s name, length and host.
-- `/favicon.ico` doesn’t exist, so some older apps show no icon. The site’s real icon is an SVG, which browsers use.
+- Event types that only the removed person hosted are turned off, not handed over. The owner can turn them back on by picking another host. (From the last list.)

@@ -112,7 +112,7 @@ export function BookingLinkForm({ slug, save }: {
           <Input id="booking-link" name="slug" value={value} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={50} required
             onChange={(event) => setValue(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
         </div>
-        {value !== slug && <p className="text-warning text-xs">If you change this, links you’ve already shared stop working.</p>}
+        {value !== slug && <p className="text-muted-foreground text-xs">Links you’ve already shared will keep working. They’ll go to your new one.</p>}
       </div>
       <Feedback state={state} />
       <Button type="submit" variant="outline" className="justify-self-start" disabled={pending || value === slug}>{pending ? 'Saving…' : 'Save link'}</Button>

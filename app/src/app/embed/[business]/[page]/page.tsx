@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { Logo } from '@/components/brand'
 import { workspacePlan } from '@/lib/billing/server'
+import { forwardOldLink } from '@/lib/booking/forward'
 import { findPublicPage } from '@/lib/booking/server'
 import { BookingPageView } from '../../../b/[business]/[page]/view'
 
@@ -9,16 +10,21 @@ import { BookingPageView } from '../../../b/[business]/[page]/view'
 // may show inside theirs (see next.config.ts), so nothing here may depend on who is signed in, and every link
 // opens a new tab: our other pages refuse to load in the frame.
 
+const embedPath = (business: string, page?: string) => `/embed/${business}/${page}`
+
 // Times change as people book, so never cache this page.
 export const dynamic = 'force-dynamic'
 
 // Search engines should send people to the real page, not to this one.
 export const metadata: Metadata = { title: 'Book a time', robots: { index: false } }
 
-export default async function EmbeddedBookingPage({ params }: { params: Promise<{ business: string; page: string }> }) {
+export default async function EmbeddedBookingPage({ params, searchParams }: { params: Promise<{ business: string; page: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { business, page } = await params
   const pub = await findPublicPage(business, page)
-  if (!pub) notFound()
+  if (!pub) {
+    await forwardOldLink(business, page, await searchParams, embedPath)
+    notFound()
+  }
   const { hideBranding } = (await workspacePlan(pub.business.id)).limits
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-3 p-1">

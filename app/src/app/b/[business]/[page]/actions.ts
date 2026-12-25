@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { guestBookingSchema } from '@/lib/booking/schemas'
 import { parseQuestions, readAnswers } from '@/lib/booking/questions'
-import { BOOKED_COOKIE, bookCall, bookingView, findPublicPage, guestToken, manageUrl } from '@/lib/booking/server'
+import { BOOKED_COOKIE, bookCall, bookingView, findPublicPage, guestToken, manageUrl, movedLink } from '@/lib/booking/server'
 import type { BookedInfo } from '@/components/booking/booked-details'
 import { bookingPath } from '@/lib/booking/links'
 import { allow, visitorAddress } from '@/lib/rate-limit'
@@ -46,7 +46,9 @@ async function overLimit(email: string, pageId: string): Promise<keyof typeof to
 }
 
 export async function bookAction(businessSlug: string, pageSlug: string, embedded: boolean, _prev: GuestBookingState, formData: FormData): Promise<GuestBookingState> {
-  const pub = await findPublicPage(businessSlug, pageSlug)
+  // Its link may have been changed while this guest had the page open (D-099).
+  const moved = await movedLink(businessSlug, pageSlug)
+  const pub = await findPublicPage(moved?.business ?? businessSlug, moved?.page ?? pageSlug)
   if (!pub) return { message: 'This booking page isn’t available any more.' }
   // Phone calls need a number to call (D-091).
   const byPhone = pub.page.locationType === 'phone'
@@ -82,7 +84,7 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
     return { message: 'Something went wrong with your booking. Please try again.', values }
   }
   if (!result.ok) return { message: reasons[result.reason], taken: result.reason === 'taken', values }
-  const confirmation = `${bookingPath(businessSlug, pageSlug)}/booked/${result.bookingId}`
+  const confirmation = `${bookingPath(pub.business.slug, pub.page.slug)}/booked/${result.bookingId}`
   // Only this browser gets to see the details there (D-079). Everyone else has to have the email.
   const token = guestToken(result.bookingId)
   // Inside another website, browsers drop our cookies and only the embedded page itself may be shown (D-096).

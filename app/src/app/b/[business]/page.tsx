@@ -6,6 +6,7 @@ import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { businessLogoUrl } from '@/lib/business-logo'
+import { forwardOldLink } from '@/lib/booking/forward'
 import { bookingPath } from '@/lib/booking/links'
 import { hostPreview } from '@/lib/booking/preview'
 import { listPublicPages } from '@/lib/booking/server'
@@ -18,9 +19,13 @@ export async function generateMetadata({ params }: { params: Promise<{ business:
   return found ? hostPreview(found.business, (await workspacePlan(found.business.id)).limits.hideBranding) : { title: 'Not found' }
 }
 
-export default async function BusinessBookingIndex({ params }: { params: Promise<{ business: string }> }) {
-  const found = await listPublicPages((await params).business)
-  if (!found) notFound()
+export default async function BusinessBookingIndex({ params, searchParams }: { params: Promise<{ business: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { business } = await params
+  const found = await listPublicPages(business)
+  if (!found) {
+    await forwardOldLink(business, undefined, await searchParams)
+    notFound()
+  }
   // The inquiry form (D-074), when the business has it on and its plan includes it.
   const intake = await publicIntake(found.business.slug)
   const takesInquiries = Boolean(intake?.settings?.enabled) && (await workspacePlan(found.business.id)).limits.teamDashboard

@@ -119,7 +119,7 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
           <span className="text-muted-foreground shrink-0 text-sm">schedulefa.st{bookingPath(businessSlug)}/</span>
           <Input id="slug" name="slug" value={shownSlug} aria-invalid={!!e.slug} placeholder="30min" onChange={(ev) => { setSlugEdited(true); setSlug(ev.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')) }} />
         </div>
-        {e.slug && <p className="text-destructive text-xs">{e.slug}</p>}
+        {e.slug ? <p className="text-destructive text-xs">{e.slug}</p> : defaults.slug && shownSlug !== defaults.slug && <p className="text-muted-foreground text-xs">Your old link will keep working. It’ll go to this one.</p>}
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="description">Description <span className="text-muted-foreground font-normal">(optional)</span></Label>

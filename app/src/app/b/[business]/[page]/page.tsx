@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { workspacePlan } from '@/lib/billing/server'
+import { forwardOldLink } from '@/lib/booking/forward'
 import { eventPreview } from '@/lib/booking/preview'
 import { findPublicPage, releaseHold } from '@/lib/booking/server'
 import { BookingPageView } from './view'
@@ -15,9 +16,13 @@ export async function generateMetadata({ params }: { params: Promise<{ business:
 }
 
 export default async function PublicBookingPage({ params, searchParams }: { params: Promise<{ business: string; page: string }>; searchParams: Promise<{ payment?: string; hold?: string }> }) {
-  const [{ business, page }, { payment, hold }] = await Promise.all([params, searchParams])
+  const [{ business, page }, query] = await Promise.all([params, searchParams])
+  const { payment, hold } = query
   const pub = await findPublicPage(business, page)
-  if (!pub) notFound()
+  if (!pub) {
+    await forwardOldLink(business, page, query)
+    notFound()
+  }
   // Back from Stripe without paying: free the held time straight away.
   if (payment === 'cancelled' && hold && /^[0-9a-f-]{36}$/.test(hold)) await releaseHold(hold)
   return <BookingPageView pub={pub} paymentCancelled={payment === 'cancelled'} />

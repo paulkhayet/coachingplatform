@@ -29,7 +29,7 @@ export async function saveBusinessName(businessId: string, _state: OpeningHoursS
   return { ok: true, message: 'Business name saved.' }
 }
 
-/** Changes the booking link (D-077). The old one stops working, which the form says before saving. */
+/** Changes the booking link (D-077). The old one forwards to it (D-099). */
 export async function saveBookingLink(businessId: string, _state: OpeningHoursState, form: FormData): Promise<OpeningHoursState> {
   const { membership, business } = await requireWorkspace()
   if (business.id !== businessId) return { message: 'You switched accounts. Reopen these settings.' }
