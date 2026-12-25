@@ -9,3 +9,16 @@ export function timeRange(start: Date, end: Date, timeZone: string, { zone = fal
   const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' }).formatToParts(start).find((p) => p.type === 'timeZoneName')?.value
   return name ? `${range} ${name}` : range
 }
+
+/** Time off as people say it: "Tue, Dec 29, 3:00 – 5:00 PM", or "Thu, Jan 7 – Mon, Jan 11" when it's whole days. */
+export function awayText(start: Date, end: Date, timeZone: string) {
+  const day = (d: Date) => new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' }).format(d)
+  const clock = (d: Date) => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(d).replace(/\s/, ' ')
+  const midnight = (d: Date) => clock(d) === '12:00 AM'
+  // Midnight at the end belongs to the day before it.
+  const last = midnight(end) ? new Date(end.getTime() - 1) : end
+  const sameDay = day(start) === day(last) && end.getTime() - start.getTime() < 48 * 3600_000
+  if (midnight(start) && midnight(end)) return sameDay ? day(start) : `${day(start)} – ${day(last)}`
+  if (sameDay) return `${day(start)}, ${timeRange(start, end, timeZone)}`
+  return `${day(start)}, ${clock(start)} – ${day(end)}, ${clock(end)}`
+}

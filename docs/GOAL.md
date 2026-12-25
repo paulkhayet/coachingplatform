@@ -22,7 +22,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done 2026-12-24 (D-111). The list of event types and the booking page share one frame. One calendar is used for booking and for moving a booking. Confirmations, requests and the page for changing a booking open with what happened, then the date, then the rest. Tried for real on dev: a mistake, booking, moving, cancelling, and booking inside an embed with the host’s color.
 - [x] 3. **The event type form.** The most-used settings come first. The rest are folded away, each with a short summary, such as "4 hours' notice, up to 30 days ahead". Saving is always in reach, and a mistake opens the part it's in. (It's one very long page of boxes inside a box, and notice is typed as "240" minutes.)
   - Done 2026-12-24 (D-112). Name, link, length, place, description and hosts are always open. Hours, scheduling rules, guests, price, questions and reminders fold into rows that say what they’re set to. The on/off switch and Save stay at the bottom of the screen. A mistake opens its part and puts the cursor on it. Tried for real on dev: a mistake, fixing it, saving, and changing between one length and several.
-- [ ] 4. **Availability.** The whole week fits on one screen, and each day is easy to read. Same for time off, single dates and an event type's own hours. (Each day takes two rows because "Add hours" has its own, and the times are the browser's own fields.)
+- [x] 4. **Availability.** The whole week fits on one screen, and each day is easy to read. Same for time off, single dates and an event type's own hours. (Each day takes two rows because "Add hours" has its own, and the times are the browser's own fields.)
+  - Done 2026-12-24 (D-113). Each day is one line, so the whole week fits on one screen. An event type’s own hours and a business’s opening hours look the same. Single dates and time off are short lists with one button each, and “Next 7 days” is a small week. Tried for real on dev: overlapping hours, saving twice, a single date, and adding and removing time off.
 - [ ] 5. **Today.** Your next bookings and your link lead. (A finished setup list still fills the top half, and "10:00 AM – 11:00 AM" breaks across two lines.)
 - [ ] 6. **Bookings.** The list, week and month views, one booking's own page, and booking for a guest. Days are easy to scan and each booking's state is clear at a glance.
 - [ ] 7. **The rest of the app.** Event types, Team, Settings, Plan, the menu, and the first screens after signing up. At most one upgrade message on a screen. (Event types shows two.)
@@ -70,5 +71,9 @@ At the very end, put the before and after pictures side by side on one page and 
 - **Times are typed or picked in 15-minute steps.** Without am or pm it guesses the working day: “9” is 9 AM, “5” after 9 AM is 5 PM.
 - **Reschedule and Cancel are buttons on the guest’s page now.** The calendar opens when they press Reschedule, instead of always being on the page.
 - **The refund rule only shows once there’s a price.** It’s kept while it’s hidden.
+- **“+” starts after the day’s last hours.** On a 9 to 5 day it used to add 1 to 5, which overlaps and couldn’t be saved.
 
 ## Noticed
+
+- **Copying one day’s hours to other days** would save the most typing on Availability.
+- **An “all day” choice for time off.** Today a full day is midnight to midnight.

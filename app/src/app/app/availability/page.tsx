@@ -17,6 +17,7 @@ import { adminDb } from '@/db/server'
 import { bookings } from '@/db/schema'
 import { and, eq, gt, lt } from 'drizzle-orm'
 import { holding } from '@/lib/booking/holds'
+import { awayText, timeRange } from '@/lib/booking/when'
 import { removeDateHours, removeTimeOff } from './actions'
 
 export const metadata: Metadata = { title: 'Availability' }
@@ -55,7 +56,7 @@ export default async function AvailabilityPage() {
   const timezone = schedule?.timezone ?? business.timezone
   // Not saved yet: the default (weekdays 9 to 5 in the business's time zone) already applies.
   const weekly = schedule ? parseWeeklyHours(schedule.weekly_hours) : DEFAULT_WEEKLY_HOURS
-  const zoneLabel = timeZoneLabel(timezone)
+  const away = timeOff ?? []
 
   // Preview: what's open from now to the end of the 7th day, after time off.
   const today = zonedParts(now, timezone)
@@ -72,7 +73,7 @@ export default async function AvailabilityPage() {
     businessTimezone: business.timezone,
     from: now,
     to: until,
-    timeOff: (timeOff ?? []).map((t) => ({ start: new Date(t.starts_at), end: new Date(t.ends_at) })),
+    timeOff: away.map((t) => ({ start: new Date(t.starts_at), end: new Date(t.ends_at) })),
     dateHours,
   })
   // Busy times from Google Calendar, when connected. If Google can't be read, say so rather than guess.
@@ -102,44 +103,43 @@ export default async function AvailabilityPage() {
       offerCalendars = null
     }
   }
-  const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric' })
-  const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' })
-  const dateTimeFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   // A date has no time zone, so read it as UTC and show it as UTC.
   const dateFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
-  const byDay = new Map<string, string[]>()
-  for (const iv of open) {
-    const key = dayFmt.format(iv.start)
-    byDay.set(key, [...(byDay.get(key) ?? []), `${timeFmt.format(iv.start)} – ${timeFmt.format(iv.end)}`])
-  }
+  const dateText = (date: string) => dateFmt.format(new Date(`${date}T00:00:00Z`))
+  const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric' })
+  const week = Array.from({ length: PREVIEW_DAYS }, (_, i) => {
+    const day = dayFmt.format(zonedTime(today.year, today.month, today.day + i, 12 * 60, timezone))
+    return { day, ranges: open.filter((iv) => dayFmt.format(iv.start) === day).map((iv) => timeRange(iv.start, iv.end, timezone)) }
+  })
 
   return (
     <div className="grid gap-6">
-      <PageHeader title="Availability">
-        <p>
-          When people can book you. Your hours, time off and calendar apply to {multiBusiness ? 'every business you work with' : 'all your bookings'}
-          {membership.coaches ? '' : ' (you don’t take bookings here yet, so this only matters once you do)'}.
-        </p>
-        <Link href="/app/settings/integrations" className="text-primary mt-1 inline-block font-medium hover:underline">{personal ? 'Connect your calendar' : 'Manage calendar and Zoom connections'}</Link>
+      <PageHeader
+        title="Availability"
+        actions={<Button asChild variant="outline" size="sm"><Link href="/app/settings/integrations">{connection ? 'Calendar settings' : 'Connect your calendar'}</Link></Button>}
+      >
+        When people can book you{membership.coaches ? '' : ', once you take bookings here'}.{multiBusiness && ' It covers every business you work with.'}
       </PageHeader>
 
       <Card>
         <CardHeader>
-          <CardTitle>{multiBusiness ? 'Your default hours' : 'Weekly hours'}</CardTitle>
-          <CardDescription>
-            {multiBusiness ? 'Used for any business where you haven’t set your own hours. ' : ''}Times are in your own time zone and stay the same when the clocks change.
-          </CardDescription>
+          <CardTitle>{multiBusiness ? 'Default hours' : 'Weekly hours'}</CardTitle>
+          {(!schedule || multiBusiness) && (
+            <CardDescription>
+              {schedule ? 'Used wherever you haven’t set different hours.' : 'People can already book you on weekdays, 9 to 5. Change it if that doesn’t suit you.'}
+            </CardDescription>
+          )}
         </CardHeader>
         <CardContent>
-          <WeeklyHoursForm initial={weekly} timezone={timezone} saved={Boolean(schedule)} />
+          <WeeklyHoursForm initial={weekly} timezone={timezone} />
         </CardContent>
       </Card>
 
       {multiBusiness && (
         <Card>
           <CardHeader>
-            <CardTitle>Your hours for {business.name}</CardTitle>
-            <CardDescription>People can book you in {workspaces.length} places. Set when you work for {business.name}, and where its bookings go. Your time off and bookings apply everywhere, so you’re never double-booked; other businesses only see that you’re busy.</CardDescription>
+            <CardTitle>Hours for {business.name}</CardTitle>
+            <CardDescription>Your time off and bookings count everywhere, so you’re never double-booked. Other businesses only see that you’re busy.</CardDescription>
           </CardHeader>
           <CardContent>
             <BusinessOfferForm
@@ -148,32 +148,23 @@ export default async function AvailabilityPage() {
               personal={weekly}
               calendars={offerCalendars}
               destination={offer?.destination_calendar_id ?? ''}
-              openingNote={openingHours ? `${business.name} is open ${describeHours(openingHours)} (${timeZoneLabel(business.timezone)}). You can only be booked inside those hours.` : `${business.name} hasn’t limited its opening hours.`}
+              openingNote={openingHours ? `${business.name} is open ${describeHours(openingHours)} (${timeZoneLabel(business.timezone)}). You can only be booked inside those hours.` : undefined}
             />
           </CardContent>
         </Card>
       )}
 
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Hours for one date</CardTitle>
-            <CardDescription>Open up an evening, or work a shorter day. These replace your usual hours on that date{multiBusiness ? ', for every business' : ''}{openingHours ? `, within the hours ${business.name} is open` : ''}. Times are {zoneLabel}.</CardDescription>
+            <CardDescription>Open up an evening, or work a shorter day. These replace your usual hours{openingHours ? `, within the hours ${business.name} is open` : ''}.</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-5">
+          <CardContent className="grid gap-4">
             {dateHours.size > 0 && (
-              <ul className="divide-y rounded-lg border text-sm">
+              <ul className="divide-y border-y text-sm">
                 {[...dateHours].map(([date, hours]) => (
-                  <li key={date} className="flex items-center gap-3 px-3 py-2">
-                    <div className="grid flex-1">
-                      <span>{dateFmt.format(new Date(`${date}T00:00:00Z`))}</span>
-                      <span className="text-muted-foreground text-xs">{describeRanges(hours) || 'No hours'}</span>
-                    </div>
-                    <form action={removeDateHours}>
-                      <input type="hidden" name="date" value={date} />
-                      <Button type="submit" variant="ghost" size="icon-sm" aria-label={`Go back to usual hours on ${dateFmt.format(new Date(`${date}T00:00:00Z`))}`}><Trash2 /></Button>
-                    </form>
-                  </li>
+                  <DateRow key={date} title={dateText(date)} detail={describeRanges(hours) || 'No hours'} action={removeDateHours} name="date" value={date} removeLabel={`Go back to usual hours on ${dateText(date)}`} />
                 ))}
               </ul>
             )}
@@ -184,57 +175,61 @@ export default async function AvailabilityPage() {
         <Card>
           <CardHeader>
             <CardTitle>Time off</CardTitle>
-            <CardDescription>{personal && !multiBusiness ? 'Blocks you out, whatever your weekly hours say.' : 'Blocks you out for every business, whatever your weekly hours say. Businesses only see that you’re busy.'} Times are {zoneLabel}.</CardDescription>
+            <CardDescription>Nobody can book you then, whatever your hours say.</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-5">
-            {(timeOff ?? []).length > 0 && (
-              <ul className="divide-y rounded-lg border text-sm">
-                {(timeOff ?? []).map((t) => (
-                  <li key={t.id} className="flex items-center gap-3 px-3 py-2">
-                    <div className="grid flex-1">
-                      <span>{dateTimeFmt.format(new Date(t.starts_at))} – {dateTimeFmt.format(new Date(t.ends_at))}</span>
-                      {t.note && <span className="text-muted-foreground text-xs">{t.note}</span>}
-                    </div>
-                    <form action={removeTimeOff}>
-                      <input type="hidden" name="id" value={t.id} />
-                      <Button type="submit" variant="ghost" size="icon-sm" aria-label="Remove this time off"><Trash2 /></Button>
-                    </form>
-                  </li>
-                ))}
+          <CardContent className="grid gap-4">
+            {away.length > 0 && (
+              <ul className="divide-y border-y text-sm">
+                {away.map((t) => {
+                  const when = awayText(new Date(t.starts_at), new Date(t.ends_at), timezone)
+                  return <DateRow key={t.id} title={when} detail={t.note} action={removeTimeOff} name="id" value={t.id} removeLabel={`Remove time off, ${when}`} />
+                })}
               </ul>
             )}
-            {/* Remount when the list changes so an old "added" message doesn't linger after a removal. */}
-            <TimeOffForm key={(timeOff ?? []).map((t) => t.id).join()} timezone={timezone} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Next {PREVIEW_DAYS} days</CardTitle>
-            <CardDescription>
-              {calendarBusy === 'applied'
-                ? `When ${who} can book you, after time off, bookings and busy times in Google Calendar.`
-                : calendarBusy === 'failed'
-                  ? 'We couldn’t read Google Calendar just now, so these times may include conflicts.'
-                  : `When ${who} can book you, after time off and bookings. Connect Google Calendar to leave out busy times too.`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {byDay.size === 0 ? (
-              <p className="text-muted-foreground text-sm">Nothing open in the next week.</p>
-            ) : (
-              <dl className="grid gap-2 text-sm">
-                {[...byDay].map(([day, ranges]) => (
-                  <div key={day} className="flex gap-3">
-                    <dt className="w-28 shrink-0 font-medium">{day}</dt>
-                    <dd className="text-muted-foreground">{ranges.join(', ')}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            {/* Starts again when the list changes, so it closes once the time off is in the list. */}
+            <TimeOffForm key={away.map((t) => t.id).join()} timezone={timezone} />
           </CardContent>
         </Card>
       </div>
+
+      <Card className="@container">
+        <CardHeader>
+          <CardTitle>Next {PREVIEW_DAYS} days</CardTitle>
+          <CardDescription>
+            {calendarBusy === 'failed'
+              ? 'We couldn’t read Google Calendar just now, so some of these times may already be taken.'
+              : `When ${who} can book you, after time off${calendarBusy === 'applied' ? ', bookings and Google Calendar' : ' and bookings'}.`}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <dl className="grid text-sm max-@3xl:divide-y @3xl:grid-cols-7 @3xl:gap-3">
+            {week.map(({ day, ranges }, i) => (
+              <div key={day} className="flex gap-3 py-2.5 max-@3xl:first:pt-0 max-@3xl:last:pb-0 @3xl:grid @3xl:content-start @3xl:gap-2 @3xl:py-0">
+                <dt className="w-24 shrink-0 font-medium @3xl:w-auto @3xl:border-b @3xl:pb-2">{i === 0 ? 'Today' : day}</dt>
+                {ranges.length > 0
+                  ? <dd className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 tabular-nums @3xl:grid @3xl:text-xs">{ranges.map((r) => <span key={r} className="whitespace-nowrap">{r}</span>)}</dd>
+                  : <dd className="text-muted-foreground @3xl:text-xs">Nothing open</dd>}
+              </div>
+            ))}
+          </dl>
+        </CardContent>
+      </Card>
     </div>
+  )
+}
+
+/** A date or time off that's been set, and a button that takes it away again. */
+function DateRow({ title, detail, action, name, value, removeLabel }: { title: string; detail: string | null; action: (fd: FormData) => Promise<void>; name: string; value: string; removeLabel: string }) {
+  return (
+    <li className="flex items-center gap-3 py-2.5">
+      <div className="grid min-w-0 flex-1 gap-0.5">
+        <span className="font-medium">{title}</span>
+        {detail && <span className="text-muted-foreground break-words">{detail}</span>}
+      </div>
+      <form action={action}>
+        <input type="hidden" name={name} value={value} />
+        <Button type="submit" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={removeLabel}><Trash2 /></Button>
+      </form>
+    </li>
   )
 }

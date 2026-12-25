@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { timeRange } from './when'
+import { awayText, timeRange } from './when'
 
 const at = (iso: string) => new Date(iso)
 
@@ -13,5 +13,23 @@ describe('timeRange', () => {
   })
   it('adds the time zone when asked', () => {
     expect(timeRange(at('2026-07-01T17:00:00Z'), at('2026-07-01T17:30:00Z'), 'America/New_York', { zone: true })).toBe('1:00 – 1:30 PM EDT')
+  })
+})
+
+describe('awayText', () => {
+  it('names one day once', () => {
+    expect(awayText(at('2026-12-29T15:00:00Z'), at('2026-12-29T17:00:00Z'), 'UTC')).toBe('Tue, Dec 29, 3:00 – 5:00 PM')
+  })
+  it('leaves the times out of whole days', () => {
+    expect(awayText(at('2027-01-07T00:00:00Z'), at('2027-01-12T00:00:00Z'), 'UTC')).toBe('Thu, Jan 7 – Mon, Jan 11')
+    expect(awayText(at('2027-01-07T00:00:00Z'), at('2027-01-08T00:00:00Z'), 'UTC')).toBe('Thu, Jan 7')
+    // The clocks go forward that day, so it's 23 hours long.
+    expect(awayText(at('2027-03-14T05:00:00Z'), at('2027-03-15T04:00:00Z'), 'America/New_York')).toBe('Sun, Mar 14')
+  })
+  it('keeps the evening before midnight on its own day', () => {
+    expect(awayText(at('2027-01-07T18:00:00Z'), at('2027-01-08T00:00:00Z'), 'UTC')).toBe('Thu, Jan 7, 6:00 PM – 12:00 AM')
+  })
+  it('gives both ends over several days', () => {
+    expect(awayText(at('2027-01-07T12:00:00Z'), at('2027-01-09T09:30:00Z'), 'UTC')).toBe('Thu, Jan 7, 12:00 PM – Sat, Jan 9, 9:30 AM')
   })
 })

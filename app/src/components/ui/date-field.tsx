@@ -15,14 +15,14 @@ const toDate = (key: string | undefined) => {
 const label = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 
 /** A date from a calendar. `value` and `min` are "2027-01-02", and with a `name` it's sent with the form that way. */
-export function DateField({ id, name, value, onChange, min, start, placeholder = 'Choose a date', invalid, className }: { id?: string; name?: string; value: string; onChange: (value: string) => void; min?: string; /** The month to open on before there's a date. */ start?: string; placeholder?: string; invalid?: boolean; className?: string }) {
+export function DateField({ id, name, value, onChange, min, start, placeholder = 'Choose a date', 'aria-label': ariaLabel, invalid, className }: { /** Its name, when there's no label on show. */ 'aria-label'?: string; id?: string; name?: string; value: string; onChange: (value: string) => void; min?: string; /** The month to open on before there's a date. */ start?: string; placeholder?: string; invalid?: boolean; className?: string }) {
   const [open, setOpen] = React.useState(false)
   const chosen = toDate(value)
   const first = toDate(min)
   return (
     <Popover open={open} onOpenChange={setOpen}>
       {name && <input type="hidden" name={name} value={value} />}
-      <PopoverTrigger id={id} type="button" aria-invalid={invalid || undefined} className={cn(inputClass, 'cursor-pointer items-center gap-2 text-left', className)}>
+      <PopoverTrigger id={id} type="button" aria-label={ariaLabel && `${ariaLabel}, ${chosen ? label.format(chosen) : placeholder}`} aria-invalid={invalid || undefined} className={cn(inputClass, 'cursor-pointer items-center gap-2 text-left', className)}>
         <CalendarDays className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
         <span className={cn('truncate', !chosen && 'text-muted-foreground')}>{chosen ? label.format(chosen) : placeholder}</span>
       </PopoverTrigger>
