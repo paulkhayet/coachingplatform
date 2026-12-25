@@ -242,11 +242,11 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   // Hosts look after their own sessions; owners and administrators can look after any in their business.
   const needsOutcome = (past ?? []).filter((b) => mine || canManageBookings(membership, b.host_membership_id))
 
-  // The week view fills the window (minus the 3.5rem app header and 4rem page padding) so the whole day
+  // The week view fills the window (minus the 4rem page padding) so the whole day
   // shows without scrolling; other views size to their content.
   const fillWindow = display === 'week'
   return (
-    <div className={cn('grid gap-6', fillWindow && 'md:flex md:h-[calc(100svh-7.5rem)] md:min-h-[34rem] md:flex-col')}>
+    <div className={cn('grid gap-6', fillWindow && 'md:flex md:h-[calc(100svh-4rem)] md:min-h-[34rem] md:flex-col')}>
       {/* It books into the account that’s open. */}
       <PageHeader title="Bookings" actions={!mine && <Button asChild><Link href="/app/bookings/new"><Plus aria-hidden="true" /> Book for a guest</Link></Button>}>
         {mine ? 'Everything booked with you, across your accounts.' : personal ? 'What people have booked with you.' : `Bookings${coaching ? ' and coaching sessions' : ''} for ${business.name}.`} Times are {zone}.

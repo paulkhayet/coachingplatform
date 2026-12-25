@@ -28,7 +28,7 @@ import { isTimeZone } from '@/lib/time-zones'
 import { requireWorkspace } from '@/lib/workspace'
 import { acceptAsHost, cancelAsHost, declineAsHost, moveAsHost } from '../actions'
 import { CancelForm } from './cancel-form'
-import { Change } from './change'
+import { ActionRow } from '@/components/ui/action-row'
 import { MoveForm } from './move-form'
 
 export const metadata: Metadata = { title: 'Booking' }
@@ -276,14 +276,14 @@ export default async function BookingDetailPage({ params, searchParams }: { para
                 </div>
               )
               : (
-                <Change title="Move it" action={<Button asChild variant="outline" size="sm"><Link href={`/app/bookings/${b.id}?move=1`} scroll={false}>Pick a new time</Link></Button>}>
+                <ActionRow title="Move it" action={<Button asChild variant="outline" size="sm"><Link href={`/app/bookings/${b.id}?move=1`} scroll={false}>Pick a new time</Link></Button>}>
                   {b.needs_approval ? `Only you can, because you agreed to this time. We’ll email ${firstName}.` : `We’ll email ${firstName} the new time.`}
-                </Change>
+                </ActionRow>
               ))}
             {canMove && guestLink && !moving && (
-              <Change title={`Let ${firstName} change it`} action={<CopyButton text={guestLink} describe={`Copy ${firstName}’s private link`} />}>
+              <ActionRow title={`Let ${firstName} change it`} action={<CopyButton text={guestLink} describe={`Copy ${firstName}’s private link`} />}>
                 With their private link, they can pick any time you’re free, or cancel.
-              </Change>
+              </ActionRow>
             )}
             {(upcoming || unpaid) && canChange && (
               <CancelForm hosts={hosts.filter((h) => h !== 'You' && h !== 'Former member')} action={cancelAsHost.bind(null, b.id)} guestName={b.guest_name} group={b.places ? coming.length : undefined} refund={b.places ? (coming.some((g) => g.payment_status === 'paid') ? 'paid' : null) : b.payment_status === 'paid' ? price : null}

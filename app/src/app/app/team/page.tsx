@@ -6,16 +6,19 @@ import { workspacePlan } from '@/lib/billing/server'
 import { TEAM } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
 import { PLAN_PATH } from '@/lib/settings-paths'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Mail } from 'lucide-react'
+import { Dots } from '@/components/booking/booking-list'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Avatar } from '@/components/ui/avatar'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Fold, Folds } from '@/components/ui/fold'
 import { PageHeader } from '@/components/ui/page-header'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageTeam, roleLabel } from '@/lib/roles'
 import type { MemberRole } from '@/db/schema'
 import { freeTimes, upcomingByMember } from '@/lib/booking/server'
+import { timeRange } from '@/lib/booking/when'
 import { zonedParts, zonedTime } from '@/lib/slots'
 import { InvitationActions, InviteForm, LeaveBusiness, RemoveMemberButton } from './forms'
 import { coachOptions } from '../booking-pages/hosts'
@@ -53,84 +56,62 @@ export default async function TeamPage() {
   return (
     <div className="grid gap-6">
       <PageHeader title="Team">
-        Everyone with access to {business.name}.{isOwner ? ' Invite people by email; anyone who already uses schedulefa.st keeps one account for everything.' : ''}
+        Everyone with access to {business.name}.{isOwner ? ' Anyone you invite who already uses schedulefa.st keeps one account for everything.' : ''}
       </PageHeader>
-      <Card className="pb-0">
-        <CardHeader>
-          <CardTitle>{members?.length ?? 0} {members?.length === 1 ? 'member' : 'members'}</CardTitle>
-          <CardDescription>{business.coaching_enabled ? 'Parents and students never use staff seats.' : 'People who book with you never use a seat.'}</CardDescription>
-        </CardHeader>
-        <CardContent className="px-0">
-          <Table>
-            <TableHeader>
-              <TableRow><TableHead className="pl-5">Name</TableHead><TableHead>Role</TableHead><TableHead className="pr-5">Status</TableHead></TableRow>
-            </TableHeader>
-            <TableBody>
-              {(members ?? []).map((m) => {
-                const p = byId.get(m.user_id)
-                const name = p?.full_name ?? p?.email ?? 'Unknown'
-                return (
-                  <TableRow key={m.id}>
-                    <TableCell className="pl-5">
-                      <div className="flex items-center gap-2.5">
-                        <Avatar name={name} />
-                        <div>
-                          <div className="font-medium">{name}{m.user_id === user.id && <span className="text-muted-foreground font-normal"> (you)</span>}</div>
-                          <div className="text-muted-foreground text-xs">{p?.email}</div>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>{roleLabel[m.role]}{m.role !== 'coach' && m.coaches && <span className="text-muted-foreground text-xs"> + takes calls</span>}</TableCell>
-                    <TableCell className="pr-5">
-                      <div className="flex items-center justify-end gap-2">
-                        <Badge variant="outline" className="capitalize">{m.status}</Badge>
-                        {isOwner && m.role !== 'owner' && m.user_id !== user.id && <RemoveMemberButton membershipId={m.id} name={name} businessName={business.name} active={m.status === 'active'} upcoming={upcoming.get(m.id) ?? 0} others={hosts.filter((h) => h.id !== m.id)} />}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-      {isOwner && (
+      <section className="grid gap-2" aria-labelledby="people">
+        <h2 id="people" className="text-sm font-semibold">{members?.length ?? 0} {members?.length === 1 ? 'member' : 'members'}{held > 0 && <span className="text-muted-foreground font-normal">, {held} invited</span>}</h2>
+        <ul className="bg-card divide-y rounded-xl border shadow-xs">
+          {(members ?? []).map((m) => {
+            const p = byId.get(m.user_id)
+            const name = p?.full_name ?? p?.email ?? 'Unknown'
+            return (
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5 sm:px-5">
+                <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
+                  <Avatar name={name} className="size-9" />
+                  <div className="min-w-0 text-sm">
+                    <p className="font-medium break-words">{name}{m.user_id === user.id && <span className="text-muted-foreground font-normal"> (you)</span>}</p>
+                    <p className="text-muted-foreground truncate">{p?.email}</p>
+                    <Dots>{[roleLabel[m.role], m.title?.toLowerCase() !== roleLabel[m.role].toLowerCase() && m.title, m.role !== 'coach' && m.coaches && 'Takes calls too']}</Dots>
+                  </div>
+                </div>
+                {m.status !== 'active' && <Badge variant="outline" className="capitalize">{m.status}</Badge>}
+                {isOwner && m.role !== 'owner' && m.user_id !== user.id && <RemoveMemberButton membershipId={m.id} name={name} businessName={business.name} active={m.status === 'active'} upcoming={upcoming.get(m.id) ?? 0} others={hosts.filter((h) => h.id !== m.id)} />}
+              </li>
+            )
+          })}
+          {(invites ?? []).map((inv) => {
+            const expired = new Date(inv.expires_at) <= new Date()
+            return (
+              <li key={inv.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5">
+                <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
+                  <span aria-hidden="true" className="text-muted-foreground grid size-9 shrink-0 place-items-center rounded-full border border-dashed"><Mail className="size-4" /></span>
+                  <div className="min-w-0 text-sm">
+                    <p className="truncate font-medium">{inv.email}</p>
+                    <Dots>{[roleLabel[inv.role], expired ? <span key="x" className="text-destructive">Expired {dateFmt.format(new Date(inv.expires_at))}</span> : `Invited ${dateFmt.format(new Date(inv.created_at))}, expires ${dateFmt.format(new Date(inv.expires_at))}`]}</Dots>
+                  </div>
+                </div>
+                <InvitationActions invitationId={inv.id} email={inv.email} />
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+      {isOwner && (plan.plan === 'team' ? (
         <Card>
           <CardHeader>
             <CardTitle>Invite someone</CardTitle>
             <CardDescription>
-              They get an email with a link to join {business.name}. Their hours, calendar and other businesses stay theirs; you’ll see when they’re free for you.
-              {plan.plan === 'team' && (
-                <span className="mt-1 block">You’re using {active} of your {plan.seats} {plan.seats === 1 ? 'seat' : 'seats'}{held ? `, and ${held === 1 ? 'an invitation is' : `${held} invitations are`} holding ${held === 1 ? 'one' : held} more` : ''}. If someone leaves, their seat is free for the next person. <Link href={PLAN_PATH} className="text-primary hover:underline">Add seats</Link></span>
-              )}
+              They get an email with a link to join. Their hours, calendar and other businesses stay theirs; you’ll see when they’re free for you.
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-6">
-            {plan.plan === 'team' ? <InviteForm businessName={business.name} /> : (
-              <UpgradeNotice title="Adding people comes with Team" owner>{formatCents(TEAM.first.cents)} for the first person and {formatCents(TEAM.extra.cents)} for each one after. You pay once, and your team keeps its seats.</UpgradeNotice>
-            )}
-            {(invites?.length ?? 0) > 0 && (
-              <div className="grid gap-2">
-                <p className="text-sm font-medium">Waiting to join</p>
-                <ul className="divide-y rounded-md border">
-                  {invites!.map((inv) => {
-                    const expired = new Date(inv.expires_at) <= new Date()
-                    return (
-                      <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm">{inv.email}</p>
-                          <p className="text-muted-foreground text-xs">{roleLabel[inv.role]} · {expired ? <span className="text-destructive">expired {dateFmt.format(new Date(inv.expires_at))}</span> : `invited ${dateFmt.format(new Date(inv.created_at))}, expires ${dateFmt.format(new Date(inv.expires_at))}`}</p>
-                        </div>
-                        <InvitationActions invitationId={inv.id} email={inv.email} />
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            )}
-          </CardContent>
+          <CardContent><InviteForm businessName={business.name} /></CardContent>
+          <CardFooter className="text-muted-foreground border-t pt-4 text-sm">
+            <p>You’re using {active} of your {plan.seats} {plan.seats === 1 ? 'seat' : 'seats'}{held ? `, and ${held === 1 ? 'an invitation is' : `${held} invitations are`} holding ${held === 1 ? 'one' : held} more` : ''}. {business.coaching_enabled ? 'Parents and students never use one.' : 'Guests never use one.'} If someone leaves, their seat is free for the next person. <Link href={PLAN_PATH} className="text-primary font-medium whitespace-nowrap hover:underline">Add seats</Link></p>
+          </CardFooter>
         </Card>
-      )}
+      ) : (
+        <UpgradeNotice title="Adding people comes with Team" owner>{formatCents(TEAM.first.cents)} for the first person and {formatCents(TEAM.extra.cents)} for each one after. You pay once, and your team keeps its seats.</UpgradeNotice>
+      ))}
       {/* D-074: what a coach teaches feeds the match suggestions on the dashboard. */}
       {membership.coaches && plan.limits.teamDashboard && (
         <Card>
@@ -166,38 +147,42 @@ async function TeamFreeTimes({ coaches, businessName, timezone }: { coaches: { i
   const today = zonedParts(now, timezone)
   const until = zonedTime(today.year, today.month, today.day + DAYS, 0, timezone)
   const results = await Promise.all(coaches.map(async (c) => ({ ...c, free: await freeTimes(c.id, now, until, now).catch(() => 'unknown' as const) })))
+  const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, dateStyle: 'short' })
   const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric' })
-  const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', minute: '2-digit' })
+  const dayName = (d: Date) => (dayKey.format(d) === dayKey.format(now) ? 'Today' : dayFmt.format(d))
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Free times this week</CardTitle>
-        <CardDescription>When each person can take {businessName} calls, in your business time zone. Only free times are shown; what makes someone busy stays private.</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
+    <section className="grid gap-2" aria-labelledby="free-times">
+      <div className="grid gap-0.5">
+        <h2 id="free-times" className="text-sm font-semibold">Free times this week</h2>
+        <p className="text-muted-foreground text-sm text-pretty">When each person can take {businessName} calls, in your business time zone. What makes someone busy stays private.</p>
+      </div>
+      <Folds>
         {results.map((c) => {
-          const byDay = new Map<string, string[]>()
-          if (Array.isArray(c.free)) for (const iv of c.free) byDay.set(dayFmt.format(iv.start), [...(byDay.get(dayFmt.format(iv.start)) ?? []), `${timeFmt.format(iv.start)} – ${timeFmt.format(iv.end)}`])
+          const free = Array.isArray(c.free) ? c.free : []
+          const byDay = new Map<string, typeof free>()
+          for (const iv of free) byDay.set(dayName(iv.start), [...(byDay.get(dayName(iv.start)) ?? []), iv])
+          if (!free.length) {
+            return (
+              <div key={c.id} className="grid gap-x-4 gap-y-0.5 px-5 py-3.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)]">
+                <p className="font-medium">{c.name}</p>
+                <p className="text-muted-foreground">{c.free === null ? 'Can’t be shown right now' : c.free === 'unknown' ? 'Can’t be shown right now (their calendar couldn’t be read)' : 'No free time this week'}</p>
+              </div>
+            )
+          }
           return (
-            <div key={c.id} className="grid gap-1.5">
-              <p className="text-sm font-medium">{c.name}</p>
-              {c.free === null ? (
-                <p className="text-muted-foreground text-xs">Can’t be shown right now.</p>
-              ) : c.free === 'unknown' ? (
-                <p className="text-muted-foreground text-xs">Can’t be shown right now (their calendar couldn’t be read).</p>
-              ) : byDay.size === 0 ? (
-                <p className="text-muted-foreground text-xs">No free time this week.</p>
-              ) : (
-                <dl className="grid gap-1 text-xs">
-                  {[...byDay].map(([day, ranges]) => (
-                    <div key={day} className="flex gap-3"><dt className="w-24 shrink-0">{day}</dt><dd className="text-muted-foreground">{ranges.join(', ')}</dd></div>
-                  ))}
-                </dl>
-              )}
-            </div>
+            <Fold key={c.id} title={c.name} summary={`Next free ${dayName(free[0].start).replace('Today', 'today')}, ${timeRange(free[0].start, free[0].end, timezone)}`}>
+              <dl className="grid gap-3 text-sm sm:gap-2">
+                {[...byDay].map(([day, times]) => (
+                  <div key={day} className="grid gap-x-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
+                    <dt>{day}</dt>
+                    <dd className="text-muted-foreground flex flex-wrap gap-x-4 tabular-nums">{times.map((iv) => <span key={iv.start.getTime()} className="whitespace-nowrap">{timeRange(iv.start, iv.end, timezone)}</span>)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Fold>
           )
         })}
-      </CardContent>
-    </Card>
+      </Folds>
+    </section>
   )
 }

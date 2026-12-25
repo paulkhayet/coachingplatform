@@ -6,7 +6,9 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Alert, AlertDescription, FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Field, TextField } from '@/components/ui/field'
 import { Label } from '@/components/ui/label'
+import { SaveRow } from '@/components/ui/save-row'
 import { cancelInvitation, inviteMember, leaveBusiness, removeMember, resendInvitation, type InviteState, type TeamState } from './actions'
 
 /** Remove a member, with a confirm step to choose what happens to their upcoming bookings (D-094). */
@@ -18,12 +20,12 @@ export function RemoveMemberButton({ membershipId, name, businessName, active, u
   if (!active) return null
   if (!confirming) return <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(true)}>Remove</Button>
   return (
-    <form action={action} className="grid w-64 gap-2 whitespace-normal">
+    <form action={action} className="bg-muted/50 grid w-full gap-3 rounded-lg p-4">
       <input type="hidden" name="membershipId" value={membershipId} />
-      <p className="text-xs">Remove {name} from {businessName}? Event types only they host are turned off, and bookings they host with others go ahead without them.</p>
+      <p className="text-sm">Remove {name} from {businessName}? Event types only they host are turned off, and bookings they host with others go ahead without them.</p>
       {upcoming > 0 && others.length > 0 ? (
         <>
-          <Label htmlFor={`hand-to-${membershipId}`} className="text-xs">Their {upcoming === 1 ? 'upcoming booking' : `${upcoming} upcoming bookings`}</Label>
+          <Label htmlFor={`hand-to-${membershipId}`} >Their {upcoming === 1 ? 'upcoming booking' : `${upcoming} upcoming bookings`}</Label>
           <NativeSelect id={`hand-to-${membershipId}`} name="handTo" defaultValue="anyone">
             {others.length > 1 && <option value="anyone">Give to whoever’s free</option>}
             {others.map((o) => <option key={o.id} value={o.id}>Give to {o.name}</option>)}
@@ -33,9 +35,9 @@ export function RemoveMemberButton({ membershipId, name, businessName, active, u
         </>
       ) : upcoming > 0 && <p className="text-muted-foreground text-xs">Their {upcoming === 1 ? 'upcoming booking is' : `${upcoming} upcoming bookings are`} cancelled, and paid guests refunded.</p>}
       {state.message && <p className="text-destructive text-xs">{state.message}</p>}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(false)}>Keep</Button>
+      <div className="flex gap-2">
         <Button type="submit" variant="destructive" size="sm" disabled={pending}>{pending ? 'Removing…' : 'Remove'}</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(false)}>Keep</Button>
       </div>
     </form>
   )
@@ -82,30 +84,20 @@ export function InviteForm({ businessName }: { businessName: string }) {
   // A successful invite clears the form for the next one.
   const v = state.ok ? {} : (state.values ?? {})
   return (
-    <form action={action} className="grid gap-4" key={state.ok ? state.url : 'form'}>
-      <FormMessage state={state} />
-      {state.ok && state.url && <InviteLink url={state.url} emailed={state.emailed} />}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid gap-1.5">
-          <Label htmlFor="invite-email">Email</Label>
-          <Input id="invite-email" name="email" type="email" autoComplete="off" required defaultValue={v.email} placeholder="name@example.com" />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="invite-role">Role</Label>
-          <NativeSelect id="invite-role" name="role" value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="coach">Member: takes calls, sees their own bookings</option>
-            <option value="admin">Administrator: runs bookings for {businessName}</option>
-          </NativeSelect>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="invite-title">Title <span className="text-muted-foreground font-normal">(optional)</span></Label>
-          <Input id="invite-title" name="title" maxLength={60} defaultValue={v.title} placeholder="e.g. Account manager" />
-        </div>
-        {role === 'admin' && (
-          <Choice name="coaches" defaultChecked={v.coaches === 'on'} className="self-end pb-2">Also takes calls</Choice>
-        )}
+    <form action={action} className="grid gap-5" key={state.ok ? state.url : 'form'}>
+      {state.ok && <div className="grid gap-3"><FormMessage state={state} />{state.url && <InviteLink url={state.url} emailed={state.emailed} />}</div>}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <TextField id="invite-email" name="email" label="Email" type="email" autoComplete="off" required defaultValue={v.email} placeholder="name@example.com" />
+        <TextField id="invite-title" name="title" label="Title" optional maxLength={60} defaultValue={v.title} placeholder="Account manager" />
       </div>
-      <Button type="submit" className="justify-self-start" disabled={pending}>{pending ? 'Sending…' : 'Send invitation'}</Button>
+      <Field id="invite-role" label="Role">
+        <NativeSelect id="invite-role" name="role" value={role} onChange={(e) => setRole(e.target.value)}>
+          <option value="coach">Member: takes calls, sees their own bookings</option>
+          <option value="admin">Administrator: runs bookings for {businessName}</option>
+        </NativeSelect>
+      </Field>
+      {role === 'admin' && <Choice name="coaches" defaultChecked={v.coaches === 'on'}>Also takes calls</Choice>}
+      <SaveRow state={state.ok ? {} : state} pending={pending} label="Send invitation" busy="Sending…" />
     </form>
   )
 }
@@ -115,7 +107,7 @@ export function InvitationActions({ invitationId, email }: { invitationId: strin
   const [cancelled, cancel, cancelling] = useActionState<InviteState, FormData>(cancelInvitation, {})
   if (cancelled.ok) return <span className="text-muted-foreground text-xs">{cancelled.message}</span>
   return (
-    <div className="grid justify-items-end gap-2">
+    <div className="grid gap-2 max-sm:pl-9 sm:justify-items-end">
       <div className="flex gap-1">
         <form action={resend}>
           <input type="hidden" name="invitationId" value={invitationId} />

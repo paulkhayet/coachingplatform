@@ -1,10 +1,10 @@
 'use client'
 
 import { startTransition, useActionState, useState } from 'react'
-import { FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { SaveRow } from '@/components/ui/save-row'
 import { parseColor, shades, type Mode } from '@/lib/brand-color'
 import type { OpeningHoursState } from './actions'
 
@@ -21,7 +21,7 @@ function Preview({ color, mode }: { color: string; mode: Mode }) {
   const s = shades(color, mode)
   const page = PAGE[mode]
   return (
-    <div className="grid justify-items-start gap-3 rounded-md border p-4 text-sm" style={{ background: page.background, borderColor: page.border, color: page.color }}>
+    <div className="grid justify-items-start gap-3 rounded-lg border p-4 text-sm" style={{ background: page.background, borderColor: page.border, color: page.color }}>
       <span className="text-xs">{page.label}</span>
       <div className="flex items-center gap-2 font-semibold" aria-hidden="true">
         <span className="grid size-9 place-items-center rounded-full" style={{ background: s.tint, color: s.text }}>14</span>
@@ -54,22 +54,20 @@ export function BrandColorForm({ initial, save }: {
         <Label htmlFor="brand-color">Color</Label>
         <div className="flex items-center gap-2">
           <input type="color" aria-label="Pick a color" value={color ?? OURS} onChange={(event) => setValue(event.target.value)}
-            className="border-input size-9 shrink-0 cursor-pointer rounded-md border bg-transparent p-1" />
+            className="border-input focus-visible:border-ring focus-visible:ring-ring/35 size-(--h-control) shrink-0 cursor-pointer rounded-md border bg-transparent p-1 shadow-xs outline-none focus-visible:ring-[3px]" />
           <Input id="brand-color" name="color" value={value} onChange={(event) => setValue(event.target.value)} placeholder={OURS} maxLength={9}
             autoComplete="off" autoCapitalize="none" spellCheck={false} className="w-32 font-mono" />
         </div>
       </div>
       {color && (
         <div className="grid gap-1.5">
-          <div className="grid max-w-lg gap-3 sm:grid-cols-2"><Preview color={color} mode="light" /><Preview color={color} mode="dark" /></div>
+          <div className="grid max-w-lg grid-cols-2 gap-3 max-sm:-mx-1 max-sm:gap-2"><Preview color={color} mode="light" /><Preview color={color} mode="dark" /></div>
           <p className="text-muted-foreground max-w-lg text-xs">Your buttons get black or white text, whichever is easier to read. Links use a darker or lighter shade when they need it.</p>
         </div>
       )}
-      <FormMessage state={state} />
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending || !value.trim() || color === initial}>{pending ? 'Saving…' : 'Save color'}</Button>
-        {initial && <Button type="button" variant="outline" disabled={pending} onClick={() => { setValue(''); submit('') }}>Go back to our color</Button>}
-      </div>
+      <SaveRow state={state} pending={pending} disabled={!value.trim() || color === initial} variant={!value.trim() || color === initial ? 'outline' : undefined}>
+        {initial && <Button type="button" variant="ghost" disabled={pending} onClick={() => { setValue(''); submit('') }}>Go back to our color</Button>}
+      </SaveRow>
     </form>
   )
 }

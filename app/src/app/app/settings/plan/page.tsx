@@ -12,6 +12,7 @@ import { activeMemberCount, workspacePlan } from '@/lib/billing/server'
 import { formatCents } from '@/lib/booking/policy'
 import { canManageTeam } from '@/lib/roles'
 import { isStripeConfigured, stripeLivemode } from '@/lib/stripe/server'
+import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
 import { zoomForHost } from '@/lib/zoom/server'
 import { buyPro, buySeats } from './actions'
@@ -54,16 +55,13 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
         : <Alert variant="success"><AlertDescription>{personal ? 'Thank you! Pro is on, and it’s yours to keep.' : `Thank you! ${business.name} has ${seatCount(seats)}, yours to keep.`}</AlertDescription></Alert>)}
 
       <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center gap-2">
-            <CardTitle>Your plan</CardTitle>
+        <CardContent className="grid gap-1 text-sm">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h2 className="text-xl font-semibold tracking-tight">{free ? 'You’re on Free' : `You’re on ${paidName}`}</h2>
             {isStripeConfigured && !stripeLivemode && <StatusBadge tone="neutral">Test mode</StatusBadge>}
           </div>
-          {!personal && <CardDescription>For {business.name}.</CardDescription>}
-        </CardHeader>
-        <CardContent className="grid gap-1 text-sm">
-          <p className="text-xl font-semibold">{free ? 'Free' : paidName}</p>
-          {plan === 'team' && <p>{seatCount(seats)}, and {people} {people === 1 ? 'person' : 'people'} on your team{people > seats ? '. Everyone stays, but you need more seats before anyone else can join' : ''}.</p>}
+          {!personal && free && <p>For {business.name}.</p>}
+          {plan === 'team' && <p>{business.name} has {seatCount(seats)}, and {people} {people === 1 ? 'person' : 'people'} on the team{people > seats ? '. Everyone stays, but you need more seats before anyone else can join' : ''}.</p>}
           {bought.map((b) => <p key={b.since.getTime()}>You paid {formatCents(b.amountCents)}{personal ? '' : ` for ${seatCount(b.seats)}`} on {day(b.since)}.</p>)}
           {!free && given > 0 && <p>{personal || !bought.length ? 'This is' : `${seatCount(given)} ${given === 1 ? 'is' : 'are'}`} on us.</p>}
           {!free && <p className="text-muted-foreground">There’s nothing to renew or cancel.{personal ? '' : ' If someone leaves, their seat is free for the next person.'}</p>}
@@ -84,34 +82,41 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
 
       <Card>
         <CardHeader>
-          <CardTitle>{!free ? 'What you have' : personal ? `Pro: ${formatCents(PRO.cents)}, once` : `Team: ${formatCents(TEAM.first.cents)} for the first person, ${formatCents(TEAM.extra.cents)} for each one after`}</CardTitle>
+          <CardTitle>{free ? paidName : 'What you have'}</CardTitle>
           {free && <CardDescription>Pay one time and keep it. It isn’t a subscription.</CardDescription>}
         </CardHeader>
-        <CardContent className="grid gap-5">
-          <table className="w-full text-left text-sm">
-            <thead>
+        <CardContent className="grid gap-6">
+          {free && <>
+            <p className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-3xl font-semibold tracking-tight tabular-nums">{formatCents(personal ? PRO.cents : TEAM.first.cents)}</span>
+              <span className="text-muted-foreground text-sm">{personal ? 'once' : `once for the first person, ${formatCents(TEAM.extra.cents)} for each one after`}</span>
+            </p>
+            {!isStripeConfigured ? <p className="text-muted-foreground text-sm">{paidName} isn’t on sale yet.</p> : personal ? (
+              <form action={buyPro.bind(null, business.id)} className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <SubmitButton pendingLabel="Opening checkout…">Get Pro for {formatCents(PRO.cents)}</SubmitButton>
+                <span className="text-muted-foreground text-xs">You’ll pay by card on Stripe’s page.</span>
+              </form>
+            ) : <SeatsForm have={0} people={people} buy={buySeats.bind(null, business.id)} />}
+          </>}
+          {/* On a phone each row becomes its own little block, so nothing is squeezed into a column. */}
+          <table className={cn('w-full text-left text-sm max-sm:block', free && 'border-t')}>
+            <thead className="max-sm:sr-only">
               <tr className="text-muted-foreground border-b text-xs">
-                <th scope="col" className="py-2 pr-3 font-medium"><span className="sr-only">Feature</span></th>
-                <th scope="col" className="w-1/4 py-2 pr-3 font-medium">Free</th>
-                <th scope="col" className="w-1/3 py-2 font-medium">{paidName}</th>
+                <th scope="col" className="py-2.5 pr-3 font-medium"><span className="sr-only">Feature</span></th>
+                <th scope="col" className="w-1/5 py-2.5 pr-3 font-medium">Free</th>
+                <th scope="col" className="w-2/5 py-2.5 font-medium">{paidName}</th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody className="divide-y max-sm:block">
               {planRows({ personal, zoom: zoom.available }).map((row) => (
-                <tr key={row.feature} className="align-top">
-                  <th scope="row" className="py-2.5 pr-3 font-normal">{row.feature}</th>
-                  <td className="text-muted-foreground py-2.5 pr-3">{row.free}</td>
-                  <td className="py-2.5 font-medium">{row.paid}</td>
+                <tr key={row.feature} className="align-top max-sm:grid max-sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] max-sm:gap-x-4 max-sm:gap-y-1 max-sm:py-3">
+                  <th scope="row" className="font-medium max-sm:col-span-2 sm:py-3 sm:pr-4">{row.feature}</th>
+                  <td className="text-muted-foreground sm:py-3 sm:pr-3"><span className="block text-xs sm:hidden">Free</span>{row.free}</td>
+                  <td className="sm:py-3"><span className="text-muted-foreground block text-xs sm:hidden">{paidName}</span>{row.paid}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {free && (!isStripeConfigured ? <p className="text-muted-foreground text-sm">{paidName} isn’t on sale yet.</p> : personal ? (
-            <form action={buyPro.bind(null, business.id)} className="flex flex-wrap items-center gap-3">
-              <SubmitButton pendingLabel="Opening checkout…">Get Pro for {formatCents(PRO.cents)}</SubmitButton>
-              <span className="text-muted-foreground text-xs">You’ll pay by card on Stripe’s page.</span>
-            </form>
-          ) : <SeatsForm have={0} people={people} buy={buySeats.bind(null, business.id)} />)}
         </CardContent>
       </Card>
     </div>

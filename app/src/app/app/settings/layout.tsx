@@ -8,8 +8,8 @@ export default async function SettingsLayout({ children }: { children: React.Rea
   return (
     <div className="grid gap-6">
       <PageHeader title="Settings">{business.kind === 'personal' ? 'Your profile, booking page and connections.' : `Manage your account and settings for ${business.name}.`}</PageHeader>
-      {/* Section menu on the left from md up; a row of tabs above the content on phones. */}
-      <div className="grid gap-6 md:grid-cols-[10rem_minmax(0,1fr)] md:gap-8">
+      {/* Section menu on the left where there’s room; a row above the content where there isn’t. */}
+      <div className="grid gap-6 lg:grid-cols-[10rem_minmax(0,1fr)] lg:gap-8">
         <SettingsNav owner={canManageTeam(membership.role)} manager={canUseDashboard(membership.role)} personal={business.kind === 'personal'} coaching={business.coaching_enabled} />
         <div className="min-w-0">{children}</div>
       </div>

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { createClient } from '@/lib/supabase/server'
+import { PLAN_PATH } from '@/lib/settings-paths'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageTeam } from '@/lib/roles'
 import { describeHours, parseWeeklyHours } from '@/lib/slots'
@@ -10,7 +11,7 @@ import { timeZoneLabel } from '@/lib/time-zones'
 import { bookingPath } from '@/lib/booking/links'
 import { BusinessMark } from '@/components/business-mark'
 import { businessLogoUrl } from '@/lib/business-logo'
-import { upgradeMessage } from '@/lib/billing/plans'
+import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { saveBookingLink, saveBrandColor, saveBusinessLogo, saveBusinessName, saveBusinessProfile, saveReservationSettings } from './actions'
 import { BrandColorForm } from './color-form'
@@ -44,7 +45,12 @@ export default async function BusinessSettingsPage() {
       <CardContent>
         {error ? <p className="text-sm">Couldn’t load your color. Refresh the page to try again.</p>
           : limits.brandColor ? <BrandColorForm initial={data?.brand_color ?? null} save={saveBrandColor.bind(null, business.id)} />
-            : <p className="text-sm">{upgradeMessage('brandColor', business.kind === 'personal')}</p>}
+            : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-sm">
+                <p className="font-medium">Your own color comes with {business.kind === 'personal' ? PRO.name : TEAM.name}.</p>
+                <Button asChild variant="outline" size="sm"><Link href={PLAN_PATH}>{business.kind === 'personal' ? 'See Pro' : 'See Team'}</Link></Button>
+              </div>
+            )}
       </CardContent>
     </Card>
   )
@@ -57,7 +63,7 @@ export default async function BusinessSettingsPage() {
             <CardTitle>Your link</CardTitle>
             <CardDescription>Where people go to book time with you.</CardDescription>
           </CardHeader>
-          <CardContent>{link}</CardContent>
+          <CardContent className="w-full sm:max-w-lg">{link}</CardContent>
         </Card>
         <Card>
           <CardHeader>
@@ -74,39 +80,38 @@ export default async function BusinessSettingsPage() {
     <div className="grid max-w-3xl gap-5">
       <Card>
         <CardHeader>
-          <CardTitle>Workspace</CardTitle>
-          <CardDescription>{zone}</CardDescription>
+          <CardTitle>{owner ? 'Business' : business.name}</CardTitle>
+          <CardDescription>{zone}. {owner ? <>People are on the <Link href="/app/team" className="text-primary hover:underline">Team page</Link>.</> : 'Only the owner can change this.'}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4">
-          {owner ? <BusinessNameForm name={business.name} save={saveBusinessName.bind(null, business.id)} /> : <p className="text-sm">{business.name}</p>}
-          {owner && <div className="border-t pt-4">{link}</div>}
-          <Button asChild variant="outline" className="justify-self-start"><Link href="/app/team">{owner ? 'Manage team' : 'View team'}</Link></Button>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Business profile</CardTitle>
-          <CardDescription>What guests see on your booking pages at schedulefa.st{bookingPath(business.slug)}.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-6">
+        <CardContent className="grid grid-cols-1 gap-6">
           {error ? <p className="text-sm">Couldn’t load the business profile. Refresh the page to try again.</p> : owner ? <>
             <BusinessLogoForm name={business.name} logoUrl={logoUrl} save={saveBusinessLogo.bind(null, business.id, data?.logo_path ?? null)} />
-            <div className="border-t pt-5">
-              {profileForm}
+            <div className="grid grid-cols-1 gap-5 sm:max-w-lg">
+              <BusinessNameForm name={business.name} save={saveBusinessName.bind(null, business.id)} />
+              {link}
             </div>
           </> : (
             <div className="flex items-start gap-4">
               <BusinessMark name={business.name} logoUrl={logoUrl} className="size-16 rounded-lg text-2xl" />
-              <div className="grid gap-1 text-sm">
+              <div className="grid min-w-0 gap-1 text-sm break-words">
                 <p className="whitespace-pre-line">{data?.about || 'No description yet.'}</p>
                 {data?.website_url && <a href={data.website_url} className="text-primary hover:underline" target="_blank" rel="noreferrer">{data.website_url}</a>}
                 {data?.contact_email && <p>{data.contact_email}</p>}
-                <p className="text-muted-foreground text-xs">Only the owner can change the business profile.</p>
+                <p><Link href="/app/team" className="text-primary hover:underline">See who’s on the team</Link></p>
               </div>
             </div>
           )}
         </CardContent>
       </Card>
+      {owner && !error && (
+        <Card>
+          <CardHeader>
+            <CardTitle>About {business.name}</CardTitle>
+            <CardDescription>All optional, and shown on your booking pages at schedulefa.st{bookingPath(business.slug)}.</CardDescription>
+          </CardHeader>
+          <CardContent>{profileForm}</CardContent>
+        </Card>
+      )}
       {colorCard}
       <Card>
         <CardHeader>

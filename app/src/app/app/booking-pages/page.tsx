@@ -3,18 +3,23 @@ import { UpgradeNotice } from '@/components/upgrade-notice'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import Link from 'next/link'
-import { ArrowRight, ExternalLink, Plus } from 'lucide-react'
+import { ChevronRight, ExternalLink, Link2, MapPin, Phone, Plus, Video } from 'lucide-react'
+import { Dots } from '@/components/booking/booking-list'
+import { CopyButton } from '@/components/copy-button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { StatusBadge } from '@/components/ui/badge'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Empty } from '@/components/ui/empty'
+import { Fold, Folds } from '@/components/ui/fold'
 import { PageHeader } from '@/components/ui/page-header'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { formatCents } from '@/lib/booking/policy'
+import { siteUrl } from '@/lib/env'
 import type { BookingPageInput } from '@/lib/booking/schemas'
 import { describeHours, parseWeeklyHours } from '@/lib/slots'
 import { createClient } from '@/lib/supabase/server'
+import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
 import { canAssignHosts } from '@/lib/roles'
 import { coachOptions, sharedHosts } from './hosts'
@@ -44,66 +49,44 @@ const locationLabels = { google_meet: 'Google Meet', video_link: 'Video call', z
 
 const options = (page: Row) => lengthOptions({ durationMinutes: page.duration_minutes, priceCents: page.price_cents, lengths: page.lengths })
 
-function BookingPageCard({ page, host, publicPath, canEdit, showPrice }: { page: Row; host: string | null; publicPath: string; canEdit: boolean; showPrice: boolean }) {
-  const action = canEdit ? 'Edit' : 'View details'
+const locationIcons = { google_meet: Video, video_link: Video, zoom: Video, phone: Phone, in_person: MapPin } satisfies Record<Row['location_type'], unknown>
+
+function EventType({ page, host, publicPath, canEdit, showPrice }: { page: Row; host: string | null; publicPath: string; canEdit: boolean; showPrice: boolean }) {
+  const Icon = locationIcons[page.location_type]
+  const price = priceText(options(page))
   return (
-    <Card className="gap-4 pb-0">
-      <CardHeader className="gap-2">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="min-w-0 text-base leading-snug font-semibold break-words">{page.title}</h2>
-          <StatusBadge tone={page.active ? 'success' : 'neutral'}>{page.active ? 'Live' : 'Off'}</StatusBadge>
+    <li className="has-[h2_a:focus-visible]:ring-ring hover:bg-muted/60 relative flex items-start gap-x-3.5 px-4 py-4 transition-colors has-[h2_a:focus-visible]:ring-2 has-[h2_a:focus-visible]:ring-inset sm:px-5 @2xl:items-center">
+      <span aria-hidden="true" className={cn('grid size-10 shrink-0 place-items-center rounded-lg', page.active ? 'bg-accent text-primary' : 'bg-muted text-muted-foreground')}><Icon className="size-4.5" /></span>
+      <div className="grid min-w-0 flex-1 gap-x-6 gap-y-3 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-center">
+        <div className="grid min-w-0 gap-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="min-w-0 text-sm font-semibold break-words">
+              <Link href={`/app/booking-pages/${page.id}`} aria-label={`${canEdit ? 'Edit' : 'View details'}: ${page.title}`} className="outline-none after:absolute after:inset-0">{page.title}</Link>
+            </h2>
+            {!page.active && <Badge variant="outline">Off</Badge>}
+          </div>
+          <Dots>{[
+            lengthText(options(page), 'min'),
+            locationLabels[page.location_type],
+            canEdit && showPrice && price && `${price}${page.places ? ' a guest' : ''}`,
+            page.places && `Up to ${page.places} guests at a time`,
+          ]}</Dots>
+          <Dots>{[
+            host && (host === 'You' ? 'Hosted by you' : host),
+            page.needs_approval && (host && host !== 'You' ? 'The host accepts each booking' : 'You accept each booking'),
+            page.hours !== null && describeHours(parseWeeklyHours(page.hours)),
+          ]}</Dots>
         </div>
-        {page.description && <CardDescription className="line-clamp-2 break-words">{page.description}</CardDescription>}
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        {canEdit && showPrice && (
-          <div className="flex flex-wrap items-baseline gap-1.5">
-            <span className="text-2xl font-semibold tracking-tight tabular-nums">{priceText(options(page)) ?? 'Free'}</span>
-            {page.price_cents !== null && <span className="text-muted-foreground text-sm">/ {page.places ? 'guest' : 'booking'}</span>}
+        {page.active && (
+          <div className="relative z-1 -ml-0.5 flex items-center gap-1 justify-self-start">
+            <CopyButton text={`${siteUrl}${publicPath}`} describe={`Copy the link to ${page.title}`} />
+            <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground"><a href={publicPath} target="_blank" rel="noreferrer" title="Open page" aria-label={`Open booking page: ${page.title}`}><ExternalLink /></a></Button>
           </div>
         )}
-        <dl className="bg-muted/60 grid grid-cols-2 gap-3 rounded-lg px-3 py-2.5">
-          <div>
-            <dt className="text-muted-foreground text-xs">Duration</dt>
-            <dd className="mt-0.5 text-sm font-medium">{lengthText(options(page), 'min')}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground text-xs">Meeting type</dt>
-            <dd className="mt-0.5 text-sm font-medium">{locationLabels[page.location_type]}</dd>
-          </div>
-          {page.places && <div className="col-span-2">
-            <dt className="text-muted-foreground text-xs">Group event</dt>
-            <dd className="mt-0.5 text-sm font-medium">Up to {page.places} guests at a time</dd>
-          </div>}
-          {page.needs_approval && <div className="col-span-2">
-            <dt className="text-muted-foreground text-xs">Approval</dt>
-            <dd className="mt-0.5 text-sm font-medium">{host && host !== 'You' ? 'The host accepts each booking' : 'You accept each booking'}</dd>
-          </div>}
-          {page.hours !== null && <div className="col-span-2">
-            <dt className="text-muted-foreground text-xs">Hours</dt>
-            <dd className="mt-0.5 text-sm font-medium break-words">{describeHours(parseWeeklyHours(page.hours))}</dd>
-          </div>}
-          {host && <div className="col-span-2">
-            <dt className="text-muted-foreground text-xs">Host</dt>
-            <dd className="mt-0.5 text-sm font-medium break-words">{host}</dd>
-          </div>}
-        </dl>
-        <p className="text-muted-foreground font-mono text-xs break-all">schedulefa.st{publicPath}</p>
-      </CardContent>
-      <CardFooter className="mt-auto flex-wrap justify-between gap-2 border-t py-3">
-        <Button asChild variant="outline" size="sm">
-          <Link href={`/app/booking-pages/${page.id}`} aria-label={`${action}: ${page.title}`}>{action} <ArrowRight aria-hidden="true" /></Link>
-        </Button>
-        <div className="flex items-center gap-1">
-          {page.active && (
-            <Button asChild variant="ghost" size="sm">
-              <a href={publicPath} target="_blank" rel="noreferrer" aria-label={`Open booking page: ${page.title}`}>Open page <ExternalLink aria-hidden="true" /></a>
-            </Button>
-          )}
-          {canEdit && <PageMenu id={page.id} title={page.title} />}
-        </div>
-      </CardFooter>
-    </Card>
+      </div>
+      {canEdit && <div className="relative z-1 -mr-2 flex max-w-44 shrink-0 flex-wrap justify-end text-right"><PageMenu id={page.id} title={page.title} /></div>}
+      <ChevronRight className="text-muted-foreground/70 size-4 shrink-0 @max-2xl:mt-2" aria-hidden="true" />
+    </li>
   )
 }
 
@@ -142,48 +125,42 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
         {manager && !personal ? 'What people can book with you or your team. Each one has its own link.' : 'What people can book with you. Each one has its own link.'}
       </PageHeader>
       {putAway && <Alert variant="success"><AlertDescription>“{putAway.title}” is archived, and its link no longer takes bookings. Bookings you already have aren’t affected.</AlertDescription></Alert>}
+      {error ? (
+        <Alert variant="destructive"><AlertDescription>Couldn’t load your event types. Refresh the page to try again.</AlertDescription></Alert>
+      ) : !pages?.length ? (
+        <Empty icon={Link2} title={archived.length ? 'No event types in use' : 'No event types yet'} action={<Button asChild variant="outline"><Link href="/app/booking-pages/new"><Plus aria-hidden="true" /> New event type</Link></Button>}>
+          Create one, share its link, and people can book times that fit your availability.
+        </Empty>
+      ) : (
+        <ul className="bg-card @container divide-y overflow-hidden rounded-xl border shadow-xs">
+          {pages.map((page) => (
+            <EventType key={page.id} page={page} host={personal ? null : hostLabel(page)} showPrice={plan.limits.paidCalls || page.price_cents !== null} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} />
+          ))}
+        </ul>
+      )}
       {plan.plan === 'free' && (pages?.filter((p) => p.active).length ?? 0) >= 1 && (
-        <UpgradeNotice title="You’re using the free plan’s one active event type" owner={membership.role === 'owner'} personal={personal}>
+        <UpgradeNotice title="That’s the free plan’s one active event type" owner={membership.role === 'owner'} personal={personal}>
           {personal
             ? `Pro includes unlimited event types, reminder emails, your own questions and charging for bookings: ${formatCents(PRO.cents)}, once.`
             : `Team includes unlimited event types, reminder emails, your own questions and charging for bookings: ${formatCents(TEAM.first.cents)} for the first person and ${formatCents(TEAM.extra.cents)} for each one after, once.`} You can still add more and keep them turned off.
         </UpgradeNotice>
       )}
-      {error ? (
-        <Alert variant="destructive"><AlertDescription>Couldn’t load your event types. Refresh the page to try again.</AlertDescription></Alert>
-      ) : !pages?.length ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{archived.length ? 'No event types in use' : 'No event types yet'}</CardTitle>
-            <CardDescription>Create one, share its link, and people can book times that fit your availability.</CardDescription>
-          </CardHeader>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] gap-4">
-          {pages.map((page) => (
-            <BookingPageCard key={page.id} page={page} host={personal ? null : hostLabel(page)} showPrice={plan.limits.paidCalls || page.price_cents !== null} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} />
-          ))}
-        </div>
-      )}
       {archived.length > 0 && (
-        <details open={Boolean(putAway)} className="group">
-          <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer text-sm font-medium">Archived ({archived.length})</summary>
-          <Card className="mt-3 py-2">
-            <CardContent>
-              <ul className="divide-y">
-                {archived.map((page) => (
-                  <li key={page.id} className="flex flex-wrap items-center gap-3 py-3">
-                    <div className="min-w-0 flex-1 basis-40">
-                      <p className="text-sm font-medium break-words">{page.title}</p>
-                      <p className="text-muted-foreground text-xs">{lengthText(options(page), 'min')} · {locationLabels[page.location_type]}</p>
-                    </div>
-                    {canEdit(page) && <RestoreButton id={page.id} title={page.title} />}
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
-        </details>
+        <Folds>
+          <Fold title="Archived" summary={`${archived.length} ${archived.length === 1 ? 'event type' : 'event types'}`} startOpen={Boolean(putAway)}>
+            <ul className="-my-3 divide-y">
+              {archived.map((page) => (
+                <li key={page.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <div className="min-w-0 flex-1 basis-40">
+                    <p className="text-sm font-medium break-words">{page.title}</p>
+                    <Dots>{[lengthText(options(page), 'min'), locationLabels[page.location_type]]}</Dots>
+                  </div>
+                  {canEdit(page) && <RestoreButton id={page.id} title={page.title} />}
+                </li>
+              ))}
+            </ul>
+          </Fold>
+        </Folds>
       )}
     </div>
   )

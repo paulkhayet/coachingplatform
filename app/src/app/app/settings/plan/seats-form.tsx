@@ -4,8 +4,10 @@ import { useId, useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import { SubmitButton } from '@/components/submit-button'
 import { Button } from '@/components/ui/button'
+import { inputClass } from '@/components/ui/input'
 import { MAX_TEAM_SEATS, TEAM, seatsCents } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
+import { cn } from '@/lib/utils'
 
 const persons = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
 
@@ -30,14 +32,14 @@ export function SeatsForm({ have, people, buy }: {
   return (
     <form action={buy} className="grid gap-4">
       <div className="grid gap-1.5">
-        <label htmlFor={id} className="text-sm font-medium">{have ? 'New team size' : 'Team size'}</label>
+        <label htmlFor={id} className="text-sm font-medium">{have ? 'New team size' : 'Team size'}, counting you</label>
         <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="icon-sm" aria-label="One fewer person" disabled={size <= min} onClick={() => setText(String(size - 1))}><Minus /></Button>
+          <Button type="button" variant="outline" size="icon" aria-label="One fewer person" disabled={size <= min} onClick={() => setText(String(size - 1))}><Minus /></Button>
           <input id={id} name="seats" type="text" inputMode="numeric" autoComplete="off" value={text} aria-invalid={!valid} aria-describedby={`${id}-hint`}
             onChange={(ev) => setText(ev.target.value)} onBlur={() => setText(String(size))}
-            className="border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-8 w-20 rounded-md border bg-transparent px-2 text-center text-sm tabular-nums shadow-xs outline-none focus-visible:ring-[3px]" />
-          <Button type="button" variant="outline" size="icon-sm" aria-label="One more person" disabled={size >= MAX_TEAM_SEATS} onClick={() => setText(String(size + 1))}><Plus /></Button>
-          <span className="text-muted-foreground text-sm">{size === 1 ? 'person' : 'people'}, counting you</span>
+            className={cn(inputClass, 'w-16 px-2 text-center tabular-nums')} />
+          <Button type="button" variant="outline" size="icon" aria-label="One more person" disabled={size >= MAX_TEAM_SEATS} onClick={() => setText(String(size + 1))}><Plus /></Button>
+          <span className="text-muted-foreground text-sm">{size === 1 ? 'person' : 'people'}</span>
         </div>
         <p id={`${id}-hint`} className="text-muted-foreground text-xs">
           {have ? `You have ${have} ${have === 1 ? 'seat' : 'seats'} now.` : people > 1 ? `You have ${persons(people)} on your team now.` : 'You can add more people later.'} Guests never need a seat.

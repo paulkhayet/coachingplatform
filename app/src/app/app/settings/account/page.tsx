@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { signOut } from '@/app/(auth)/actions'
 import { SubmitButton } from '@/components/submit-button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { ActionRow } from '@/components/ui/action-row'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { checkDeletion } from '@/lib/account/server'
@@ -34,20 +35,15 @@ export default async function AccountPage() {
   ]
   return (
     <div className="grid max-w-3xl gap-5">
-      <Card>
-        <CardHeader>
-          <CardTitle>Password</CardTitle>
-          <CardDescription>You sign in as {user.email}. If you use Google to sign in, you don’t need a password here.</CardDescription>
-        </CardHeader>
-        <CardContent><Button asChild variant="outline"><Link href="/reset-password">Choose a new password</Link></Button></CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Download your bookings</CardTitle>
-          <CardDescription>Every past, upcoming and cancelled booking for {business.name}, as a CSV file you can open in any spreadsheet.</CardDescription>
-        </CardHeader>
-        <CardContent><Button asChild variant="outline"><a href="/app/bookings/export" download>Download CSV</a></Button></CardContent>
+      <Card className="py-0">
+        <div className="divide-y">
+          <ActionRow title="Password" action={<Button asChild variant="outline" size="sm"><Link href="/reset-password">Choose a new password</Link></Button>}>
+            You sign in as {user.email}. If you use Google to sign in, you don’t need a password here.
+          </ActionRow>
+          <ActionRow title="Download your bookings" action={<Button asChild variant="outline" size="sm"><a href="/app/bookings/export" download>Download CSV</a></Button>}>
+            Every past, upcoming and cancelled booking for {business.name}, for any spreadsheet.
+          </ActionRow>
+        </div>
       </Card>
 
       <Card>

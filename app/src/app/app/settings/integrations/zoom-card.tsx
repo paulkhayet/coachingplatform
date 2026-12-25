@@ -1,9 +1,9 @@
 import { Video } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { getZoomConnection, isZoomConfigured } from '@/lib/zoom/server'
 import { disconnectZoomAction } from './actions'
+import { Connection, Facts } from './connection'
 
 const outcomes: Record<string, { ok: boolean; text: string }> = {
   connected: { ok: true, text: 'Zoom connected. Bookings on Zoom pages now get their own meeting link.' },
@@ -26,12 +26,8 @@ export async function ZoomCard({ userId, outcome }: { userId: string; outcome?: 
     failed = true
   }
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Video className="size-5" /> Zoom</CardTitle>
-        <CardDescription>Give every booking its own Zoom meeting link, created on your Zoom account. One connection works for every business you’re in.</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
+    <Connection icon={Video} name="Zoom" description="Give every booking its own Zoom meeting link, created on your Zoom account. One connection works for every business you’re in."
+      status={!connection ? null : connection.status === 'active' ? { tone: 'success', text: 'Connected' } : { tone: 'warning', text: 'Needs reconnecting' }}>
         {message && <Alert variant={message.ok ? 'success' : 'destructive'}><AlertDescription>{message.text}</AlertDescription></Alert>}
         {!isZoomConfigured ? (
           <p className="text-muted-foreground text-sm">Zoom connections are unavailable on this deployment.</p>
@@ -39,11 +35,11 @@ export async function ZoomCard({ userId, outcome }: { userId: string; outcome?: 
           <Alert variant="warning"><AlertDescription>We couldn’t check your Zoom connection just now. Refresh to try again.</AlertDescription></Alert>
         ) : !connection ? (
           <>
-            <ul className="text-muted-foreground grid gap-1.5 text-sm">
-              <li>• We create, move and delete meetings for your bookings, and nothing else.</li>
-              <li>• Use it on booking pages set to “Zoom”.</li>
-              <li>• You can disconnect at any time, here or in Zoom’s App Marketplace.</li>
-            </ul>
+            <Facts>{[
+              'We create, move and delete meetings for your bookings, and nothing else.',
+              'Use it on event types set to “Zoom”.',
+              'You can disconnect at any time, here or in Zoom’s App Marketplace.',
+            ]}</Facts>
             <Button asChild className="justify-self-start"><a href="/api/zoom/connect">Connect Zoom</a></Button>
           </>
         ) : connection.status !== 'active' ? (
@@ -57,10 +53,9 @@ export async function ZoomCard({ userId, outcome }: { userId: string; outcome?: 
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm">Connected as <span className="font-medium">{connection.zoomEmail}</span></p>
-            <form action={disconnectZoomAction}><Button type="submit" variant="ghost">Disconnect Zoom</Button></form>
+            <form action={disconnectZoomAction}><Button type="submit" variant="ghost" size="sm" className="text-muted-foreground">Disconnect Zoom</Button></form>
           </div>
         )}
-      </CardContent>
-    </Card>
+    </Connection>
   )
 }

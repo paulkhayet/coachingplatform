@@ -13,7 +13,7 @@ import { switchBusiness } from './switch-actions'
 export function BusinessSwitcher({ current, slug, workspaces }: { current: { id: string; name: string; logoUrl: string | null }; slug: string; workspaces: { businessId: string; name: string; role: MemberRole; kind: 'personal' | 'business' }[] }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="hover:bg-sidebar-accent flex w-full items-center gap-2.5 rounded-md px-1 py-1 text-left outline-none">
+      <DropdownMenuTrigger className="hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent focus-visible:ring-ring/35 flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-1.5 text-left transition-colors outline-none focus-visible:ring-[3px]">
         <BusinessMark name={current.name} logoUrl={current.logoUrl} className="size-8 text-sm" />
         <div className="grid min-w-0 flex-1 leading-tight">
           <span className="truncate text-sm font-semibold">{current.name}</span>

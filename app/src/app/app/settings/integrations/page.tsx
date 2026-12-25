@@ -13,14 +13,9 @@ export default async function IntegrationsPage({ searchParams }: {
   const [{ user, business }, { calendar, zoom, returned, error }] = await Promise.all([requireWorkspace(), searchParams])
   const offersZoom = (await zoomForHost(user.id)).available
   return (
-    <div className="grid gap-6">
-      <section className="grid gap-3" aria-labelledby="personal-integrations">
-        <h2 id="personal-integrations" className="text-base font-semibold">Your connections</h2>
-        <div className="grid items-start gap-4 lg:grid-cols-2">
-          <CalendarCard userId={user.id} email={user.email} outcome={calendar} personal={business.kind === 'personal'} />
-          {(offersZoom || zoom) && <ZoomCard userId={user.id} outcome={zoom} />}
-        </div>
-      </section>
+    <div className="grid max-w-3xl gap-5">
+      <CalendarCard userId={user.id} email={user.email} outcome={calendar} personal={business.kind === 'personal'} />
+      {(offersZoom || zoom) && <ZoomCard userId={user.id} outcome={zoom} />}
       <StripeCard returned={returned} error={error} />
     </div>
   )

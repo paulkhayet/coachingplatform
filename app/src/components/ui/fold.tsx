@@ -7,7 +7,7 @@ export function Folds({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 /** One of them. The browser's own <details>, so what's inside is still part of the form, and still found by searching the page. */
-export function Fold({ title, badge, summary, wrong = false, open, onOpenChange, children }: {
+export function Fold({ title, badge, summary, wrong = false, open, startOpen, onOpenChange, children }: {
   title: string
   badge?: React.ReactNode
   /** What it's set to, while it's folded. */
@@ -16,11 +16,13 @@ export function Fold({ title, badge, summary, wrong = false, open, onOpenChange,
   wrong?: boolean
   /** Leave both out when nothing else needs to open it. */
   open?: boolean
+  /** Open at first, and theirs to close. */
+  startOpen?: boolean
   onOpenChange?: (open: boolean) => void
   children: React.ReactNode
 }) {
   return (
-    <details open={open} onToggle={onOpenChange && ((e) => onOpenChange(e.currentTarget.open))} className="group/fold">
+    <details open={open ?? startOpen} onToggle={onOpenChange && ((e) => onOpenChange(e.currentTarget.open))} className="group/fold">
       <summary className="hover:bg-muted/50 focus-visible:ring-ring/35 flex cursor-pointer list-none items-center gap-4 px-5 py-3.5 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
         <span className={cn('grid min-w-0 flex-1 gap-x-4 gap-y-0.5', summary && 'sm:grid-cols-[11rem_minmax(0,1fr)]')}>
           <span className="font-medium">{title}</span>

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { DateField } from '@/components/ui/date-field'
 import { Hint, TextField } from '@/components/ui/field'
 import { Label } from '@/components/ui/label'
+import { SaveRow } from '@/components/ui/save-row'
 import { TimeField } from '@/components/ui/time-field'
 import { TimeZoneSelect } from '@/components/time-zone-select'
 import { keepChoices } from '@/lib/forms'
@@ -94,19 +95,6 @@ export function DayRows({ days, update, offLabel = 'Unavailable', className }: {
 }
 
 /** Save, with what happened next to it. */
-function SaveRow({ state, pending, label, variant, children }: { state: AvailabilityState; pending: boolean; label: string; variant?: 'outline'; children?: React.ReactNode }) {
-  return (
-    <div className="grid gap-3">
-      {state.message && !state.ok && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <Button type="submit" variant={variant} disabled={pending}>{pending ? 'Saving…' : label}</Button>
-        {!pending && state.ok && <FormMessage state={state} />}
-        {children}
-      </div>
-    </div>
-  )
-}
-
 export function WeeklyHoursForm({ initial, timezone }: { initial: WeeklyWindow[]; timezone: string }) {
   const [state, action, pending] = useActionState<AvailabilityState, FormData>(saveAvailability, {})
   const { days, update, weekly } = useDays(initial)

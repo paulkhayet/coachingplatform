@@ -333,7 +333,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       {locked && <Hint className="px-1">Several lengths, prices, your own questions and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
 
       {/* Always in reach. It stops at the end of the form, above whatever comes next. */}
-      <div className="from-background sticky bottom-0 z-10 -mb-3 bg-linear-to-t from-60% to-transparent pb-3">
+      <div className="from-background sticky bottom-14 z-10 -mb-3 md:bottom-0 bg-linear-to-t from-60% to-transparent pb-3">
         <div className="bg-card grid gap-3 rounded-xl border p-3 pl-4 shadow-lg shadow-black/8 sm:pl-5 dark:shadow-black/40">
           {state.message && <Alert variant="destructive" className="-ml-2"><AlertDescription>{state.message}</AlertDescription></Alert>}
           <div className="flex items-center justify-between gap-4">

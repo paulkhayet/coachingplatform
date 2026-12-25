@@ -1,10 +1,10 @@
 import { CalendarDays } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { listCalendars, type CalendarSummary } from '@/lib/google/calendar'
 import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
 import { disconnectCalendar } from './actions'
+import { Connection, Facts } from './connection'
 import { CalendarChoicesForm } from './forms'
 
 const outcomes: Record<string, { ok: boolean; text: string }> = {
@@ -23,16 +23,12 @@ export async function CalendarCard({ userId, email, outcome, personal = false }:
   const message = outcome && Object.hasOwn(outcomes, outcome) ? outcomes[outcome] : undefined
   const allowed = isGoogleCalendarConfigured && calendarAllowed(email)
   const { connection, failed } = allowed ? await lookupConnection(userId) : { connection: undefined, failed: false }
+  const description = `Keep bookings off your busy times, and add each booking to your calendar.${personal ? '' : ' One connection works for every business you’re in.'}`
   if (failed) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><CalendarDays className="size-5" /> Google Calendar</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Alert variant="warning"><AlertDescription>We couldn’t check your Google Calendar connection just now. Refresh to try again.</AlertDescription></Alert>
-        </CardContent>
-      </Card>
+      <Connection icon={CalendarDays} name="Google Calendar" description={description}>
+        <Alert variant="warning"><AlertDescription>We couldn’t check your Google Calendar connection just now. Refresh to try again.</AlertDescription></Alert>
+      </Connection>
     )
   }
   let calendars: CalendarSummary[] | null = null
@@ -48,24 +44,20 @@ export async function CalendarCard({ userId, email, outcome, personal = false }:
   const resolve = (id: string) => (id === 'primary' && primaryId ? primaryId : id)
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><CalendarDays className="size-5" /> Google Calendar</CardTitle>
-        <CardDescription>Keep bookings off your busy times, and add each booking to your calendar.{personal ? '' : ' One connection works for every business you’re in.'}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
+    <Connection icon={CalendarDays} name="Google Calendar" description={description}
+      status={!connection ? null : connection.status === 'active' ? { tone: 'success', text: 'Connected' } : { tone: 'warning', text: 'Needs reconnecting' }}>
         {message && <Alert variant={message.ok ? 'success' : 'destructive'}><AlertDescription>{message.text}</AlertDescription></Alert>}
 
         {!allowed ? (
           <p className="text-muted-foreground text-sm">Connecting Google Calendar is coming soon. Until then, add time off for anything that should block bookings.</p>
         ) : !connection ? (
           <>
-            <ul className="text-muted-foreground grid gap-1.5 text-sm">
-              <li>• We check when you’re busy, without seeing what your events are.</li>
-              <li>• We add bookings to a calendar you choose, and only ever change events we created.</li>
-              <li>• Bookings can get their own Google Meet link.</li>
-              <li>• You can disconnect at any time, here or in your Google account.</li>
-            </ul>
+            <Facts>{[
+              'We check when you’re busy, without seeing what your events are.',
+              'We add bookings to a calendar you choose, and only ever change events we created.',
+              'Bookings can get their own Google Meet link.',
+              'You can disconnect at any time, here or in your Google account.',
+            ]}</Facts>
             <Button asChild className="justify-self-start"><a href="/api/google/connect">Connect Google Calendar</a></Button>
           </>
         ) : connection.status !== 'active' ? (
@@ -89,10 +81,9 @@ export async function CalendarCard({ userId, email, outcome, personal = false }:
             ) : (
               <Alert variant="warning"><AlertDescription>We couldn’t load your calendars from Google just now. Refresh to try again.</AlertDescription></Alert>
             )}
-            <form action={disconnectCalendar}><Button type="submit" variant="outline" size="sm">Disconnect Google Calendar</Button></form>
+            <form action={disconnectCalendar} className="border-t pt-4"><Button type="submit" variant="ghost" size="sm" className="text-muted-foreground -ml-3">Disconnect Google Calendar</Button></form>
           </>
         )}
-      </CardContent>
-    </Card>
+    </Connection>
   )
 }

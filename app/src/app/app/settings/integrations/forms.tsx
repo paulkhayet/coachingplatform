@@ -3,17 +3,15 @@
 import { useActionState } from 'react'
 import { Choice } from '@/components/ui/choice'
 import { NativeSelect } from '@/components/ui/native-select'
-import { FormMessage } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { SaveRow } from '@/components/ui/save-row'
 import { keepChoices } from '@/lib/forms'
 import { saveCalendarChoices, type IntegrationState } from './actions'
 
 export function CalendarChoicesForm({ calendars, busy, destination, personal = false }: { personal?: boolean; calendars: { id: string; name: string; primary: boolean; owned: boolean }[]; busy: string[]; destination: string }) {
   const [state, action, pending] = useActionState<IntegrationState, FormData>(saveCalendarChoices, {})
   return (
-    <form action={action} onReset={keepChoices} className="grid gap-4">
-      <FormMessage state={state} />
+    <form action={action} onReset={keepChoices} className="grid gap-5">
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">Check these calendars for conflicts{personal ? '' : ' (for all your businesses)'}</legend>
         {calendars.map((c) => (
@@ -26,7 +24,7 @@ export function CalendarChoicesForm({ calendars, busy, destination, personal = f
           {calendars.filter((c) => c.owned).map((c) => <option key={c.id} value={c.id}>{c.name}{c.primary ? ' (main)' : ''}</option>)}
         </NativeSelect>
       </div>
-      <Button type="submit" variant="outline" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Save calendar settings'}</Button>
+      <SaveRow state={state} pending={pending} label="Save calendar settings" />
     </form>
   )
 }
