@@ -1,0 +1,48 @@
+import Link from 'next/link'
+import { Logo } from '@/components/brand'
+import { SiteFooter } from '@/components/site-footer'
+import { cn } from '@/lib/utils'
+
+// The pages around the app: the home page, signing in, the first screens, contact and legal. Our name is in the
+// same spot on each, so going from one to the next, and into the app, feels like one place.
+
+export const siteWidth = 'mx-auto w-full max-w-6xl px-5 sm:px-8'
+
+export function SiteHeader({ href = '/', className, children }: { href?: string; className?: string; children?: React.ReactNode }) {
+  return (
+    <header className={className}>
+      <div className={cn(siteWidth, 'flex h-16 items-center justify-between gap-3')}>
+        <Link href={href} aria-label="schedulefa.st home" className="focus-visible:ring-ring/35 rounded-md outline-none focus-visible:ring-[3px]"><Logo className="text-lg [&_svg]:size-6.5" /></Link>
+        {children}
+      </div>
+    </header>
+  )
+}
+
+/** A page with one thing to do, in the middle. */
+export function SitePage({ className = 'max-w-md', children }: { className?: string; children: React.ReactNode }) {
+  return (
+    <div className="not-dark:sm:bg-muted/30 grid min-h-svh grid-cols-1 grid-rows-[auto_1fr_auto]">
+      <SiteHeader />
+      <main className="px-5 pt-4 pb-10 sm:grid sm:place-items-center sm:py-8">
+        <div className={cn('mx-auto grid w-full grid-cols-1 gap-6', className)}>{children}</div>
+      </main>
+      <SiteFooter className="px-5 py-6" />
+    </div>
+  )
+}
+
+/** That one thing. On phones there's no box around it, so nothing is squeezed. */
+export function SiteCard({ title, description, as: Heading = 'h1', className, children }: { title?: React.ReactNode; description?: React.ReactNode; as?: 'h1' | 'h2'; className?: string; children?: React.ReactNode }) {
+  return (
+    <section className={cn('text-card-foreground sm:bg-card grid w-full grid-cols-1 gap-6 sm:rounded-2xl sm:border sm:p-7 sm:shadow-sm', className)}>
+      {title && (
+        <div className="grid gap-1.5">
+          <Heading className={cn('font-semibold tracking-tight text-balance break-words', Heading === 'h1' ? 'text-2xl' : 'text-lg')}>{title}</Heading>
+          {description && <p className="text-muted-foreground text-sm text-pretty break-words">{description}</p>}
+        </div>
+      )}
+      {children}
+    </section>
+  )
+}

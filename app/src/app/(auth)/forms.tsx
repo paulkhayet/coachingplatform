@@ -5,7 +5,7 @@ import { useActionState, useState } from 'react'
 import { useFormStatus } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { TextField } from '@/components/ui/field'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { SiteCard } from '@/components/site-frame'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { requestPasswordReset, saveNewPassword, sendSignInLink, signIn, signInWithGoogle, signUp, type FormState } from './actions'
 
@@ -53,39 +53,33 @@ export function SignInForm({ next, notice, done }: { next?: string; notice?: str
   // Carry the typed email across when switching between password and email link.
   const [email, setEmail] = useState(state.values?.email ?? '')
   return (
-    <Card className="w-full">
-      <CardHeader>
-        <CardTitle className="text-xl">Sign in</CardTitle>
-        <CardDescription>Welcome back.</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        {notice && <Alert variant="destructive"><AlertDescription>{notice}</AlertDescription></Alert>}
-        {done && <Alert variant="success"><AlertDescription>{done}</AlertDescription></Alert>}
-        <GoogleSignIn next={next ?? ''} />
-        <form action={mode === 'password' ? action : linkAction} className="grid gap-4" noValidate>
-          {shown.message && <Alert variant="destructive"><AlertDescription>{shown.message}</AlertDescription></Alert>}
-          <input type="hidden" name="next" value={next ?? ''} />
-          <TextField id="email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={shown.errors?.email} />
-          {mode === 'password' ? (
-            <>
-              <div className="grid gap-1.5">
-                <TextField id="password" label="Password" type="password" autoComplete="current-password" error={state.errors?.password} />
-                <Link href="/forgot-password" className="text-muted-foreground hover:text-foreground justify-self-end text-xs underline-offset-4 hover:underline">Forgot your password?</Link>
-              </div>
-              <Button type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</Button>
-              <Button type="button" variant="ghost" onClick={() => setMode('link')}>Email me a sign-in link instead</Button>
-            </>
-          ) : (
-            <>
-              <p className="text-muted-foreground text-sm">We’ll email you a link that signs you in. No password needed.</p>
-              <Button type="submit" disabled={linkPending}>{linkPending ? 'Sending…' : 'Email me a sign-in link'}</Button>
-              <Button type="button" variant="ghost" onClick={() => setMode('password')}>Use my password instead</Button>
-            </>
-          )}
-          <p className="text-muted-foreground text-center text-sm">New to schedulefa.st? <Link href={next ? `/sign-up?next=${encodeURIComponent(next)}` : '/sign-up'} className="text-primary font-medium hover:underline">Create an account</Link></p>
-        </form>
-      </CardContent>
-    </Card>
+    <SiteCard title="Sign in" description="Welcome back.">
+      {notice && <Alert variant="destructive"><AlertDescription>{notice}</AlertDescription></Alert>}
+      {done && <Alert variant="success"><AlertDescription>{done}</AlertDescription></Alert>}
+      <GoogleSignIn next={next ?? ''} />
+      <form action={mode === 'password' ? action : linkAction} className="grid gap-4" noValidate>
+        {shown.message && <Alert variant="destructive"><AlertDescription>{shown.message}</AlertDescription></Alert>}
+        <input type="hidden" name="next" value={next ?? ''} />
+        <TextField id="email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={shown.errors?.email} />
+        {mode === 'password' ? (
+          <>
+            <div className="grid gap-1.5">
+              <TextField id="password" label="Password" type="password" autoComplete="current-password" error={state.errors?.password} />
+              <Link href="/forgot-password" className="text-muted-foreground hover:text-foreground justify-self-end text-xs underline-offset-4 hover:underline">Forgot your password?</Link>
+            </div>
+            <Button type="submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</Button>
+            <Button type="button" variant="ghost" onClick={() => setMode('link')}>Email me a sign-in link instead</Button>
+          </>
+        ) : (
+          <>
+            <p className="text-muted-foreground text-sm">We’ll email you a link that signs you in. No password needed.</p>
+            <Button type="submit" disabled={linkPending}>{linkPending ? 'Sending…' : 'Email me a sign-in link'}</Button>
+            <Button type="button" variant="ghost" onClick={() => setMode('password')}>Use my password instead</Button>
+          </>
+        )}
+        <p className="text-muted-foreground text-center text-sm">New to schedulefa.st? <Link href={next ? `/sign-up?next=${encodeURIComponent(next)}` : '/sign-up'} className="text-primary font-medium hover:underline">Create an account</Link></p>
+      </form>
+    </SiteCard>
   )
 }
 
@@ -93,70 +87,52 @@ export function SignInForm({ next, notice, done }: { next?: string; notice?: str
 export function SignUpForm({ next, invite }: { next?: string; invite?: { businessName: string; email: string; description?: string } }) {
   const [state, action, pending] = useActionState<FormState, FormData>(signUp, {})
   return (
-    <Card className="w-full">
-      <CardHeader>
-        <CardTitle className="text-xl">Create your account</CardTitle>
-        <CardDescription>{invite ? (invite.description ?? `Then you’ll join ${invite.businessName}. Free for you.`) : 'Then pick your booking link and share it. Free to start.'}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <GoogleSignIn next={next ?? '/onboarding'} />
-        <form action={action} className="grid gap-4" noValidate>
-          {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
-          <input type="hidden" name="next" value={next ?? ''} />
-          <TextField id="fullName" label="Full name" autoComplete="name" defaultValue={state.values?.fullName} error={state.errors?.fullName} />
-          <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? invite?.email} error={state.errors?.email} />
-          <TextField id="password" label="Password" type="password" autoComplete="new-password" error={state.errors?.password} />
-          <Button type="submit" disabled={pending}>{pending ? 'Creating account…' : 'Create account'}</Button>
-          <p className="text-muted-foreground text-center text-xs">
-            By creating an account you agree to the <Link href="/terms" className="hover:text-foreground underline">Terms of Service</Link> and{' '}
-            <Link href="/privacy" className="hover:text-foreground underline">Privacy Policy</Link>.
-          </p>
-          <p className="text-muted-foreground text-center text-sm">Already have an account? <Link href={next ? `/sign-in?next=${encodeURIComponent(next)}` : '/sign-in'} className="text-primary font-medium hover:underline">Sign in</Link></p>
-        </form>
-      </CardContent>
-    </Card>
+    <SiteCard title="Create your account" description={invite ? (invite.description ?? `Then you’ll join ${invite.businessName}. Free for you.`) : 'Then pick your booking link and share it. Free to start.'}>
+      <GoogleSignIn next={next ?? '/onboarding'} />
+      <form action={action} className="grid gap-4" noValidate>
+        {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
+        <input type="hidden" name="next" value={next ?? ''} />
+        <TextField id="fullName" label="Full name" autoComplete="name" defaultValue={state.values?.fullName} error={state.errors?.fullName} />
+        <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? invite?.email} error={state.errors?.email} />
+        <TextField id="password" label="Password" type="password" autoComplete="new-password" error={state.errors?.password} />
+        <Button type="submit" disabled={pending}>{pending ? 'Creating account…' : 'Create account'}</Button>
+        <p className="text-muted-foreground text-center text-xs">
+          By creating an account you agree to the <Link href="/terms" className="hover:text-foreground underline">Terms of Service</Link> and{' '}
+          <Link href="/privacy" className="hover:text-foreground underline">Privacy Policy</Link>.
+        </p>
+        <p className="text-muted-foreground text-center text-sm">Already have an account? <Link href={next ? `/sign-in?next=${encodeURIComponent(next)}` : '/sign-in'} className="text-primary font-medium hover:underline">Sign in</Link></p>
+      </form>
+    </SiteCard>
   )
 }
 
 export function ForgotPasswordForm({ email, notice }: { email?: string; notice?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(requestPasswordReset, {})
   return (
-    <Card className="w-full">
-      <CardHeader>
-        <CardTitle className="text-xl">Reset your password</CardTitle>
-        <CardDescription>We’ll email you a link to choose a new one.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form action={action} className="grid gap-4" noValidate>
-          {(state.message ?? notice) && <Alert variant="destructive"><AlertDescription>{state.message ?? notice}</AlertDescription></Alert>}
-          <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? email} error={state.errors?.email} />
-          <Button type="submit" disabled={pending}>{pending ? 'Sending…' : 'Email me a link'}</Button>
-          <p className="text-muted-foreground text-center text-sm"><Link href="/sign-in" className="text-primary font-medium hover:underline">Back to sign in</Link></p>
-        </form>
-      </CardContent>
-    </Card>
+    <SiteCard title="Reset your password" description="We’ll email you a link to choose a new one.">
+      <form action={action} className="grid gap-4" noValidate>
+        {(state.message ?? notice) && <Alert variant="destructive"><AlertDescription>{state.message ?? notice}</AlertDescription></Alert>}
+        <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? email} error={state.errors?.email} />
+        <Button type="submit" disabled={pending}>{pending ? 'Sending…' : 'Email me a link'}</Button>
+        <p className="text-muted-foreground text-center text-sm"><Link href="/sign-in" className="text-primary font-medium hover:underline">Back to sign in</Link></p>
+      </form>
+    </SiteCard>
   )
 }
 
 export function NewPasswordForm({ email }: { email: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(saveNewPassword, {})
   return (
-    <Card className="w-full">
-      <CardHeader>
-        <CardTitle className="text-xl">{state.ok ? 'Password saved' : 'Choose a new password'}</CardTitle>
-        <CardDescription>{state.ok ? 'Use it next time you sign in. You’re now signed out on your other devices.' : `For ${email}`}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        {state.ok ? <Button asChild className="w-full"><Link href="/app">Continue</Link></Button> : (
-          <form action={action} className="grid gap-4" noValidate>
-            {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
-            {/* Lets password managers file the new password under the right account. */}
-            <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
-            <TextField id="password" label="New password" type="password" autoComplete="new-password" error={state.errors?.password} autoFocus />
-            <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save password'}</Button>
-          </form>
-        )}
-      </CardContent>
-    </Card>
+    <SiteCard title={state.ok ? 'Password saved' : 'Choose a new password'} description={state.ok ? 'Use it next time you sign in. You’re now signed out on your other devices.' : `For ${email}`}>
+      {state.ok ? <Button asChild className="w-full"><Link href="/app">Continue</Link></Button> : (
+        <form action={action} className="grid gap-4" noValidate>
+          {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
+          {/* Lets password managers file the new password under the right account. */}
+          <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
+          <TextField id="password" label="New password" type="password" autoComplete="new-password" error={state.errors?.password} autoFocus />
+          <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save password'}</Button>
+        </form>
+      )}
+    </SiteCard>
   )
 }

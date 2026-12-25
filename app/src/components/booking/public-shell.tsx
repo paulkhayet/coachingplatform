@@ -8,7 +8,7 @@ import { workspacePlan } from '@/lib/billing/server'
 export async function PublicShell({ businessId, children }: { businessId: string | null; children: React.ReactNode }) {
   const hideBranding = businessId ? (await workspacePlan(businessId)).limits.hideBranding : false
   return (
-    <div className="sm:bg-muted/30 grid min-h-svh grid-rows-[1fr_auto]">
+    <div className="not-dark:sm:bg-muted/30 grid min-h-svh grid-rows-[1fr_auto]">
       {businessId && <BrandStyle businessId={businessId} />}
       <main className="mx-auto w-full max-w-5xl px-5 py-6 sm:px-4 sm:py-8 md:py-14">{children}</main>
       <footer className="grid justify-items-center gap-2 p-6">

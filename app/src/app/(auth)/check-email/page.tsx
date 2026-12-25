@@ -1,7 +1,9 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { MailCheck } from 'lucide-react'
-import { Card, CardContent } from '@/components/ui/card'
+import { StatusHeader } from '@/components/booking/guest-frame'
+import { SiteCard } from '@/components/site-frame'
+import { Button } from '@/components/ui/button'
 
 export const metadata: Metadata = { title: 'Check your email' }
 
@@ -15,13 +17,9 @@ export default async function CheckEmailPage({ searchParams }: { searchParams: P
   const { email, kind } = await searchParams
   const { before, after } = messages[kind ?? ''] ?? confirmation
   return (
-    <Card className="w-full">
-      <CardContent className="grid justify-items-center gap-3 py-4 text-center">
-        <MailCheck className="text-primary size-10" />
-        <h1 className="text-xl font-semibold">Check your email</h1>
-        <p className="text-muted-foreground text-sm">{before} {email ? <strong className="text-foreground">{email}</strong> : 'your email'}{after}</p>
-        <Link href="/sign-in" className="text-primary text-sm hover:underline">Back to sign in</Link>
-      </CardContent>
-    </Card>
+    <SiteCard className="text-sm">
+      <StatusHeader icon={MailCheck} tone="waiting" title="Check your email">{before} {email ? <strong className="text-foreground font-medium">{email}</strong> : 'your email'}{after}</StatusHeader>
+      <Button asChild variant="outline" className="justify-self-center"><Link href="/sign-in">Back to sign in</Link></Button>
+    </SiteCard>
   )
 }
