@@ -3,16 +3,18 @@ import { Logo } from '@/components/brand'
 import { SiteFooter } from '@/components/site-footer'
 import { cn } from '@/lib/utils'
 
-// The pages around the app: the home page, signing in, the first screens, contact and legal. Our name is in the
-// same spot on each, so going from one to the next, and into the app, feels like one place.
+// The pages around the app: the home page, signing in, the first screens, contact and legal. Our name is top left
+// on each, so going from one to the next, and into the app, feels like one place. The home page is wider, with a
+// taller bar and a bigger name (D-121).
 
 export const siteWidth = 'mx-auto w-full max-w-6xl px-5 sm:px-8'
+export const homeWidth = 'mx-auto w-full max-w-310 px-5 sm:px-8 lg:px-10'
 
-export function SiteHeader({ href = '/', className, children }: { href?: string; className?: string; children?: React.ReactNode }) {
+export function SiteHeader({ href = '/', home = false, className, children }: { href?: string; home?: boolean; className?: string; children?: React.ReactNode }) {
   return (
     <header className={className}>
-      <div className={cn(siteWidth, 'flex h-16 items-center justify-between gap-3')}>
-        <Link href={href} aria-label="schedulefa.st home" className="rounded-md focus-ring"><Logo className="text-lg [&_svg]:size-6.5" /></Link>
+      <div className={cn('flex items-center justify-between gap-3', home ? cn(homeWidth, 'h-17.5 max-sm:gap-2 md:h-20') : cn(siteWidth, 'h-16'))}>
+        <Link href={href} aria-label="schedulefa.st home" className="flex rounded-md focus-ring"><Logo className={home ? 'text-[clamp(1.125rem,5vw,1.5rem)] tracking-[-0.045em] lg:gap-2.5 lg:text-[1.6875rem] [&_svg]:size-6.5 lg:[&_svg]:size-7.5' : 'text-lg [&_svg]:size-6.5'} /></Link>
         {children}
       </div>
     </header>

@@ -50,7 +50,7 @@ export function BookingPagePreview() {
   const open = (day: number) => ![0, 6].includes((blanks + day - 1) % 7) && day % 9 !== 4
   return (
     <Frame url={`${LINK}/30min`} label="A schedulefa.st booking page: what the meeting is, a month with the free days highlighted, a time zone picker, and the chosen day’s free times.">
-      <div className="grid @4xl:grid-cols-[18rem_minmax(0,1fr)]">
+      <div className="grid @4xl:grid-cols-[18rem_minmax(0,1fr)] @6xl:grid-cols-[21rem_minmax(0,1fr)]">
         <div className="grid grid-cols-1 content-start gap-4 border-b p-5 @2xl:p-7 @4xl:border-r @4xl:border-b-0">
           <div className="grid grid-cols-1 gap-3">
             <div className="flex items-center gap-2.5"><Avatar name={HOST} className="size-9 text-sm" /><span className="text-muted-foreground text-sm font-medium">{HOST}</span></div>
@@ -64,7 +64,7 @@ export function BookingPagePreview() {
         </div>
         <div className="grid grid-cols-1 gap-5 p-5 @2xl:p-7">
           <p className="text-lg font-semibold tracking-tight">Select a date & time</p>
-          <div className="grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_11rem] @2xl:gap-8">
+          <div className="grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_11rem] @2xl:gap-8 @6xl:grid-cols-[minmax(0,1fr)_14rem]">
             <div className="grid grid-cols-1 content-start gap-4">
               <div className="mx-auto w-full max-w-md text-center text-sm">
                 <div className="flex h-9 items-center justify-between px-3"><ChevronLeft className="text-muted-foreground/50 size-4" /><span className="font-medium">{format(1, { month: 'long', year: 'numeric' })}</span><ChevronRight className="size-4" /></div>
