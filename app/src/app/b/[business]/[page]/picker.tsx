@@ -14,6 +14,7 @@ import { BookedDetails, RequestDetails } from '@/components/booking/booked-detai
 import { useGuestTimezone, zoneName } from '@/components/booking/time-grid'
 import { placesLeft } from '@/lib/booking/group'
 import { MAX_OTHERS } from '@/lib/booking/others'
+import type { Prefill } from '@/lib/booking/prefill'
 import { groupByDay } from '@/lib/booking/schemas'
 import { US_TIME_ZONES } from '@/lib/validation'
 import { cn } from '@/lib/utils'
@@ -98,7 +99,7 @@ export interface LengthChoice {
   starts: string[]
 }
 
-export function BookingFlow({ info, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, notice, action }: {
+export function BookingFlow({ info, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, notice, action }: {
   info: React.ReactNode
   /** Usually one. With several, the guest chooses first (D-100). */
   lengths: LengthChoice[]
@@ -111,6 +112,8 @@ export function BookingFlow({ info, lengths, left, questions, askNotes, askOther
   askPhone: boolean
   /** The host says yes first (D-105), so guests send a request and pay nothing yet. */
   asks?: boolean
+  /** The guest's details, if the link had them (D-107). */
+  prefill: Prefill
   /** Shown above the calendar, e.g. "payment wasn't completed". */
   notice?: React.ReactNode
   action: (prev: GuestBookingState, fd: FormData) => Promise<GuestBookingState>
@@ -261,6 +264,7 @@ export function BookingFlow({ info, lengths, left, questions, askNotes, askOther
             askOthers={askOthers}
             askPhone={askPhone}
             asks={asks}
+            prefill={prefill}
             priceLabel={priceLabel}
             onBack={() => setChosen(null)}
           />
@@ -304,7 +308,7 @@ function AvailableDayButton(props: React.ComponentProps<typeof DayButton>) {
   )
 }
 
-function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askOthers, askPhone, asks, priceLabel, onBack }: {
+function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askOthers, askPhone, asks, prefill, priceLabel, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
@@ -318,6 +322,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
   askOthers: boolean
   askPhone: boolean
   asks: boolean
+  prefill: Prefill
   priceLabel?: string
   onBack: () => void
 }) {
@@ -344,12 +349,12 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
       <div className="grid gap-1.5">
         <Label htmlFor="name">Your name</Label>
-        <Input id="name" name="name" autoComplete="name" defaultValue={val('name')} aria-invalid={!!e.name} autoFocus />
+        <Input id="name" name="name" autoComplete="name" defaultValue={state.values ? val('name') : prefill.name} aria-invalid={!!e.name} autoFocus />
         {err('name')}
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="email">Email</Label>
-        <Input id="email" name="email" type="email" autoComplete="email" defaultValue={val('email')} aria-invalid={!!e.email} />
+        <Input id="email" name="email" type="email" autoComplete="email" defaultValue={state.values ? val('email') : prefill.email} aria-invalid={!!e.email} />
         {e.email ? err('email') : <p className="text-muted-foreground text-xs">{asks ? 'We’ll email you here when the host answers.' : 'Your confirmation and calendar invitation go here.'}</p>}
       </div>
       {askOthers && (bringing ? (

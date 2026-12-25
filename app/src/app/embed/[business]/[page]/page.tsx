@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { Logo } from '@/components/brand'
 import { workspacePlan } from '@/lib/billing/server'
 import { forwardOldLink } from '@/lib/booking/forward'
+import { prefillFrom } from '@/lib/booking/prefill'
 import { findPublicPage } from '@/lib/booking/server'
 import { BookingPageView } from '../../../b/[business]/[page]/view'
 
@@ -19,16 +20,16 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Book a time', robots: { index: false } }
 
 export default async function EmbeddedBookingPage({ params, searchParams }: { params: Promise<{ business: string; page: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { business, page } = await params
+  const [{ business, page }, query] = await Promise.all([params, searchParams])
   const pub = await findPublicPage(business, page)
   if (!pub) {
-    await forwardOldLink(business, page, await searchParams, embedPath)
+    await forwardOldLink(business, page, query, embedPath)
     notFound()
   }
   const { hideBranding } = (await workspacePlan(pub.business.id)).limits
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-3 p-1">
-      <BookingPageView pub={pub} embedded />
+      <BookingPageView pub={pub} prefill={prefillFrom(query)} embedded />
       <footer className="text-muted-foreground flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pb-1 text-xs">
         {!hideBranding && <a href="/?ref=embed" target="_blank" className="flex items-center gap-1.5">Powered by <Logo className="text-xs [&_svg]:size-4" /></a>}
         <a href="/privacy" target="_blank" className="hover:text-foreground hover:underline">Privacy Policy</a>

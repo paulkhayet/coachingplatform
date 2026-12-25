@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { workspacePlan } from '@/lib/billing/server'
 import { forwardOldLink } from '@/lib/booking/forward'
+import { prefillFrom } from '@/lib/booking/prefill'
 import { eventPreview } from '@/lib/booking/preview'
 import { findPublicPage, releaseHold } from '@/lib/booking/server'
 import { BookingPageView } from './view'
@@ -15,7 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ business:
   return pub ? eventPreview(pub, (await workspacePlan(pub.business.id)).limits.hideBranding) : { title: 'Not found' }
 }
 
-export default async function PublicBookingPage({ params, searchParams }: { params: Promise<{ business: string; page: string }>; searchParams: Promise<{ payment?: string; hold?: string }> }) {
+export default async function PublicBookingPage({ params, searchParams }: { params: Promise<{ business: string; page: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ business, page }, query] = await Promise.all([params, searchParams])
   const { payment, hold } = query
   const pub = await findPublicPage(business, page)
@@ -24,6 +25,6 @@ export default async function PublicBookingPage({ params, searchParams }: { para
     notFound()
   }
   // Back from Stripe without paying: free the held time straight away.
-  if (payment === 'cancelled' && hold && /^[0-9a-f-]{36}$/.test(hold)) await releaseHold(hold)
-  return <BookingPageView pub={pub} paymentCancelled={payment === 'cancelled'} />
+  if (payment === 'cancelled' && typeof hold === 'string' && /^[0-9a-f-]{36}$/.test(hold)) await releaseHold(hold)
+  return <BookingPageView pub={pub} paymentCancelled={payment === 'cancelled'} prefill={prefillFrom(query)} />
 }

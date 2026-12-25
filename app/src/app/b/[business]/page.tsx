@@ -9,6 +9,7 @@ import { businessLogoUrl } from '@/lib/business-logo'
 import { forwardOldLink } from '@/lib/booking/forward'
 import { lengthOptions, lengthText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
+import { prefillFrom, prefillQuery } from '@/lib/booking/prefill'
 import { hostPreview } from '@/lib/booking/preview'
 import { listPublicPages } from '@/lib/booking/server'
 import { profilePhotoUrl } from '@/lib/profile-photo'
@@ -21,10 +22,10 @@ export async function generateMetadata({ params }: { params: Promise<{ business:
 }
 
 export default async function BusinessBookingIndex({ params, searchParams }: { params: Promise<{ business: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { business } = await params
+  const [{ business }, query] = await Promise.all([params, searchParams])
   const found = await listPublicPages(business)
   if (!found) {
-    await forwardOldLink(business, undefined, await searchParams)
+    await forwardOldLink(business, undefined, query)
     notFound()
   }
   // The inquiry form (D-074), when the business has it on and its plan includes it.
@@ -69,7 +70,7 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
       ) : (
         <div className="grid gap-3">
           {found.pages.map((p) => (
-            <Link key={p.slug} href={bookingPath(found.business.slug, p.slug)}>
+            <Link key={p.slug} href={`${bookingPath(found.business.slug, p.slug)}${prefillQuery(prefillFrom(query))}`}>
               <Card className="hover:border-primary/50 transition-colors">
                 <CardHeader>
                   <CardTitle>{p.title}</CardTitle>

@@ -161,7 +161,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
             <CopyButton text={`${siteUrl}${publicPath}`} />
             {p.active && <Button asChild variant="outline" size="sm"><a href={publicPath} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>}
           </div>
-          {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} />}
+          {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} />}
         </CardContent>
       </Card>
       <Card>

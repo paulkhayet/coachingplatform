@@ -7,6 +7,7 @@ import { businessLogoUrl } from '@/lib/business-logo'
 import { availableStartsFor, bookingWindow, groupStarts, paymentAccount, type findPublicPage } from '@/lib/booking/server'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
+import type { Prefill } from '@/lib/booking/prefill'
 import { parseQuestions } from '@/lib/booking/questions'
 import { profilePhotoUrl } from '@/lib/profile-photo'
 import { formatCents } from '@/lib/booking/policy'
@@ -22,7 +23,7 @@ const where = {
 }
 
 /** An event type's page, with its open times. `embedded` is for inside someone else's website (D-096). */
-export async function BookingPageView({ pub, paymentCancelled = false, embedded = false }: { pub: NonNullable<Awaited<ReturnType<typeof findPublicPage>>>; paymentCancelled?: boolean; embedded?: boolean }) {
+export async function BookingPageView({ pub, prefill, paymentCancelled = false, embedded = false }: { pub: NonNullable<Awaited<ReturnType<typeof findPublicPage>>>; prefill: Prefill; paymentCancelled?: boolean; embedded?: boolean }) {
   const options = lengthOptions(pub.page)
   const price = priceText(options)
   const paymentsOff = price !== null && !(await paymentAccount(pub.business.id))
@@ -84,6 +85,7 @@ export async function BookingPageView({ pub, paymentCancelled = false, embedded 
       askOthers={pub.page.allowOthers && !pub.page.places}
       askPhone={pub.page.locationType === 'phone'}
       asks={asks}
+      prefill={prefill}
       notice={paymentCancelled ? <Alert variant="info"><AlertDescription>Payment wasn’t completed, so nothing was booked. You can choose a time again.</AlertDescription></Alert> : undefined}
       action={bookAction.bind(null, pub.business.slug, pub.page.slug, embedded)}
     />

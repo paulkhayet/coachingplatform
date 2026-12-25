@@ -23,7 +23,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done, D-105. “Accept each booking yourself” on an event type turns bookings into requests. Accept or decline in the app, or from a button in the email that works without signing in. The real Stripe page wasn’t opened for this one: the only connected test account on dev is Coach Paul’s, so payment after accepting is covered by tests with Stripe faked. Worth one try with a test card.
 - [x] 8. **Book for a guest.** The host adds a booking themselves, for example after a phone call, by picking a free time and entering the guest's name and email. The guest gets the usual confirmation and can move or cancel it. The host isn't asked to pay.
   - Done, D-106. “Book for a guest” on the Bookings page: pick the event type, a free time, and the guest’s name and email.
-- [ ] 9. **Pre-filled links.** `?name=` and `?email=` on a booking link or embed fill in the guest's details, which they can still change. Nothing is booked or sent until they press the button.
+- [x] 9. **Pre-filled links.** `?name=` and `?email=` on a booking link or embed fill in the guest's details, which they can still change. Nothing is booked or sent until they press the button.
+  - Done, D-107. Works on event type links, embeds, the main booking link (which passes the details on) and old links that forward. Each event type’s page shows an example.
 - [ ] 10. **The host's own color** (Pro and Team) on booking pages, embeds and guest emails. Text on it stays readable whatever color they pick, in light and dark.
 - [ ] 11. **Small fixes.** Email a host when an owner or administrator cancels their booking. Try failed Zoom changes again, the way Google Calendar ones are (D-092). Add `/favicon.ico`.
 
@@ -77,6 +78,7 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - The host isn’t asked the event type’s questions for guests, because they often won’t know the answers. A phone call still needs the guest’s number.
 - On event types where the host accepts each booking, a guest the host booked can cancel but not move it, the same as any other booking there.
 - A host who books a guest themselves only gets the “New booking” email if they need it to put the booking on their calendar, so not when Google Calendar is connected.
+- Only the name and email can be filled in, as the list says. Answers to an event type’s own questions can’t.
 
 ## Noticed
 
