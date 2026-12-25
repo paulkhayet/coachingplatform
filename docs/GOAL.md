@@ -24,7 +24,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done 2026-12-24 (D-112). Name, link, length, place, description and hosts are always open. Hours, scheduling rules, guests, price, questions and reminders fold into rows that say what they’re set to. The on/off switch and Save stay at the bottom of the screen. A mistake opens its part and puts the cursor on it. Tried for real on dev: a mistake, fixing it, saving, and changing between one length and several.
 - [x] 4. **Availability.** The whole week fits on one screen, and each day is easy to read. Same for time off, single dates and an event type's own hours. (Each day takes two rows because "Add hours" has its own, and the times are the browser's own fields.)
   - Done 2026-12-24 (D-113). Each day is one line, so the whole week fits on one screen. An event type’s own hours and a business’s opening hours look the same. Single dates and time off are short lists with one button each, and “Next 7 days” is a small week. Tried for real on dev: overlapping hours, saving twice, a single date, and adding and removing time off.
-- [ ] 5. **Today.** Your next bookings and your link lead. (A finished setup list still fills the top half, and "10:00 AM – 11:00 AM" breaks across two lines.)
+- [x] 5. **Today.** Your next bookings and your link lead. (A finished setup list still fills the top half, and "10:00 AM – 11:00 AM" breaks across two lines.)
+  - Done 2026-12-24 (D-114). Requests and the next bookings lead, grouped by day, with your link beside them (or right under the greeting on a phone). The setup list only shows until people can book you. What’s optional after that is a small “When you’re ready” card. Tried on dev: opening a booking from anywhere on its row, and copying links.
 - [ ] 6. **Bookings.** The list, week and month views, one booking's own page, and booking for a guest. Days are easy to scan and each booking's state is clear at a glance.
 - [ ] 7. **The rest of the app.** Event types, Team, Settings, Plan, the menu, and the first screens after signing up. At most one upgrade message on a screen. (Event types shows two.)
 - [ ] 8. **Home page and signing in.** Going from the home page to signing in, and into the app, feels like one product. (The home page has black buttons and is always light. The next page has indigo buttons and may be dark.) The home page also looks right between phone and desktop width, and its pictures match the new screens.
@@ -72,6 +73,7 @@ At the very end, put the before and after pictures side by side on one page and 
 - **Reschedule and Cancel are buttons on the guest’s page now.** The calendar opens when they press Reschedule, instead of always being on the page.
 - **The refund rule only shows once there’s a price.** It’s kept while it’s hidden.
 - **“+” starts after the day’s last hours.** On a 9 to 5 day it used to add 1 to 5, which overlaps and couldn’t be saved.
+- **Today lists the next 8 bookings, not 5,** so a busy day shows whole.
 
 ## Noticed
 
