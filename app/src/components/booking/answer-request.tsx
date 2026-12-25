@@ -14,7 +14,7 @@ export interface AnswerState {
 type Answer = (prev: AnswerState, formData: FormData) => Promise<AnswerState>
 
 /** Accept or decline a guest's request (D-105), in the app or from the email. `price` is what they pay once accepted. */
-export function AnswerRequest({ accept, decline, guestName, price }: { accept: Answer; decline: Answer; guestName: string; price?: string }) {
+export function AnswerRequest({ accept, decline, guestName, price, wide = false }: { accept: Answer; decline: Answer; guestName: string; price?: string; /** Two buttons across the whole width. */ wide?: boolean }) {
   const [accepted, acceptAction, accepting] = useActionState<AnswerState, FormData>(accept, {})
   const [declined, declineAction, declining] = useActionState<AnswerState, FormData>(decline, {})
   const [open, setOpen] = useState(false)
@@ -37,9 +37,9 @@ export function AnswerRequest({ accept, decline, guestName, price }: { accept: A
     <form action={acceptAction} className="grid gap-3">
       {price && <p className="text-sm">If you accept, {guestName} is asked to pay {price}. It’s booked once they do.</p>}
       {accepted.message && <Alert variant="destructive"><AlertDescription>{accepted.message}</AlertDescription></Alert>}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={accepting}>{accepting ? 'Accepting…' : 'Accept'}</Button>
-        <Button type="button" variant="outline" disabled={accepting} onClick={() => setOpen(true)}>Decline</Button>
+      <div className={wide ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-2'}>
+        <Button type="submit" size={wide ? 'lg' : undefined} disabled={accepting}>{accepting ? 'Accepting…' : 'Accept'}</Button>
+        <Button type="button" variant="outline" size={wide ? 'lg' : undefined} disabled={accepting} onClick={() => setOpen(true)}>Decline</Button>
       </div>
     </form>
   )

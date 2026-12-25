@@ -12,6 +12,13 @@
 }
 
 :root {
+  /* Fields and buttons are taller on phones, where they're pressed with a finger. */
+  --h-control: 2.5rem;
+  --h-control-lg: 2.75rem;
+  @media (width >= 48rem) {
+    --h-control: 2.25rem;
+    --h-control-lg: 2.5rem;
+  }
   --radius: 0.45rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.2 0.006 270);

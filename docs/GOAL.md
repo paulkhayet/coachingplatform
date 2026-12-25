@@ -18,7 +18,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
 
 - [x] 1. **One set of controls.** Dropdowns, checkboxes, radio buttons, switches, time, date and number fields, messages, and page headings and widths that match everywhere. Later items use these. (15 files use the browser's own dropdowns and 16 its own checkboxes or radio buttons, so they look different in each browser. Settings starts further left than other pages, and the event type form is narrower.)
   - Done 2026-12-24 (D-110). Dropdowns, checkboxes, radio buttons, switches, longer answers, times, dates, units ($, minutes), messages and page headings each have one shared version, and every screen uses them. Settings now starts where other pages do. Checked in light and dark at desktop and phone width, with the menus open; unit tests cover reading typed times.
-- [ ] 2. **The booking pages guests see.** The list of event types, choosing a length, day and time, the details form, the confirmation, requests, payment, moving and cancelling, and the same pages inside someone's website. This is what most people will ever see of us. (In dark mode the calendar sits in a darker box. The list page is one thin card on an empty page.)
+- [x] 2. **The booking pages guests see.** The list of event types, choosing a length, day and time, the details form, the confirmation, requests, payment, moving and cancelling, and the same pages inside someone's website. This is what most people will ever see of us. (In dark mode the calendar sits in a darker box. The list page is one thin card on an empty page.)
+  - Done 2026-12-24 (D-111). The list of event types and the booking page share one frame. One calendar is used for booking and for moving a booking. Confirmations, requests and the page for changing a booking open with what happened, then the date, then the rest. Tried for real on dev: a mistake, booking, moving, cancelling, and booking inside an embed with the host’s color.
 - [ ] 3. **The event type form.** The most-used settings come first. The rest are folded away, each with a short summary, such as "4 hours' notice, up to 30 days ahead". Saving is always in reach, and a mistake opens the part it's in. (It's one very long page of boxes inside a box, and notice is typed as "240" minutes.)
 - [ ] 4. **Availability.** The whole week fits on one screen, and each day is easy to read. Same for time off, single dates and an event type's own hours. (Each day takes two rows because "Add hours" has its own, and the times are the browser's own fields.)
 - [ ] 5. **Today.** Your next bookings and your link lead. (A finished setup list still fills the top half, and "10:00 AM – 11:00 AM" breaks across two lines.)
@@ -66,5 +67,6 @@ At the very end, put the before and after pictures side by side on one page and 
 
 - **Refine, not redesign.** Paul chose this on 2026-12-24, before the work started.
 - **Times are typed or picked in 15-minute steps.** Without am or pm it guesses the working day: “9” is 9 AM, “5” after 9 AM is 5 PM.
+- **Reschedule and Cancel are buttons on the guest’s page now.** The calendar opens when they press Reschedule, instead of always being on the page.
 
 ## Noticed

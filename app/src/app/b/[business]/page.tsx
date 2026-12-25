@@ -1,10 +1,10 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ArrowRight, Clock, Globe, Mail } from 'lucide-react'
+import { ChevronRight, Clock, Globe, Mail } from 'lucide-react'
+import { GuestFrame } from '@/components/booking/guest-frame'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { forwardOldLink } from '@/lib/booking/forward'
 import { lengthOptions, lengthText } from '@/lib/booking/lengths'
@@ -31,57 +31,59 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
   // The inquiry form (D-074), when the business has it on and its plan includes it.
   const intake = await publicIntake(found.business.slug)
   const takesInquiries = Boolean(intake?.settings?.enabled) && (await workspacePlan(found.business.id)).limits.teamDashboard
+  const { name, about, websiteUrl, contactEmail } = found.business
   return (
-    <div className="mx-auto grid w-full max-w-3xl gap-6">
-      <div className="flex items-start gap-4">
-        {found.business.kind === 'personal'
-          ? <Avatar name={found.business.name} src={await profilePhotoUrl(found.photoPath)} className="size-16 text-xl" />
-          : <BusinessMark name={found.business.name} logoUrl={businessLogoUrl(found.business.logoPath)} className="size-16 rounded-lg text-2xl" />}
-        <div className="grid min-w-0 gap-1.5">
-          <h1 className="text-2xl font-semibold tracking-tight break-words">{found.business.name}</h1>
-          {found.business.about && <p className="text-sm whitespace-pre-line">{found.business.about}</p>}
-          {(found.business.websiteUrl || found.business.contactEmail) && (
-            <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              {found.business.websiteUrl && (
-                <a href={found.business.websiteUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:underline">
-                  <Globe className="size-3.5" /> {found.business.websiteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}
-                </a>
-              )}
-              {found.business.contactEmail && (
-                <a href={`mailto:${found.business.contactEmail}`} className="inline-flex items-center gap-1.5 hover:underline"><Mail className="size-3.5" /> {found.business.contactEmail}</a>
-              )}
-            </div>
-          )}
-          {(found.pages.length > 0 || !takesInquiries) && <p className="text-muted-foreground mt-1 text-sm">Choose what you’d like to book.</p>}
+    <GuestFrame side={
+      <>
+        <div className="flex items-center gap-4 md:grid md:gap-5">
+          {found.business.kind === 'personal'
+            ? <Avatar name={name} src={await profilePhotoUrl(found.photoPath)} className="size-16 text-xl md:size-20 md:text-2xl" />
+            : <BusinessMark name={name} logoUrl={businessLogoUrl(found.business.logoPath)} className="size-16 rounded-xl text-2xl md:size-20 md:text-3xl" />}
+          <h1 className="min-w-0 text-2xl leading-tight font-semibold tracking-tight text-balance break-words">{name}</h1>
         </div>
-      </div>
-      {takesInquiries && (
-        <Link href={bookingPath(found.business.slug, 'inquire')}>
-          <Card className="hover:border-primary/50 border-primary/30 bg-primary/5 transition-colors">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">Ask about coaching <ArrowRight className="size-4" aria-hidden="true" /></CardTitle>
-              <CardDescription>Tell {found.business.name} what you’re looking for and they’ll get back to you. No account needed.</CardDescription>
-            </CardHeader>
-          </Card>
-        </Link>
-      )}
-      {found.pages.length === 0 ? (
-        !takesInquiries && <p className="text-muted-foreground text-sm">There’s nothing to book here right now.</p>
-      ) : (
-        <div className="grid gap-3">
-          {found.pages.map((p) => (
-            <Link key={p.slug} href={`${bookingPath(found.business.slug, p.slug)}${prefillQuery(prefillFrom(query))}`}>
-              <Card className="hover:border-primary/50 transition-colors">
-                <CardHeader>
-                  <CardTitle>{p.title}</CardTitle>
-                  <CardDescription className="flex items-center gap-1.5"><Clock className="size-3.5" /> {lengthText(lengthOptions(p))}{p.places ? ` · Group event for up to ${p.places} guests` : ''}</CardDescription>
-                </CardHeader>
-                {p.description && <CardContent className="text-muted-foreground text-sm">{p.description}</CardContent>}
-              </Card>
-            </Link>
-          ))}
-        </div>
-      )}
-    </div>
+        {about && <p className="text-sm break-words whitespace-pre-line">{about}</p>}
+        {(websiteUrl || contactEmail) && (
+          <div className="text-muted-foreground grid justify-items-start gap-2 text-sm">
+            {websiteUrl && (
+              <a href={websiteUrl} target="_blank" rel="noreferrer" className="hover:text-foreground flex max-w-full items-center gap-2.5 hover:underline">
+                <Globe aria-hidden="true" className="size-4 shrink-0" /> <span className="truncate">{websiteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
+              </a>
+            )}
+            {contactEmail && (
+              <a href={`mailto:${contactEmail}`} className="hover:text-foreground flex max-w-full items-center gap-2.5 hover:underline"><Mail aria-hidden="true" className="size-4 shrink-0" /> <span className="truncate">{contactEmail}</span></a>
+            )}
+          </div>
+        )}
+      </>
+    }>
+      {found.pages.length > 0 || takesInquiries ? (
+        <>
+          {found.pages.length > 0 && <h2 className="mb-4 text-lg font-semibold tracking-tight">Choose what you’d like to book</h2>}
+          <ul className="-mx-3">
+            {takesInquiries && <Row href={bookingPath(found.business.slug, 'inquire')} title="Ask about coaching" text={`Tell ${name} what you’re looking for and they’ll get back to you. No account needed.`} />}
+            {found.pages.map((p) => (
+              <Row key={p.slug} href={`${bookingPath(found.business.slug, p.slug)}${prefillQuery(prefillFrom(query))}`} title={p.title} text={p.description}>
+                {lengthText(lengthOptions(p))}{p.places ? ` · Group event for up to ${p.places} guests` : ''}
+              </Row>
+            ))}
+          </ul>
+        </>
+      ) : <p className="text-muted-foreground grid h-full min-h-40 place-items-center text-sm">There’s nothing to book here right now.</p>}
+    </GuestFrame>
+  )
+}
+
+function Row({ href, title, text, children }: { href: string; title: string; text?: string | null; children?: React.ReactNode }) {
+  return (
+    <li className="group/row relative not-first:before:absolute not-first:before:inset-x-3 not-first:before:top-0 not-first:before:border-t not-first:before:border-border">
+      <Link href={href} className="group hover:bg-muted/70 focus-visible:ring-ring/35 my-1 flex items-center gap-4 rounded-lg px-3 py-4 transition-colors outline-none focus-visible:ring-[3px]">
+        <span className="grid min-w-0 flex-1 gap-1">
+          <span className="font-semibold break-words">{title}</span>
+          {children && <span className="text-muted-foreground flex items-start gap-2 text-sm"><Clock aria-hidden="true" className="mt-0.75 size-3.5 shrink-0" /> <span>{children}</span></span>}
+          {text && <span className="text-muted-foreground mt-0.5 line-clamp-2 text-sm">{text}</span>}
+        </span>
+        <ChevronRight aria-hidden="true" className="text-muted-foreground group-hover:text-foreground size-5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" />
+      </Link>
+    </li>
   )
 }

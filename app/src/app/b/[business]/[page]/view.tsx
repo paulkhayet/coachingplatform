@@ -1,8 +1,9 @@
-import { CircleHelp, Clock, CreditCard, MapPin, Phone, Users, Video } from 'lucide-react'
+import { CalendarX2, CircleHelp, Clock, CreditCard, MapPin, Phone, Users, Video } from 'lucide-react'
 import Link from 'next/link'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { GuestFrame } from '@/components/booking/guest-frame'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { availableStartsFor, bookingWindow, groupStarts, paymentAccount, type findPublicPage } from '@/lib/booking/server'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
@@ -22,6 +23,10 @@ const where = {
   google_meet: { icon: Video, label: 'Google Meet', sends: 'link' },
 }
 
+function Fact({ icon: Icon, children }: { icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
+  return <span className="flex items-start gap-2.5"><Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0">{children}</span></span>
+}
+
 /** An event type's page, with its open times. `embedded` is for inside someone else's website (D-096). */
 export async function BookingPageView({ pub, prefill, paymentCancelled = false, embedded = false }: { pub: NonNullable<Awaited<ReturnType<typeof findPublicPage>>>; prefill: Prefill; paymentCancelled?: boolean; embedded?: boolean }) {
   const options = lengthOptions(pub.page)
@@ -35,28 +40,30 @@ export async function BookingPageView({ pub, prefill, paymentCancelled = false, 
   const personal = pub.business.kind === 'personal'
   const asks = pub.page.needsApproval && !pub.page.places
 
-  // The call's details: always on the left, through every step of booking.
+  // On the left through every step of booking.
   const info = (
-    <>
+    <div className="grid gap-3">
       <div className="flex items-center gap-2.5">
         {personal
           ? <Avatar name={pub.business.name} src={await profilePhotoUrl(pub.photoPath)} className="size-9 text-sm" />
           : <BusinessMark name={pub.business.name} logoUrl={businessLogoUrl(pub.business.logoPath)} className="size-9 text-sm" />}
         {embedded
-          ? <span className="text-muted-foreground text-sm font-medium">{pub.business.name}</span>
-          : <Link href={bookingPath(pub.business.slug)} className="text-muted-foreground text-sm font-medium hover:underline">{pub.business.name}</Link>}
+          ? <span className="text-muted-foreground min-w-0 text-sm font-medium break-words">{pub.business.name}</span>
+          : <Link href={bookingPath(pub.business.slug)} className="text-muted-foreground hover:text-foreground min-w-0 text-sm font-medium break-words hover:underline">{pub.business.name}</Link>}
       </div>
-      <h1 className="text-2xl font-semibold tracking-tight">{pub.page.title}</h1>
+      <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance break-words">{pub.page.title}</h1>
+    </div>
+  )
+  const details = (
+    <>
       <div className="text-muted-foreground grid gap-2 text-sm">
-        <span className="flex items-start gap-2"><Clock className="mt-0.5 size-4 shrink-0" /> {lengthText(options)}{personal ? '' : ` with ${pub.hostName}`}</span>
-        {pub.page.places && <span className="flex items-start gap-2"><Users className="mt-0.5 size-4 shrink-0" /> Group event for up to {pub.page.places} guests</span>}
-        <span className="flex items-start gap-2"><W.icon className="mt-0.5 size-4 shrink-0" /> {W.label}{W.sends && ` (${W.sends} sent ${asks ? 'once it’s confirmed' : 'when you book'})`}</span>
-        {price !== null && (
-          <span className="flex items-start gap-2"><CreditCard className="mt-0.5 size-4 shrink-0" /> {price}{options.length > 1 && price.includes('–') ? ' depending on the length' : ''}, paid {asks ? 'once your request is accepted' : 'when you book'}. Full refund if you cancel {pub.page.refundCutoffHours} hours or more before.</span>
-        )}
-        {asks && <span className="flex items-start gap-2"><CircleHelp className="mt-0.5 size-4 shrink-0" /> You send a request, and {personal || !pub.shared ? pub.hostName : 'the host'} confirms it</span>}
+        <Fact icon={Clock}>{lengthText(options)}{personal ? '' : ` with ${pub.hostName}`}</Fact>
+        {pub.page.places && <Fact icon={Users}>Group event for up to {pub.page.places} guests</Fact>}
+        <Fact icon={W.icon}>{W.label}{W.sends && ` (${W.sends} sent ${asks ? 'once it’s confirmed' : 'when you book'})`}</Fact>
+        {price !== null && <Fact icon={CreditCard}>{price}{options.length > 1 && price.includes('–') ? ' depending on the length' : ''}, paid {asks ? 'once your request is accepted' : 'when you book'}. Full refund if you cancel {pub.page.refundCutoffHours} hours or more before.</Fact>}
+        {asks && <Fact icon={CircleHelp}>You send a request, and {personal || !pub.shared ? pub.hostName : 'the host'} confirms it</Fact>}
       </div>
-      {pub.page.description && <p className="text-sm whitespace-pre-line">{pub.page.description}</p>}
+      {pub.page.description && <p className="text-sm break-words whitespace-pre-line">{pub.page.description}</p>}
     </>
   )
   const unavailable = paymentsOff
@@ -69,15 +76,19 @@ export async function BookingPageView({ pub, prefill, paymentCancelled = false, 
 
   if (unavailable) {
     return (
-      <div className="bg-card text-card-foreground grid overflow-hidden rounded-xl border shadow-xs md:grid-cols-[19rem_1fr]">
-        <div className="grid content-start gap-3 border-b p-4 sm:p-6 md:border-r md:border-b-0">{info}</div>
-        <div className="p-4 sm:p-6"><p className="text-muted-foreground text-sm">{unavailable}</p></div>
-      </div>
+      <GuestFrame boxed={embedded} side={<>{info}{details}</>}>
+        <div className="text-muted-foreground grid h-full min-h-40 content-center justify-items-center gap-3 text-center text-sm">
+          <CalendarX2 aria-hidden="true" className="size-6 opacity-70" />
+          <p className="max-w-xs text-balance">{unavailable}</p>
+        </div>
+      </GuestFrame>
     )
   }
   return (
     <BookingFlow
       info={info}
+      details={details}
+      embedded={embedded}
       lengths={options.map((o, i) => ({ minutes: o.minutes, priceLabel: o.priceCents === null ? undefined : formatCents(o.priceCents), starts: found[i].starts.map((s) => s.toISOString()) }))}
       left={group ? Object.fromEntries([...group.left].map(([start, n]) => [new Date(start).toISOString(), n])) : undefined}
       questions={parseQuestions(pub.page.questions)}

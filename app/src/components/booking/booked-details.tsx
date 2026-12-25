@@ -1,4 +1,5 @@
 import { AddToCalendar } from '@/components/booking/add-to-calendar'
+import { Details } from '@/components/booking/guest-frame'
 import { MeetingDetail } from '@/components/booking/meeting-detail'
 import { LocalMoment, LocalTime } from '@/components/booking/local-time'
 import { Button } from '@/components/ui/button'
@@ -32,10 +33,12 @@ export function RequestDetails({ booking, hostName, request, manageUrl, embedded
 }) {
   return (
     <>
-      <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
-      <p>This isn’t booked yet. We’re holding the time until <LocalMoment at={request.answerBy.toISOString()} zone={booking.guestTimezone} />, and we’ll email you when {hostName} answers.</p>
-      {request.price && <p className="text-muted-foreground">You haven’t been charged. If {hostName} accepts, we’ll send you a link to pay {request.price}.</p>}
-      {manageUrl && <Button asChild variant="outline" className="justify-self-start"><a href={manageUrl} target={embedded ? '_blank' : undefined}>Take back this request</a></Button>}
+      <Details><LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} /></Details>
+      <div className="grid gap-2 text-center text-pretty">
+        <p>This isn’t booked yet. We’re holding the time until <span className="font-medium"><LocalMoment at={request.answerBy.toISOString()} zone={booking.guestTimezone} /></span>, and we’ll email you when {hostName} answers.</p>
+        {request.price && <p className="text-muted-foreground">You haven’t been charged. If {hostName} accepts, we’ll send you a link to pay {request.price}.</p>}
+      </div>
+      {manageUrl && <Button asChild variant="outline" className="justify-self-center"><a href={manageUrl} target={embedded ? '_blank' : undefined}>Take back this request</a></Button>}
     </>
   )
 }
@@ -48,18 +51,20 @@ export function BookedDetails({ booking, hostName, token, manageUrl, cancelOnly,
   manageUrl?: string
   /** Set when they can cancel but not move it. */
   cancelOnly?: CancelOnly
-  /** Shown under the time, e.g. what they paid. */
+  /** A row under the time, e.g. what they paid. */
   note?: React.ReactNode
   /** Inside someone else's website (D-096), where our other pages won't open. Links use a new tab instead. */
   embedded?: boolean
 }) {
   return (
     <>
-      <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
-      {note}
-      <MeetingDetail booking={booking} hostName={hostName} />
-      <AddToCalendar booking={booking} hostName={hostName} location={guestMeetingDetail(booking, hostName)} fileUrl={`/m/${token}/calendar.ics`} newTab={embedded} />
-      {manageUrl && <Button asChild variant="outline" className="justify-self-start"><a href={manageUrl} target={embedded ? '_blank' : undefined}>{changeLabel(cancelOnly)}</a></Button>}
+      <Details>
+        <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
+        {note}
+        <MeetingDetail booking={booking} hostName={hostName} />
+        <AddToCalendar booking={booking} hostName={hostName} location={guestMeetingDetail(booking, hostName)} fileUrl={`/m/${token}/calendar.ics`} newTab={embedded} />
+      </Details>
+      {manageUrl && <Button asChild variant="outline" className="justify-self-center"><a href={manageUrl} target={embedded ? '_blank' : undefined}>{changeLabel(cancelOnly)}</a></Button>}
     </>
   )
 }

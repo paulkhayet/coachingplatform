@@ -19,10 +19,10 @@ export const buttonVariants = cva(
       },
       size: {
         // Taller on phones, where they're pressed with a finger.
-        default: 'h-10 px-4 py-2 has-[>svg]:px-3.5 md:h-9',
+        default: 'h-(--h-control) px-4 py-2 has-[>svg]:px-3.5',
         sm: 'h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5',
-        lg: 'h-11 rounded-md px-6 has-[>svg]:px-5 md:h-10',
-        icon: 'size-10 md:size-9',
+        lg: 'h-(--h-control-lg) rounded-md px-6 has-[>svg]:px-5',
+        icon: 'size-(--h-control)',
         'icon-sm': 'size-8',
       },
     },

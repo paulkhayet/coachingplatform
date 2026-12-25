@@ -2,10 +2,11 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { cookies } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
-import { CircleCheck, Clock, Loader, Mail } from 'lucide-react'
+import { CalendarX2, CircleCheck, Clock, CreditCard, Loader, Mail } from 'lucide-react'
 import { BookedDetails, RequestDetails } from '@/components/booking/booked-details'
+import { DetailRow, Details, GuestCard, StatusHeader } from '@/components/booking/guest-frame'
 import { LocalTime } from '@/components/booking/local-time'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, movedLink, syncCheckout } from '@/lib/booking/server'
 import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor } from '@/lib/booking/meeting'
@@ -34,29 +35,27 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
   }
   const { booking } = view
 
+  const home = bookingPath(business)
+  const back = <Link href={home} className="text-muted-foreground hover:text-foreground justify-self-center text-sm hover:underline">Back to {view.business.name}</Link>
+  const what = `${booking.title} with ${view.hostName}${view.hostName === view.business.name ? '' : ` (${view.business.name})`}.`
+
   if (booking.status === 'pending_payment' && !booking.needsApproval) {
     return (
-      <Card className="mx-auto w-full max-w-lg">
+      <GuestCard>
         {/* Check again shortly; payment confirmation usually takes a few seconds. */}
         <meta httpEquiv="refresh" content="3" />
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Loader className="size-5 animate-spin" /> Confirming your payment…</CardTitle>
-          <CardDescription>This page updates by itself in a moment.</CardDescription>
-        </CardHeader>
-      </Card>
+        <StatusHeader icon={Loader} spin tone="waiting" title="Confirming your payment…">This page updates by itself in a moment.</StatusHeader>
+      </GuestCard>
     )
   }
   // Nobody answered, or paid, by the time a request had to be (D-105).
   const ranOut = booking.needsApproval && (booking.status === 'expired' || (booking.status !== 'confirmed' && booking.status !== 'cancelled' && booking.holdExpiresAt! <= new Date()))
   if (booking.status === 'expired' || ranOut) {
     return (
-      <Card className="mx-auto w-full max-w-lg">
-        <CardHeader>
-          <CardTitle>This time wasn’t booked</CardTitle>
-          <CardDescription>{booking.needsApproval && !booking.approvedAt ? 'The host didn’t answer in time, so the request ran out.' : 'Payment wasn’t completed in time, so the time was released.'}</CardDescription>
-        </CardHeader>
-        <CardContent><Link href={bookingPath(business)} className="text-primary text-sm hover:underline">Choose another time</Link></CardContent>
-      </Card>
+      <GuestCard>
+        <StatusHeader icon={CalendarX2} title="This time wasn’t booked">{booking.needsApproval && !booking.approvedAt ? 'The host didn’t answer in time, so the request ran out.' : 'Payment wasn’t completed in time, so the time was released.'}</StatusHeader>
+        <Button asChild className="justify-self-center"><Link href={home}>Choose another time</Link></Button>
+      </GuestCard>
     )
   }
 
@@ -67,13 +66,12 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
     // Someone who booked on another website and has just paid has no cookie from us either (D-096).
     const justPaid = Boolean(session_id) && booking.status === 'confirmed' && booking.paymentStatus === 'paid'
     return (
-      <Card className="mx-auto w-full max-w-lg">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">{justPaid ? <><CircleCheck className="text-success size-5" /> Payment received. You’re booked</> : <><Mail className="size-5" /> Check your email</>}</CardTitle>
-          <CardDescription>To keep bookings private, the details are only in the email we sent you. The link in it lets you {booking.sessionId ? 'cancel your place' : booking.needsApproval ? 'cancel' : 'reschedule or cancel'}.</CardDescription>
-        </CardHeader>
-        <CardContent><Link href={bookingPath(business)} className="text-primary text-sm hover:underline">Back to {view.business.name}</Link></CardContent>
-      </Card>
+      <GuestCard>
+        <StatusHeader icon={justPaid ? CircleCheck : Mail} tone={justPaid ? 'success' : 'waiting'} title={justPaid ? 'Payment received. You’re booked' : 'Check your email'}>
+          To keep bookings private, the details are only in the email we sent you. The link in it lets you {booking.sessionId ? 'cancel your place' : booking.needsApproval ? 'cancel' : 'reschedule or cancel'}.
+        </StatusHeader>
+        {back}
+      </GuestCard>
     )
   }
 
@@ -81,43 +79,34 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
     const accepted = booking.status === 'pending_payment'
     const price = booking.priceCents ? formatCents(booking.priceCents) : undefined
     return (
-      <Card className="mx-auto w-full max-w-lg">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">{accepted ? <><CircleCheck className="text-success size-5" /> Your request was accepted</> : <><Clock className="size-5" /> Request sent</>}</CardTitle>
-          <CardDescription>{booking.title} with {view.hostName}{view.hostName === view.business.name ? '' : ` (${view.business.name})`}. {accepted ? `Pay ${price} to confirm it.` : `We’ve emailed the details to ${booking.guestEmail}.`}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 text-sm">
+      <div className="grid gap-6">
+        <GuestCard>
+          <StatusHeader icon={accepted ? CircleCheck : Clock} tone={accepted ? 'success' : 'waiting'} title={accepted ? 'Your request was accepted' : 'Request sent'}>
+            {what} {accepted ? `Pay ${price} to confirm it.` : `We’ve emailed the details to ${booking.guestEmail}.`}
+          </StatusHeader>
           {accepted
-            ? <a href={manageUrl(booking.id)} className="text-primary justify-self-start hover:underline">Go to payment</a>
+            ? <Button asChild size="lg" className="sm:justify-self-center"><a href={manageUrl(booking.id)}>Go to payment</a></Button>
             : <RequestDetails booking={booking} hostName={view.hostName} request={{ answerBy: booking.holdExpiresAt!, price }} manageUrl={manageUrl(booking.id)} />}
-          <Link href={bookingPath(business)} className="text-primary text-xs hover:underline">Back to {view.business.name}</Link>
-        </CardContent>
-      </Card>
+        </GuestCard>
+        {back}
+      </div>
     )
   }
 
   const cancelled = booking.status === 'cancelled'
-  const note = booking.paymentStatus === 'paid' && booking.priceCents
-    ? <p className="text-muted-foreground">{formatCents(booking.priceCents)} paid by card.</p>
-    : booking.paymentStatus === 'refunded' ? <p className="text-muted-foreground">Refunded in full.</p> : null
+  const paid = booking.paymentStatus === 'paid' && booking.priceCents ? `${formatCents(booking.priceCents)} paid by card.` : booking.paymentStatus === 'refunded' ? 'Refunded in full.' : null
+  const note = paid && <DetailRow icon={CreditCard}><p>{paid}</p></DetailRow>
   return (
-    <Card className="mx-auto w-full max-w-lg">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          {cancelled ? 'This booking was cancelled' : <><CircleCheck className="text-success size-5" /> You’re booked</>}
-        </CardTitle>
-        <CardDescription>
-          {cancelled
-            ? `${booking.title} with ${view.business.name} was cancelled.`
-            : `${booking.title} with ${view.hostName}${view.hostName === view.business.name ? '' : ` (${view.business.name})`}. A confirmation is on its way to ${booking.guestEmail}.`}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4 text-sm">
+    <div className="grid gap-6">
+      <GuestCard>
         {cancelled
-          ? <><LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />{note}</>
+          ? <StatusHeader icon={CalendarX2} title="This booking was cancelled">{booking.title} with {view.business.name} was cancelled.</StatusHeader>
+          : <StatusHeader icon={CircleCheck} tone="success" title="You’re booked">{what} A confirmation is on its way to {booking.guestEmail}.</StatusHeader>}
+        {cancelled
+          ? <Details><LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />{note}</Details>
           : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} cancelOnly={cancelOnlyFor(booking)} note={note} />}
-        <Link href={bookingPath(business)} className="text-primary text-xs hover:underline">Back to {view.business.name}</Link>
-      </CardContent>
-    </Card>
+      </GuestCard>
+      {back}
+    </div>
   )
 }

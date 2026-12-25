@@ -1,9 +1,9 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useState } from 'react'
-import { Button } from '@/components/ui/button'
 import { groupByDay } from '@/lib/booking/schemas'
-import { cn } from '@/lib/utils'
+import { timeZoneLabel } from '@/lib/time-zones'
 
 /** The viewer's own time zone, known only in the browser (null until mounted). */
 export function useGuestTimezone() {
@@ -12,39 +12,32 @@ export function useGuestTimezone() {
   return tz
 }
 
-export function zoneName(tz: string) {
-  return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'long' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? tz
-}
-
-/** Days across the top, that day's open times below. Calls onPick with the chosen ISO start. */
-export function TimeGrid({ starts, tz, onPick }: { starts: string[]; tz: string; onPick: (iso: string) => void }) {
-  const days = useMemo(() => [...groupByDay(starts, tz)], [starts, tz])
-  const [dayIndex, setDayIndex] = useState(0)
-  const dayLabel = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' })
-  const timeLabel = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' })
-  const current = days[Math.min(dayIndex, days.length - 1)]
+/** The shape of the month while it loads, so nothing jumps when it arrives. */
+export function SlotsLoading() {
   return (
-    <div className="grid gap-4">
-      <p className="text-muted-foreground text-xs">Times are in {zoneName(tz)}.</p>
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {days.map(([key, list], i) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setDayIndex(i)}
-            className={cn('shrink-0 rounded-md border px-3 py-2 text-sm transition-colors', i === dayIndex ? 'border-primary bg-primary text-primary-foreground' : 'hover:border-primary/50')}
-          >
-            {dayLabel.format(new Date(list[0]))}
-          </button>
-        ))}
-      </div>
-      {current && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {current[1].map((s) => (
-            <Button key={s} type="button" variant="outline" onClick={() => onPick(s)}>{timeLabel.format(new Date(s))}</Button>
+    <div role="status" className="@container">
+      <span className="sr-only">Loading times…</span>
+      <div aria-hidden="true" className="grid animate-pulse gap-6 @xl:grid-cols-[minmax(0,1fr)_11rem] @xl:gap-8">
+        <div className="mx-auto grid w-full max-w-md gap-1.5">
+          <span className="bg-muted mx-auto my-3.5 h-4 w-32 rounded" />
+          <span className="h-5" />
+          {Array.from({ length: 5 }, (_, week) => (
+            <span key={week} className="grid grid-cols-7 place-items-center">
+              {Array.from({ length: 7 }, (_, day) => <span key={day} className="bg-muted size-[min(--spacing(11),calc(100cqw/7))] scale-75 rounded-full" />)}
+            </span>
           ))}
         </div>
-      )}
+      </div>
     </div>
   )
+}
+
+// Only loaded once someone wants to move a booking.
+const SlotPicker = dynamic(() => import('./slot-picker').then((m) => m.SlotPicker), { loading: SlotsLoading })
+
+/** A month and the chosen day's times, opened on the first free day. Calls onPick with the chosen ISO start. */
+export function TimeGrid({ starts, tz, onPick }: { starts: string[]; tz: string; onPick: (iso: string) => void }) {
+  const first = useMemo(() => [...groupByDay(starts, tz).keys()].sort()[0] ?? null, [starts, tz])
+  const [day, setDay] = useState<string | null>(first)
+  return <SlotPicker starts={starts} tz={tz} day={day} onDay={(d) => setDay(d ?? first)} onPick={onPick} under={<p className="text-muted-foreground text-xs">Times are in {timeZoneLabel(tz)}.</p>} />
 }

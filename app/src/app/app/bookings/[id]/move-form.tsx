@@ -2,7 +2,8 @@
 
 import { useActionState, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { TimeGrid, zoneName } from '@/components/booking/time-grid'
+import { TimeGrid } from '@/components/booking/time-grid'
+import { timeZoneLabel } from '@/lib/time-zones'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -20,7 +21,7 @@ export function MoveForm({ starts, tz, guestName, guestZone, action }: { starts:
     <form action={formAction} className="grid gap-3">
       <button type="button" onClick={() => setChosen(null)} className="text-muted-foreground flex items-center gap-1 justify-self-start text-sm hover:underline"><ArrowLeft className="size-4" aria-hidden="true" /> Pick a different time</button>
       <div className="text-sm">
-        <p>Move to <span className="font-medium">{at(tz)}</span> ({zoneName(tz)})?</p>
+        <p>Move to <span className="font-medium">{at(tz)}</span> ({timeZoneLabel(tz)})?</p>
         {theirs && <p className="text-muted-foreground">{theirs} for {guestName}.</p>}
       </div>
       <div className="grid gap-1.5">

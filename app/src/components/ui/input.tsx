@@ -9,7 +9,7 @@ export const fieldClass =
   'border-input bg-background dark:bg-input/30 placeholder:text-muted-foreground w-full min-w-0 rounded-md border text-base shadow-xs transition-[color,box-shadow,border-color] outline-none md:text-sm'
 const focusClass = 'focus-visible:border-ring focus-visible:ring-ring/30 focus-visible:ring-[3px]'
 const stateClass = 'disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20'
-export const inputClass = cn(fieldClass, focusClass, stateClass, 'flex h-10 px-3 py-1 md:h-9')
+export const inputClass = cn(fieldClass, focusClass, stateClass, 'flex h-(--h-control) px-3 py-1')
 
 /** `before` and `after` sit inside the field, like $ or "minutes". `className` then sizes the whole field. */
 export function Input({ className, type, before, after, ...props }: Omit<React.ComponentProps<'input'>, 'before' | 'after'> & { before?: React.ReactNode; after?: React.ReactNode }) {
@@ -25,7 +25,7 @@ export function Input({ className, type, before, after, ...props }: Omit<React.C
     <span
       className={cn(
         fieldClass,
-        'has-focus-visible:border-ring has-focus-visible:ring-ring/30 has-aria-invalid:border-destructive has-aria-invalid:ring-destructive/20 flex h-10 items-center px-3 has-focus-visible:ring-[3px] has-disabled:opacity-50 md:h-9',
+        'has-focus-visible:border-ring has-focus-visible:ring-ring/30 has-aria-invalid:border-destructive has-aria-invalid:ring-destructive/20 flex h-(--h-control) items-center px-3 has-focus-visible:ring-[3px] has-disabled:opacity-50',
         className,
       )}
     >
