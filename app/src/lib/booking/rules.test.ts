@@ -132,7 +132,7 @@ describe('emails', () => {
     const withLogo = guestConfirmation({ ...d, logoUrl: 'https://x.supabase.co/storage/v1/object/public/business-logos/b/logo.webp' })
     expect(withLogo.html).toContain('<img src="https://x.supabase.co/storage/v1/object/public/business-logos/b/logo.webp" alt="Willow &lt;Coaching&gt;"')
     expect(guestConfirmation(d).html).not.toContain('<img')
-    expect(guestConfirmation(d).html).toContain('font-weight:600;margin:0 0 24px;color:#17181c">Willow &lt;Coaching&gt;</p>')
+    expect(guestConfirmation(d).html).toContain('font-weight:600;color:#17181c">Willow &lt;Coaching&gt;</p>')
   })
   it('never says a request is booked, or where to go (D-105)', () => {
     const ask = { answerBy: new Date('2026-11-08T18:00:00Z') }
@@ -148,11 +148,21 @@ describe('emails', () => {
     expect(guestConfirmation({ ...d, hideBranding: true }).html).not.toContain('Sent by schedulefa.st')
   })
   it('uses the host’s own color, with text on it that can be read (D-108)', () => {
-    expect(guestConfirmation(d).html).toContain('background:#3f61ea;color:#fff;')
+    expect(guestConfirmation(d).html).toContain('background:#3f61ea;color:#ffffff;')
     const html = guestConfirmation({ ...d, color: '#facc15', location: 'https://zoom.us/j/1' }).html
     expect(html).toContain('background:#facc15;color:#000000;')
-    expect(html).toMatch(/href="https:\/\/zoom\.us\/j\/1" style="color:#[0-9a-f]{6}"/)
-    expect(html).not.toMatch(/#3f61ea|style="color:#facc15"/)
+    expect(html).toMatch(/href="https:\/\/zoom\.us\/j\/1" class="lk" style="color:#[0-9a-f]{6};/)
+    expect(html).not.toMatch(/#3f61ea|style="color:#facc15/)
+  })
+  it('opens with the day and time, and the inbox shows them too (D-118)', () => {
+    const { html, text } = guestConfirmation(d)
+    expect(html).toContain('>NOV</td>')
+    expect(html).toContain('>Monday, November 9, 2026</p>')
+    expect(html).toContain('>10:00 AM – 10:30 AM PST</p>')
+    expect(html).toMatch(/opacity:0;[^>]*>Monday, November 9, 2026, 10:00 AM/)
+    // Once, not again in the list under it.
+    expect(html).not.toContain('>When</td>')
+    expect(text).toContain('When: Monday, November 9, 2026, 10:00 AM – 10:30 AM PST')
   })
   it('writes family copies about the student, with the portal link and no manage link (D-073)', () => {
     const m = familySessionEmail({ ...d, guestName: 'Maya', portalUrl: 'https://www.schedulefa.st/family' }, 'reminder')

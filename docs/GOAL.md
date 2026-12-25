@@ -32,7 +32,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done 2026-12-24 (D-116). On a phone the menu is a bar along the bottom, and the top shows which account you’re in. On a computer the empty top bar is gone, and dark mode and signing out are under your name. Event types are one list, each with Copy link. Team is one list of people, including who’s been invited. Settings has fewer boxes, Save sits next to what it saves, and Plan leads with the price. Free accounts see one upgrade message at most. Tried on dev: names, links (with mistakes), opening hours, inviting, removing, copying, archiving and restoring.
 - [x] 8. **Home page and signing in.** Going from the home page to signing in, and into the app, feels like one product. (The home page has black buttons and is always light. The next page has indigo buttons and may be dark.) The home page also looks right between phone and desktop width, and its pictures match the new screens.
   - Done 2026-12-24 (D-117). The home page is made from the app’s own buttons, colors and logo, and follows light and dark mode. The logo stays in the same spot on the home page, signing in, the first screens, contact, legal and “page not found”. Its pictures are the new booking page, event types, confirmation and bookings, and they rearrange on a phone instead of shrinking. Tried on dev: signing in and up with mistakes, the email link, and contact. Checked from 320 to 1280 px.
-- [ ] 9. **Emails.** Confirmations, changes, cancellations, reminders and requests share one design that matches the booking pages, including the host's color. Checked at phone width, and still clear when an email app forces dark mode or blocks pictures.
+- [x] 9. **Emails.** Confirmations, changes, cancellations, reminders and requests share one design that matches the booking pages, including the host's color. Checked at phone width, and still clear when an email app forces dark mode or blocks pictures.
+  - Done 2026-12-24 (D-118). Every email shares one design made like the booking pages: who it’s from, what happened, the date as a small calendar leaf in the host’s color, the facts, then one button. Pictures of 18 kinds of email at 640 and 375 px, light and dark, plus phone width with dark forced on and with the logo blocked. They were looked at in a browser, not in real mail apps, and none were sent.
 - [ ] 10. **Waiting, empty and going wrong.** Pages show their shape while they load. Empty lists say what to do next. Errors and "not found" pages look like ours. (None of the 59 pages has a loading state.)
 - [ ] 11. **Last look.** Every screen in light and dark at 375, 768 and 1280 px, with no data, a lot of data, very long names and the host's own color. Working by keyboard with a visible focus, and text contrast of at least 4.5 to 1.
 
@@ -84,9 +85,12 @@ At the very end, put the before and after pictures side by side on one page and 
 - **The team’s free times are folded,** one row per person that says when they’re next free. Opening it shows the week.
 - **The three steps under “How it works” are all shown, each beside its picture,** instead of behind tabs. On a phone the picture used to be below all three.
 - **No menu button on the home page on phones:** Sign in and Get your link are always in view, and the links to parts of the page are at the bottom.
+- **“Reschedule or cancel” is a quiet button in emails,** as it is on the booking page. Buttons in the host’s color are kept for something that needs doing, such as paying or answering a request.
+- **A business’s logo sits on a white plate in dark mode,** because we can’t tell whether a logo is dark.
 
 ## Noticed
 
 - **Copying one day’s hours to other days** would save the most typing on Availability.
 - **An “all day” choice for time off.** Today a full day is midnight to midnight.
 - In a team, the bookings list doesn’t say who’s hosting. It didn’t before either.
+- The emails haven’t been seen in Gmail, Outlook or Apple Mail. Book yourself once on the live site after this goes out, and look at it on your phone.

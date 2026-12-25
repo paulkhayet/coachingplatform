@@ -1,7 +1,9 @@
 import { CONTACT_EMAIL } from '@/lib/site'
 import type { CalendarAttachment } from './calendar-file'
-import { shades } from '@/lib/brand-color'
+import { letterHtml, letterText, whenText, type Action, type Brand, type Row } from '@/lib/email/layout'
 import { byText, changeLabel, type CancelOnly } from './meeting'
+
+export { whenText }
 
 // Booking emails (D-056). Pure templates: each returns a subject plus plain-text and HTML bodies.
 
@@ -40,52 +42,16 @@ export interface CallDetails {
   calendarFile?: boolean
 }
 
-/** Who an email is from: the business's logo (or its name, without one) heads the message. */
-export interface Brand {
-  name: string
-  logoUrl?: string | null
-  color?: string | null
-  hideBranding?: boolean
+/** Both versions of an email. How it looks is in lib/email/layout.ts. */
+function render(heading: string, paragraphs: string[], details: Row[], action?: Action, footer?: string, brand?: Brand): { text: string; html: string } {
+  const letter = { heading, paragraphs, details, action, footer, brand }
+  return { text: letterText(letter), html: letterHtml(letter) }
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-
-export function whenText(start: Date, end: Date, timeZone: string) {
-  const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(start)
-  const t = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })
-  const zone = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' }).formatToParts(start).find((p) => p.type === 'timeZoneName')?.value ?? timeZone
-  return `${day}, ${t.format(start)} – ${t.format(end)} ${zone}`
-}
-
-function brandHeader(brand: Brand) {
-  return brand.logoUrl
-    ? `<img src="${esc(brand.logoUrl)}" alt="${esc(brand.name)}" height="48" style="display:block;height:48px;max-width:200px;width:auto;margin:0 0 24px;border:0;object-fit:contain">`
-    : `<p style="font-size:15px;font-weight:600;margin:0 0 24px;color:#17181c">${esc(brand.name)}</p>`
-}
-
-function render(heading: string, paragraphs: string[], details: [string, string][], action?: { label: string; url: string }, footer?: string, brand?: Brand): { text: string; html: string } {
-  const text = [heading, '', ...paragraphs, '', ...details.map(([k, v]) => `${k}: ${v}`), ...(action ? ['', `${action.label}: ${action.url}`] : []), ...(footer ? ['', footer] : [])].join('\n')
-  // Emails have a light background everywhere.
-  const { fill, on, text: link } = brand?.color ? shades(brand.color, 'light') : { fill: '#3f61ea', on: '#fff', text: '#3f61ea' }
-  const html = `<!doctype html><html><body style="margin:0;background:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#17181c">
-<div style="max-width:520px;margin:0 auto;padding:32px 20px">
-${brand ? brandHeader(brand) : ''}
-<h1 style="font-size:20px;margin:0 0 16px">${esc(heading)}</h1>
-${paragraphs.map((p) => `<p style="font-size:15px;line-height:1.5;margin:0 0 12px">${esc(p)}</p>`).join('\n')}
-${details.length ? `<table style="width:100%;border-collapse:collapse;margin:16px 0;background:#fff;border:1px solid #e5e7eb;border-radius:8px">
-${details.map(([k, v]) => `<tr><td style="padding:10px 14px;font-size:13px;color:#6b7280;width:110px;vertical-align:top">${esc(k)}</td><td style="padding:10px 14px;font-size:14px">${/^https?:\/\//.test(v) ? `<a href="${esc(v)}" style="color:${link}">${esc(v)}</a>` : esc(v)}</td></tr>`).join('\n')}
-</table>` : ''}
-${action ? `<p style="margin:20px 0"><a href="${esc(action.url)}" style="background:${fill};color:${on};text-decoration:none;padding:10px 16px;border-radius:6px;font-size:14px;display:inline-block">${esc(action.label)}</a></p>` : ''}
-${footer ? `<p style="font-size:12px;color:#6b7280;margin-top:24px">${esc(footer)}</p>` : ''}
-${brand?.hideBranding ? '' : '<p style="font-size:12px;color:#9ca3af;margin-top:24px">Sent by schedulefa.st, simple scheduling software.</p>'}
-</div></body></html>`
-  return { text, html }
-}
-
-function detailRows(d: CallDetails): [string, string][] {
-  const rows: [string, string][] = [
+function detailRows(d: CallDetails): Row[] {
+  const rows: Row[] = [
     ['What', d.title],
-    ['When', whenText(d.start, d.end, d.timeZone)],
+    ['When', whenText(d.start, d.end, d.timeZone), { start: d.start, end: d.end, timeZone: d.timeZone }],
     ['With', d.hostName],
   ]
   if (d.lengthMinutes) rows.splice(2, 0, ['Length', `${d.lengthMinutes} minutes`])
@@ -99,7 +65,7 @@ const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.l
 
 const changeFooter = (d: CallDetails) => (d.manageUrl ? `You can ${d.cancelOnly === 'place' ? 'cancel your place' : d.cancelOnly ? 'cancel' : 'reschedule or cancel'} with the button above until it starts. Reply to this email to reach the host.` : 'Reply to this email to reach the host.')
 /** The button that opens the guest's own booking page. */
-const changeButton = (d: CallDetails) => (d.manageUrl ? { label: changeLabel(d.cancelOnly), url: d.manageUrl } : undefined)
+const changeButton = (d: CallDetails): Action | undefined => (d.manageUrl ? { label: changeLabel(d.cancelOnly), url: d.manageUrl, quiet: true } : undefined)
 /** For emails that carry a calendar file: what it's for. */
 const fileFooter = (d: CallDetails) => (d.calendarFile ? ' If this isn’t on your calendar yet, open the attached file to add it.' : '')
 
@@ -230,7 +196,7 @@ export function guestRequested(d: CallDetails, ask: { answerBy: Date; price?: st
   const lines = [`You asked ${d.hostName} for this time. It isn’t confirmed yet, so wait for our next email before you count on it.`,
     `We’re holding the time until ${byText(ask.answerBy, d.timeZone)}, and we’ll email you whatever they decide.`]
   if (ask.price) lines.push(`You haven’t been charged. If they accept, we’ll send you a link to pay ${ask.price}.`)
-  return { subject: `Request sent: ${d.title} with ${d.businessName}`, ...render('Your request is sent', lines, requestRows(d), d.manageUrl ? { label: 'Take back this request', url: d.manageUrl } : undefined, REACH_HOST, brandOf(d)) }
+  return { subject: `Request sent: ${d.title} with ${d.businessName}`, ...render('Your request is sent', lines, requestRows(d), d.manageUrl ? { label: 'Take back this request', url: d.manageUrl, quiet: true } : undefined, REACH_HOST, brandOf(d)) }
 }
 
 /** `url` opens a page where they answer. Nothing is decided by opening it: mail software follows links by itself. */
