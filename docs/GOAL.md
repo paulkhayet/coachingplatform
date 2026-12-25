@@ -27,7 +27,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done, D-107. Works on event type links, embeds, the main booking link (which passes the details on) and old links that forward. Each event type’s page shows an example.
 - [x] 10. **The host's own color** (Pro and Team) on booking pages, embeds and guest emails. Text on it stays readable whatever color they pick, in light and dark.
   - Done, D-108. In Settings → Booking page (Business, for a business). Used on the booking pages, embeds, the pages guests get by email, and emails to guests.
-- [ ] 11. **Small fixes.** Email a host when an owner or administrator cancels their booking. Try failed Zoom changes again, the way Google Calendar ones are (D-092). Add `/favicon.ico`.
+- [x] 11. **Small fixes.** Email a host when an owner or administrator cancels their booking. Try failed Zoom changes again, the way Google Calendar ones are (D-092). Add `/favicon.ico`.
+  - Done, D-109. All three. Zoom itself was faked in the tests, because no test account on dev has Zoom connected.
 
 ## Rules
 
@@ -82,9 +83,12 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - Only the name and email can be filled in, as the list says. Answers to an event type’s own questions can’t.
 - One color for the whole account, not one for each event type.
 - Very pale colors on a light page, and very dark ones on a dark page, are moved slightly on buttons, or guests couldn’t see the button.
+- Someone who never connected Zoom is told to send their own link, and we don’t keep trying.
 
 ## Noticed
 
 - Event types that only the removed person hosted are turned off, not handed over. The owner can turn them back on by picking another host. (From the last list.)
 - Before D-104, moving a booking to a time less than a day away sent a “day before” reminder minutes after the “new time” email. That’s fixed as part of it.
 - An accepted request the guest takes back before paying shows as “Cancelled by the guest”, not “Request taken back”.
+- If Zoom makes a meeting but its answer never reaches us, trying again makes a second one. The guest only gets one link, but the host may see an unused meeting in Zoom. Google has a way to avoid this, and Zoom doesn’t.
+- A coach isn’t emailed when an owner cancels their coaching session. Coaching is hidden, so that’s unchanged.

@@ -123,9 +123,9 @@ export function guestMeetingLink(d: CallDetails): EmailMessage {
   return { subject, ...render('Here’s your meeting link', [`Use the link below to join your ${d.title} with ${d.businessName}.`], detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
-export function hostMeetingLink(d: CallDetails): EmailMessage {
+export function hostMeetingLink(d: CallDetails, kind: 'Zoom' | 'Google Meet'): EmailMessage {
   const subject = `Meeting link ready: ${d.title} with ${d.guestName}`
-  return { subject, ...render(subject, [`This booking has its Google Meet link now. We’ve emailed it to ${d.guestName}, so you don’t need to send one.`], detailRows(d)) }
+  return { subject, ...render(subject, [`This booking has its ${kind} link now. We’ve emailed it to ${d.guestName}, so you don’t need to send one.`], detailRows(d)) }
 }
 
 /** `note` is the host's own words for this event type (D-104). */

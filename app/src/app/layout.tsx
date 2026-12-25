@@ -6,7 +6,8 @@ import './globals.css'
 export const metadata: Metadata = {
   title: { default: 'schedulefa.st', template: '%s · schedulefa.st' },
   description: 'Share your link and let people book time with you. No back-and-forth.',
-  icons: { icon: '/favicon.svg', apple: '/apple-touch-icon.png' },
+  // The .ico is for browsers and services that don't read SVG icons, or that only look for it by name (D-109).
+  icons: { icon: [{ url: '/favicon.ico', sizes: '48x48' }, { url: '/favicon.svg', type: 'image/svg+xml' }], apple: '/apple-touch-icon.png' },
 }
 
 // Runs before the first paint. ThemeSync covers the pages it can't reach. Embedded pages stay light (D-096): they're

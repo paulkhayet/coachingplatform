@@ -1,7 +1,7 @@
 import 'server-only'
-import { eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
-import { memberships, profiles, zoomConnections, zoomTokens } from '@/db/schema'
+import { bookings, memberships, profiles, zoomConnections, zoomTokens } from '@/db/schema'
 import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { siteUrl } from '@/lib/env'
 
@@ -75,6 +75,8 @@ export async function saveZoomConnection(input: { userId: string; zoomUserId: st
     await tx.insert(zoomConnections).values({ userId: input.userId, ...fields }).onConflictDoUpdate({ target: zoomConnections.userId, set: fields })
     await tx.insert(zoomTokens).values({ userId: input.userId, ...sealed }).onConflictDoUpdate({ target: zoomTokens.userId, set: sealed })
   })
+  // Changes that were waiting for this go through at the next run (D-109).
+  await adminDb().update(bookings).set({ zoomRetryAt: sql`now()` }).where(and(eq(bookings.hostUserId, input.userId), isNotNull(bookings.zoomRetryAt)))
 }
 
 function sealTokens(t: TokenResponse) {
@@ -147,6 +149,7 @@ async function zoomApi<T>(userId: string, path: string, init: RequestInit = {}):
     throw new ZoomReconnectNeeded('401 from Zoom')
   }
   if (res.status === 404 && init.method === 'DELETE') return undefined as T
+  if (res.status === 404 && init.method === 'PATCH') return false as T
   if (!res.ok) throw new Error(`Zoom ${init.method ?? 'GET'} ${path.split('?')[0]} failed: ${res.status} ${(await res.text().catch(() => '')).slice(0, 200)}`)
   return (res.status === 204 ? undefined : await res.json()) as T
 }
@@ -191,8 +194,9 @@ export async function createZoomMeeting(userId: string, m: MeetingInput): Promis
   return { id: String(created.id), joinUrl: created.join_url }
 }
 
+/** Changes the meeting's time. False when it isn't there any more, because someone deleted it in Zoom. */
 export async function updateZoomMeeting(userId: string, meetingId: string, m: MeetingInput) {
-  await zoomApi(userId, `/meetings/${encodeURIComponent(meetingId)}`, { method: 'PATCH', body: JSON.stringify(meetingBody(m)) })
+  return (await zoomApi(userId, `/meetings/${encodeURIComponent(meetingId)}`, { method: 'PATCH', body: JSON.stringify(meetingBody(m)) })) !== false
 }
 
 /** Deletes the meeting (already gone is fine). */

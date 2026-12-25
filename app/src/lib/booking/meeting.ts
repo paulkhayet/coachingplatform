@@ -16,6 +16,13 @@ export const NO_MEET_LINK = {
   waiting: 'Google couldn’t create a Meet link yet. We’ll keep trying and email it to the guest, or you can send one yourself.',
 }
 
+/** The same for Zoom (D-109). */
+export const NO_ZOOM_LINK = {
+  notConnected: 'No Zoom link, because Zoom isn’t connected. Send the guest a link yourself.',
+  waiting: 'Zoom couldn’t create a link yet. We’ll keep trying and email it to the guest, or you can send one yourself.',
+  reconnect: 'No Zoom link yet, because Zoom needs reconnecting in Settings → Integrations. Once it is, we’ll create the link and email it to the guest.',
+}
+
 type LocationType = BookingPageInput['locationType']
 
 /** What a guest can only cancel, not move: a place at a group event (D-102), or a booking whose host said yes to that time (D-105). */

@@ -1,7 +1,7 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { cache } from 'react'
-import { and, between, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, not, or, sql } from 'drizzle-orm'
+import { type SQL, and, between, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, not, or, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import {
   availabilityDateHours,
@@ -23,6 +23,7 @@ import {
   type WeeklyWindow,
   type BookingAnswer,
   type BookingPage,
+  zoomConnections,
 } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
 import { EMAIL_SENDER } from '@/lib/site'
@@ -42,7 +43,7 @@ import { calendarAttachment, calendarFile, type CalendarAttachment, type Calenda
 import { holding, lapsed } from './holds'
 import { parseLengths } from './lengths'
 import { bookingPath } from './links'
-import { NO_MEET_LINK, READY_MADE_NOTE, cancelOnlyFor, changeLabel, guestMeetingDetail, makesOwnLink } from './meeting'
+import { NO_MEET_LINK, NO_ZOOM_LINK, READY_MADE_NOTE, cancelOnlyFor, changeLabel, guestMeetingDetail, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
 import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, payBy, refundOnCancel, verifyManageToken } from './policy'
 import { DEFAULT_REMINDERS } from './reminders'
@@ -1061,28 +1062,122 @@ function eventDescription(c: Ctx) {
 
 const meetingFor = (b: Booking, timeZone: string) => ({ topic: b.places ? b.title : `${b.title} with ${b.guestName}`, start: b.startsAt, durationMinutes: Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000), timeZone })
 
+// ── Trying again (D-092, D-109) ──────────────────────────────────────────────────────────────────────
+// Google Calendar and Zoom can be out of reach for a while. The booking stands, and the 15-minute job has another
+// go at whatever it still needs there, further apart each time, until the booking is over.
+
+const RETRY_FIRST_MS = 15 * 60_000
+const RETRY_LONGEST_MS = 12 * 3600_000
+const RETRIES_PER_RUN = 50
+const RETRY_RUN_MS = 30_000
+
+const nextTry = (attempts: number, now: Date) => new Date(now.getTime() + Math.min(RETRY_FIRST_MS * 2 ** attempts, RETRY_LONGEST_MS))
+
+/** When to try next, or straight away if the booking was moved, cancelled or handed over while we were busy. */
+function unlessChanged(b: Booking, at: Date | null) {
+  const same = and(eq(bookings.status, b.status), eq(bookings.startsAt, b.startsAt), eq(bookings.hostUserId, b.hostUserId))
+  return sql`case when ${same} then ${at?.toISOString() ?? null}::timestamptz else now() end`
+}
+
+const isOff = (b: Booking) => b.status === 'cancelled' || b.status === 'expired'
+
+/** `claim` keeps runs that overlap from both doing one, and makes it due again soon if this run is cut off. `work` says whether it went through. */
+async function retryEach(waiting: { id: string }[], due: SQL | undefined, claim: Partial<typeof bookings.$inferInsert>, work: (c: Ctx) => Promise<boolean>) {
+  const result = { fixed: 0, failed: 0 }
+  const stopAt = Date.now() + RETRY_RUN_MS
+  for (const { id } of waiting) {
+    if (Date.now() > stopAt) break
+    const [claimed] = await adminDb().update(bookings).set(claim).where(and(eq(bookings.id, id), due)).returning({ id: bookings.id })
+    const c = claimed && await context(id)
+    if (!c) continue
+    if (await work(c)) result.fixed++
+    else result.failed++
+  }
+  return result
+}
+
+// ── Zoom ─────────────────────────────────────────────────────────────────────────────────────────────
+
+const ZOOM_SETTLED = { meetingError: null, zoomAttempts: 0, zoomRetryAt: null }
+
+const zoomAgain = (b: Booking, problem: string, now: Date) => ({ meetingError: problem, zoomAttempts: b.zoomAttempts + 1, zoomRetryAt: nextTry(b.zoomAttempts, now) })
+
+/** Records how a Zoom change went, as `saveCalendar` does for the calendar. */
+const saveZoom = (b: Booking, values: Partial<typeof bookings.$inferInsert> & { zoomRetryAt: Date | null }, when?: SQL) =>
+  adminDb().update(bookings).set({ ...values, zoomRetryAt: unlessChanged(b, values.zoomRetryAt) }).where(and(eq(bookings.id, b.id), when)).returning({ id: bookings.id })
+
 /**
  * Zoom pages (D-038): a meeting on the host's own Zoom account, whose link becomes the booking's location.
  * If Zoom can't be reached the booking still stands; the host sees that the link is missing.
  */
-async function addZoomMeeting(c: Ctx) {
+async function addZoomMeeting(c: Ctx, now = new Date()) {
   const b = c.booking
   if (b.locationType !== 'zoom' || b.zoomMeetingId || b.mainBookingId) return
+  const stillWithout = and(isNull(bookings.zoomMeetingId), eq(bookings.hostUserId, b.hostUserId))
   try {
     const meeting = await createZoomMeeting(b.hostUserId, { ...meetingFor(b, c.business.timezone), agenda: `Booked through schedulefa.st (${c.business.name}).` })
-    const [saved] = await adminDb().update(bookings).set({ zoomMeetingId: meeting.id, locationDetail: meeting.joinUrl, meetingError: null }).where(and(eq(bookings.id, b.id), isNull(bookings.zoomMeetingId))).returning({ id: bookings.id })
+    const [saved] = await saveZoom(b, { ...ZOOM_SETTLED, zoomMeetingId: meeting.id, locationDetail: meeting.joinUrl }, stillWithout)
     // The first two guests of a group can get here together. They share the meeting that was saved first.
     if (!saved) await deleteZoomMeeting(b.hostUserId, meeting.id)
   } catch (error) {
     console.error('Creating the Zoom meeting failed', error)
-    await adminDb().update(bookings).set({ meetingError: 'Couldn’t create a Zoom meeting. Send the guest a link yourself, or check your Zoom connection.' }).where(and(eq(bookings.id, b.id), isNull(bookings.zoomMeetingId)))
+    const connection = await getZoomConnection(b.hostUserId)
+    // Once they've reconnected, it's made. Someone who never connected Zoom sends their own link.
+    await saveZoom(b, connection ? zoomAgain(b, connection.status === 'active' ? NO_ZOOM_LINK.waiting : NO_ZOOM_LINK.reconnect, now) : { ...ZOOM_SETTLED, meetingError: NO_ZOOM_LINK.notConnected }, stillWithout)
   }
+}
+
+/** Brings the booking's Zoom meeting up to date with its new time. One the host deleted in Zoom is replaced, with a new link. */
+async function moveZoomMeeting(c: Ctx, now = new Date()) {
+  const b = c.booking
+  if (!b.zoomMeetingId) return
+  try {
+    if (await updateZoomMeeting(b.hostUserId, b.zoomMeetingId, meetingFor(b, c.business.timezone)) === false) {
+      const [without] = await adminDb().update(bookings).set({ zoomMeetingId: null, locationDetail: null }).where(and(eq(bookings.id, b.id), eq(bookings.zoomMeetingId, b.zoomMeetingId))).returning()
+      if (without) await addZoomMeeting({ ...c, booking: without }, now)
+    } else if (b.zoomRetryAt || b.meetingError) await saveZoom(b, ZOOM_SETTLED)
+  } catch (error) {
+    console.error('Moving the Zoom meeting failed', error)
+    await saveZoom(b, zoomAgain(b, 'We couldn’t change the time in Zoom. We’ll keep trying. The link still works.', now))
+  }
+}
+
+/** Deletes a cancelled booking's Zoom meeting. */
+async function removeZoomMeeting(b: Booking, now = new Date()) {
+  if (!b.zoomMeetingId && !b.zoomRetryAt) return
+  try {
+    if (b.zoomMeetingId) await deleteZoomMeeting(b.hostUserId, b.zoomMeetingId)
+    if (b.zoomRetryAt || b.meetingError) await saveZoom(b, ZOOM_SETTLED)
+  } catch (error) {
+    console.error('Deleting the Zoom meeting failed', error)
+    await saveZoom(b, zoomAgain(b, 'We couldn’t delete this booking’s Zoom meeting. We’ll keep trying.', now))
+  }
+}
+
+/**
+ * Has another go at Zoom changes that didn't go through (D-109): making, moving or deleting a booking's meeting,
+ * whichever it needs now. A guest who was told their link would follow is emailed it.
+ */
+export async function retryZoomChanges(now = new Date()) {
+  const due = and(lte(bookings.zoomRetryAt, now), gt(bookings.endsAt, now))
+  const waiting = await adminDb().select({ id: bookings.id }).from(bookings)
+    .innerJoin(zoomConnections, and(eq(zoomConnections.userId, bookings.hostUserId), eq(zoomConnections.status, 'active')))
+    .where(due).orderBy(bookings.zoomRetryAt).limit(RETRIES_PER_RUN)
+  return retryEach(waiting, due, { zoomRetryAt: new Date(now.getTime() + RETRY_FIRST_MS) }, async (c) => {
+    if (isOff(c.booking)) await removeZoomMeeting(c.booking, now)
+    else if (c.booking.zoomMeetingId) await moveZoomMeeting(c, now)
+    else await addZoomMeeting(c, now)
+    const after = await context(c.booking.id)
+    if (after && !isOff(after.booking) && after.booking.locationDetail && after.booking.locationDetail !== c.booking.locationDetail) {
+      await moveInGoogleCalendar(after, now)
+      await emailLateLink(after)
+    }
+    return !after?.booking.zoomRetryAt
+  })
 }
 
 // ── Google Calendar ──────────────────────────────────────────────────────────────────────────────────
 
-const RETRY_FIRST_MS = 15 * 60_000
-const RETRY_LONGEST_MS = 12 * 3600_000
 const NOT_ADDED = 'We couldn’t add this booking to Google Calendar.'
 const CALENDAR_SETTLED = { calendarSyncError: null, calendarAttempts: 0, calendarRetryAt: null }
 
@@ -1090,17 +1185,13 @@ const CALENDAR_SETTLED = { calendarSyncError: null, calendarAttempts: 0, calenda
 const tryAgain = (b: Booking, problem: string, now: Date) => ({
   calendarSyncError: `${problem} We’ll keep trying.`,
   calendarAttempts: b.calendarAttempts + 1,
-  calendarRetryAt: new Date(now.getTime() + Math.min(RETRY_FIRST_MS * 2 ** b.calendarAttempts, RETRY_LONGEST_MS)),
+  calendarRetryAt: nextTry(b.calendarAttempts, now),
 })
 
 /** Records how a calendar change went. If the booking was moved or cancelled meanwhile, the calendar is due another go. */
 async function saveCalendar(b: Booking, values: Partial<typeof bookings.$inferInsert> & { calendarRetryAt: Date | null }) {
-  const same = and(eq(bookings.status, b.status), eq(bookings.startsAt, b.startsAt), eq(bookings.hostUserId, b.hostUserId))
-  await adminDb().update(bookings).set({ ...values, calendarRetryAt: sql`case when ${same} then ${values.calendarRetryAt?.toISOString() ?? null}::timestamptz else now() end` }).where(eq(bookings.id, b.id))
+  await adminDb().update(bookings).set({ ...values, calendarRetryAt: unlessChanged(b, values.calendarRetryAt) }).where(eq(bookings.id, b.id))
 }
-
-const CALENDAR_RETRIES_PER_RUN = 50
-const CALENDAR_RETRY_RUN_MS = 30_000
 
 /**
  * Has another go at Google Calendar changes that didn't go through (D-092): adding, moving or removing a
@@ -1108,42 +1199,35 @@ const CALENDAR_RETRY_RUN_MS = 30_000
  * reconnect Google first.
  */
 export async function retryCalendarChanges(now = new Date()) {
-  const db = adminDb()
   const due = and(lte(bookings.calendarRetryAt, now), gt(bookings.endsAt, now))
-  const waiting = await db.select({ id: bookings.id }).from(bookings)
+  const waiting = await adminDb().select({ id: bookings.id }).from(bookings)
     .innerJoin(googleCalendarConnections, and(eq(googleCalendarConnections.userId, bookings.hostUserId), eq(googleCalendarConnections.status, 'active')))
-    .where(due).orderBy(bookings.calendarRetryAt).limit(CALENDAR_RETRIES_PER_RUN)
-  const result = { fixed: 0, failed: 0 }
-  const stopAt = Date.now() + CALENDAR_RETRY_RUN_MS
-  for (const { id } of waiting) {
-    if (Date.now() > stopAt) break
-    // Claimed, so runs that overlap don't both do it. If this one is cut off, it's due again soon.
-    const [claimed] = await db.update(bookings).set({ calendarRetryAt: new Date(now.getTime() + RETRY_FIRST_MS) }).where(and(eq(bookings.id, id), due)).returning({ id: bookings.id })
-    const c = claimed && await context(id)
-    if (!c) continue
-    if (c.booking.status === 'cancelled' || c.booking.status === 'expired') await removeFromGoogleCalendar(c.booking, now)
+    .where(due).orderBy(bookings.calendarRetryAt).limit(RETRIES_PER_RUN)
+  return retryEach(waiting, due, { calendarRetryAt: new Date(now.getTime() + RETRY_FIRST_MS) }, async (c) => {
+    if (isOff(c.booking)) await removeFromGoogleCalendar(c.booking, now)
     else if (c.booking.googleEventId) await moveInGoogleCalendar(c, now)
     else await addToGoogleCalendar(c, now)
-    const after = await context(id)
-    if (after?.booking.calendarRetryAt) result.failed++
-    else result.fixed++
+    const after = await context(c.booking.id)
     if (after && !c.booking.locationDetail && makesMeetLink(after.booking) && after.booking.locationDetail) await emailLateLink(after)
-  }
-  return result
+    return !after?.booking.calendarRetryAt
+  })
 }
 
 /** The guest was told their link would follow, and the host may be about to send one. */
 async function emailLateLink(c: Ctx, except?: string) {
   const b = c.booking
+  const kind = b.locationType === 'zoom' ? 'Zoom' : 'Google Meet'
+  // A Zoom meeting that had to be replaced can bring a second late link.
+  const once = b.zoomMeetingId ? `:${b.zoomMeetingId}` : ''
   await eachGuest(c, async (g, email) => {
     if (g.booking.id === except) return
-    await sendEmail(email, attach(guestMeetingLink(details(g, true)), guestFile(g, 'request', new Date())), { replyTo: c.hostEmail, idempotencyKey: `link:${g.booking.id}` })
-    await emailOthers(g, 'link', `link:${g.booking.id}`, new Date())
+    await sendEmail(email, attach(guestMeetingLink(details(g, true)), guestFile(g, 'request', new Date())), { replyTo: c.hostEmail, idempotencyKey: `link:${g.booking.id}${once}` })
+    await emailOthers(g, 'link', `link:${g.booking.id}${once}`, new Date())
   })
-  if (c.hostEmail) await sendEmail(c.hostEmail, hostMeetingLink(details(c, false)), { replyTo: b.guestEmail, idempotencyKey: `host-link:${b.id}` })
+  if (c.hostEmail) await sendEmail(c.hostEmail, hostMeetingLink(details(c, false), kind), { replyTo: b.guestEmail, idempotencyKey: `host-link:${b.id}${once}` })
   await forExtraHosts(b.id, async (other) => {
     await moveInGoogleCalendar(other)
-    if (other.hostEmail) await sendEmail(other.hostEmail, hostMeetingLink(details(other, false)), { replyTo: b.guestEmail, idempotencyKey: `host-link:${other.booking.id}` })
+    if (other.hostEmail) await sendEmail(other.hostEmail, hostMeetingLink(details(other, false), kind), { replyTo: b.guestEmail, idempotencyKey: `host-link:${other.booking.id}${once}` })
   })
 }
 
@@ -1566,10 +1650,11 @@ async function cancelSession(id: string, cancelled: Pick<typeof bookings.$inferI
   })
   const s = await context(id)
   if (s) {
-    const several = (s.hostNames?.length ?? 0) > 1
+    // As for other bookings: everyone hosting it but the person who cancelled.
+    const tell = (s.hostNames?.length ?? 0) > 1 || Boolean(userId)
     const finish = async (h: Ctx) => {
       await removeFromGoogleCalendar(h.booking)
-      if (several && userId !== h.booking.hostUserId && h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: null, cancelledByTeam: true }, 'cancelled', refunded ? 'full' : 'not_paid'), hostFile(h, 'cancel', new Date())), { idempotencyKey: `host-cancel:${h.booking.id}` })
+      if (tell && userId !== h.booking.hostUserId && h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: null, cancelledByTeam: true }, 'cancelled', refunded ? 'full' : 'not_paid'), hostFile(h, 'cancel', new Date())), { idempotencyKey: `host-cancel:${h.booking.id}` })
     }
     await removeZoomMeeting(s.booking)
     await finish(s)
@@ -1599,15 +1684,6 @@ async function afterPlaceCancelled(b: Booking, decision: 'full' | 'none' | 'not_
   await forExtraHosts(s.booking.id, finish)
 }
 
-async function removeZoomMeeting(b: Booking) {
-  if (!b.zoomMeetingId) return
-  try {
-    await deleteZoomMeeting(b.hostUserId, b.zoomMeetingId)
-  } catch (error) {
-    console.error('Deleting the Zoom meeting failed', error)
-  }
-}
-
 export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid' = 'not_paid', userId?: string) {
   if (b.sessionId) return afterPlaceCancelled(b, decision, userId)
   const by = b.cancelledBy ?? 'business'
@@ -1626,9 +1702,10 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
     const tellHost = async (h: Ctx) => {
       if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: b.guestEmail, cancelledByTeam: by === 'business' }, 'cancelled', decision), hostFile(h, 'cancel', b.cancelledAt ?? new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${h.booking.id}` })
     }
-    // Several people hosting together also hear about it when one of them cancels (D-095).
+    // Several people hosting together also hear about it when one of them cancels (D-095), and so does a host whose
+    // owner or administrator did (D-109).
     const together = (c.hostNames?.length ?? 0) > 1
-    if (by === 'guest' || (together && userId !== b.hostUserId)) await tellHost(c)
+    if (by === 'guest' || ((together || userId) && userId !== b.hostUserId)) await tellHost(c)
     if (together) await forExtraHosts(b.id, async (other) => {
       await removeFromGoogleCalendar(other.booking)
       if (by === 'guest' || userId !== other.booking.hostUserId) await tellHost(other)
@@ -1716,6 +1793,12 @@ export async function afterBookingMoved(moved: Booking, host?: HostMove) {
   if (moved.coachingClientId && !moved.creditCoveredAt) return
   let c = await context(moved.id)
   if (!c || c.booking.status !== 'confirmed' || c.booking.startsAt.getTime() !== moved.startsAt.getTime()) return
+  // Zoom first, so a new link is in the calendar event and emails too. One that couldn't be made gets another chance.
+  if (c.booking.locationType === 'zoom' && (c.booking.zoomMeetingId || c.booking.zoomRetryAt)) {
+    if (c.booking.zoomMeetingId) await moveZoomMeeting(c)
+    else await addZoomMeeting(c)
+    c = (await context(moved.id)) ?? c
+  }
   // Booked before the host connected Google Calendar, or it couldn't be added: this is another chance.
   const addNow = !c.booking.googleEventId && (c.booking.locationType === 'google_meet' || c.booking.calendarRetryAt !== null)
   if (addNow) await addToGoogleCalendar(c)
@@ -1724,16 +1807,6 @@ export async function afterBookingMoved(moved: Booking, host?: HostMove) {
     c = (await context(moved.id)) ?? c
   }
   const b = c.booking
-  const db = adminDb()
-  if (b.zoomMeetingId) {
-    try {
-      await updateZoomMeeting(b.hostUserId, b.zoomMeetingId, meetingFor(b, c.business.timezone))
-      if (b.meetingError) await db.update(bookings).set({ meetingError: null }).where(eq(bookings.id, b.id))
-    } catch (error) {
-      console.error('Moving the Zoom meeting failed', error)
-      await db.update(bookings).set({ meetingError: 'Couldn’t update the time in Zoom.' }).where(eq(bookings.id, b.id))
-    }
-  }
   if (!addNow) await moveInGoogleCalendar(c)
   const at = new Date()
   const stamp = at.getTime()
@@ -1758,7 +1831,7 @@ const underNewHost = (b: Booking, membershipId: string, userId: string) => ({
   hostUserId: userId,
   locationDetail: makesOwnLink(b.locationType) ? null : b.locationDetail,
   zoomMeetingId: null,
-  meetingError: null,
+  ...ZOOM_SETTLED,
   googleCalendarId: null,
   googleEventId: null,
   ...CALENDAR_SETTLED,

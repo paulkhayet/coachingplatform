@@ -9,5 +9,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // api/stripe, api/zoom/webhook: webhooks carry no session, so skip the session refresh.
-  matcher: ['/((?!_next/static|_next/image|favicon.svg|fonts/|api/stripe/|api/cron/|api/zoom/webhook|.*\\.(?:svg|png|jpg|jpeg|gif|webp|woff2)$).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.svg|fonts/|api/stripe/|api/cron/|api/zoom/webhook|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2)$).*)'],
 }

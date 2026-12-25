@@ -2,10 +2,11 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { acceptRequest, afterConfirmed, answerUrl, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, checkoutForRequest, closeRequest, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, requestFromLink, rescheduleBooking, retryCalendarChanges, sendDueReminders, tellLapsedRequests, timesToBook, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { acceptRequest, afterConfirmed, answerUrl, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, checkoutForRequest, closeRequest, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, requestFromLink, rescheduleBooking, retryCalendarChanges, retryZoomChanges, sendDueReminders, tellLapsedRequests, timesToBook, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
 import { allow } from '@/lib/rate-limit'
+import { ZoomReconnectNeeded, saveZoomConnection } from '@/lib/zoom/server'
 import { bookAction } from '@/app/b/[business]/[page]/actions'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
@@ -16,6 +17,7 @@ const outside = vi.hoisted(() => {
   process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'A'.repeat(43) + '='
   return {
     createBookingEvent: vi.fn(), updateBookingEvent: vi.fn(), deleteBookingEvent: vi.fn(),
+    createZoomMeeting: vi.fn(), updateZoomMeeting: vi.fn(), deleteZoomMeeting: vi.fn(),
     busyTimes: vi.fn(async (..._args: unknown[]) => [] as { start: Date; end: Date }[]),
     sendEmail: vi.fn(async (..._args: unknown[]) => true), deliverEmail: vi.fn(async (..._args: unknown[]) => 'sent'),
     checkout: vi.fn(async (..._args: unknown[]) => ({ id: 'cs_embed', url: 'https://checkout.stripe.com/c/pay/cs_embed' })), setCookie: vi.fn(), refund: vi.fn(),
@@ -23,6 +25,7 @@ const outside = vi.hoisted(() => {
   }
 })
 vi.mock('@/lib/google/calendar', async (original) => ({ ...(await original<object>()), createBookingEvent: outside.createBookingEvent, updateBookingEvent: outside.updateBookingEvent, deleteBookingEvent: outside.deleteBookingEvent, busyTimes: outside.busyTimes, recentBusyTimes: outside.busyTimes }))
+vi.mock('@/lib/zoom/server', async (original) => ({ ...(await original<object>()), createZoomMeeting: outside.createZoomMeeting, updateZoomMeeting: outside.updateZoomMeeting, deleteZoomMeeting: outside.deleteZoomMeeting }))
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outside.sendEmail, deliverEmail: outside.deliverEmail }))
 vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripe: () => ({ checkout: { sessions: { create: outside.checkout, retrieve: outside.openPage, expire: outside.closePage } }, refunds: { create: outside.refund } }) }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ set: outside.setCookie }) }))
@@ -424,6 +427,144 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
   })
 
+  describe('repairing Zoom in the background (D-109)', () => {
+    let zoe: Person
+    const down = () => new Error('Zoom is down')
+    const later = (minutes: number) => new Date(now.getTime() + minutes * 60_000)
+    const repair = async (id: string) => { const b = await saved(id); return { error: b.meeting_error, attempts: b.zoom_attempts, due: b.zoom_retry_at !== null, meeting: b.zoom_meeting_id, link: b.location_detail } }
+    const settled = { error: null, attempts: 0, due: false }
+    const meeting = (id: string) => ({ id, joinUrl: `https://zoom.us/j/${id}` })
+    const connectZoom = () => saveZoomConnection({ userId: zoe.id, zoomUserId: 'z-zoe', zoomEmail: zoe.email, tokens: { access_token: 'a', refresh_token: 'r', expires_in: 3600 } })
+    const deleted = () => outside.deleteZoomMeeting.mock.calls.map((call) => call[1])
+    beforeAll(async () => {
+      zoe = await person('Zoe Zed')
+      await connectZoom()
+    })
+    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined) })
+    afterEach(async () => {
+      vi.mocked(console.error).mockRestore()
+      await sql`DELETE FROM public.bookings WHERE business_id = ${zoe.account}`
+      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${zoe.id}`
+      for (const f of [outside.createZoomMeeting, outside.updateZoomMeeting, outside.deleteZoomMeeting, outside.createBookingEvent, outside.updateBookingEvent]) f.mockReset()
+    })
+
+    it('makes a meeting Zoom missed, less and less often, then puts the link everywhere it belongs', async () => {
+      await connectGoogle(zoe)
+      outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-zoe', meetUrl: null })
+      outside.createZoomMeeting.mockRejectedValueOnce(down())
+      const id = await book(zoe, '2031-06-04T10:00:00Z', { location: 'zoom' })
+      await afterConfirmed(id)
+      expect(await repair(id)).toEqual({ error: 'Zoom couldn’t create a link yet. We’ll keep trying and email it to the guest, or you can send one yourself.', attempts: 1, due: true, meeting: null, link: null })
+      expect(emailTo('gus@example.com')!.text).toContain('Zoe Zed will send you the meeting link.')
+
+      outside.createZoomMeeting.mockRejectedValueOnce(down())
+      expect(await retryZoomChanges(now)).toEqual({ fixed: 0, failed: 1 })
+      expect((await saved(id)).zoom_retry_at).toEqual(later(30))
+      expect(await retryZoomChanges(later(29))).toEqual({ fixed: 0, failed: 0 })
+
+      outside.sendEmail.mockClear()
+      outside.createZoomMeeting.mockResolvedValueOnce(meeting('81'))
+      expect(await retryZoomChanges(later(30))).toEqual({ fixed: 1, failed: 0 })
+      expect(await repair(id)).toEqual({ ...settled, meeting: '81', link: 'https://zoom.us/j/81' })
+      expect(outside.updateBookingEvent.mock.lastCall!.slice(2)).toMatchObject(['ev-zoe', { location: 'https://zoom.us/j/81' }])
+      expect(emailTo('gus@example.com')).toMatchObject({ subject: expect.stringContaining('Your meeting link'), text: expect.stringContaining('https://zoom.us/j/81') })
+      expect(emailTo(zoe.email)!.text).toContain('This booking has its Zoom link now.')
+      expect(outside.sendEmail).toHaveBeenCalledTimes(2)
+      expect(await retryZoomChanges(later(600))).toEqual({ fixed: 0, failed: 0 })
+    })
+
+    it('moves and deletes meetings that Zoom missed, without emailing anyone again', async () => {
+      outside.createZoomMeeting.mockResolvedValueOnce(meeting('82'))
+      const id = await book(zoe, '2031-06-05T10:00:00Z', { location: 'zoom' })
+      await afterConfirmed(id)
+      outside.updateZoomMeeting.mockRejectedValueOnce(down())
+      await rescheduleBooking(id, new Date('2031-06-05T12:00:00Z'), now)
+      expect(await repair(id)).toMatchObject({ error: 'We couldn’t change the time in Zoom. We’ll keep trying. The link still works.', due: true, meeting: '82' })
+      outside.sendEmail.mockClear()
+      outside.updateZoomMeeting.mockResolvedValueOnce(true)
+      expect(await retryZoomChanges(now)).toEqual({ fixed: 1, failed: 0 })
+      expect(outside.updateZoomMeeting.mock.lastCall!.slice(1)).toMatchObject(['82', { start: new Date('2031-06-05T12:00:00Z') }])
+      expect(await repair(id)).toEqual({ ...settled, meeting: '82', link: 'https://zoom.us/j/82' })
+      expect(outside.sendEmail).not.toHaveBeenCalled()
+
+      outside.deleteZoomMeeting.mockRejectedValueOnce(down())
+      await cancelBooking(id, 'guest', now)
+      expect(await repair(id)).toMatchObject({ due: true })
+      outside.sendEmail.mockClear()
+      expect(await retryZoomChanges(now)).toEqual({ fixed: 1, failed: 0 })
+      expect(deleted()).toEqual(['82', '82'])
+      expect(await repair(id)).toMatchObject(settled)
+      expect(outside.sendEmail).not.toHaveBeenCalled()
+    })
+
+    it('replaces a meeting the host deleted in Zoom, so guests aren’t left with a dead link', async () => {
+      outside.createZoomMeeting.mockResolvedValueOnce(meeting('83'))
+      const id = await book(zoe, '2031-06-05T10:00:00Z', { location: 'zoom' })
+      await afterConfirmed(id)
+      outside.sendEmail.mockClear()
+      outside.updateZoomMeeting.mockResolvedValueOnce(false)
+      outside.createZoomMeeting.mockResolvedValueOnce(meeting('84'))
+      await rescheduleBooking(id, new Date('2031-06-05T13:00:00Z'), now)
+      expect(await repair(id)).toEqual({ ...settled, meeting: '84', link: 'https://zoom.us/j/84' })
+      const told = outside.sendEmail.mock.calls.filter((c) => c[0] === 'gus@example.com').map((c) => (c[1] as EmailMessage).text)
+      expect(told).toHaveLength(1)
+      expect(told[0]).toContain('https://zoom.us/j/84')
+      expect(told[0]).not.toContain('https://zoom.us/j/83')
+    })
+
+    it('gives a booking that’s moved while it waits its link straight away', async () => {
+      outside.createZoomMeeting.mockRejectedValueOnce(down()).mockResolvedValueOnce(meeting('85'))
+      const id = await book(zoe, '2031-06-05T10:00:00Z', { location: 'zoom' })
+      await afterConfirmed(id)
+      await rescheduleBooking(id, new Date('2031-06-05T14:00:00Z'), now)
+      expect(await repair(id)).toEqual({ ...settled, meeting: '85', link: 'https://zoom.us/j/85' })
+      expect(emailTo('gus@example.com')!.text).toContain('https://zoom.us/j/85')
+    })
+
+    it('clears up a meeting made while the guest was cancelling, or for a group nobody is left in', async () => {
+      const quick = await book(zoe, '2031-06-06T11:00:00Z', { location: 'zoom' })
+      outside.createZoomMeeting.mockImplementationOnce(async () => { await cancelBooking(quick, 'guest', now); return meeting('86') })
+      await afterConfirmed(quick)
+      expect(await retryZoomChanges(now)).toEqual({ fixed: 1, failed: 0 })
+      expect(deleted()).toEqual(['86'])
+
+      // The last guest's place can go without us being the ones to end it, like when an account is deleted.
+      await sql`UPDATE public.booking_pages SET places = 3, location_type = 'zoom', min_notice_minutes = 0, window_days = 60 WHERE id = ${zoe.page}`
+      outside.createZoomMeeting.mockResolvedValueOnce(meeting('87'))
+      const place = await bookCall((await findPublicPage(zoe.slug, zoe.pageSlug))!, { start: '2031-06-06T12:00:00Z', name: 'Gus', email: 'gus@example.com', phone: '', notes: '', timezone: 'UTC', website: '' }, { answers: [] }, now)
+      if (!place.ok) throw new Error(place.reason)
+      expect(await saved(place.bookingId)).toMatchObject({ location_detail: 'https://zoom.us/j/87', zoom_meeting_id: null })
+      await sql`UPDATE public.bookings SET status = 'cancelled', cancelled_by = 'guest', cancelled_at = now() WHERE id = ${place.bookingId}`
+      expect(await retryZoomChanges(now)).toEqual({ fixed: 1, failed: 0 })
+      expect(deleted()).toEqual(['86', '87'])
+      await sql`UPDATE public.booking_pages SET places = NULL WHERE id = ${zoe.page}`
+    })
+
+    it('waits while the host has to reconnect, and leaves alone bookings that are over and people without Zoom', async () => {
+      outside.createZoomMeeting.mockImplementationOnce(async () => {
+        await sql`UPDATE public.zoom_connections SET status = 'needs_reconnect' WHERE user_id = ${zoe.id}`
+        throw new ZoomReconnectNeeded('expired')
+      })
+      const id = await book(zoe, '2031-06-09T10:00:00Z', { location: 'zoom' })
+      await afterConfirmed(id)
+      expect(await repair(id)).toMatchObject({ error: expect.stringContaining('Zoom needs reconnecting'), due: true })
+      await sql`UPDATE public.bookings SET zoom_retry_at = '2031-06-09T09:00:00Z' WHERE id = ${id}`
+      expect(await retryZoomChanges(new Date('2031-06-09T09:30:00Z'))).toEqual({ fixed: 0, failed: 0 })
+      // Reconnecting makes it due straight away.
+      await connectZoom()
+      expect(await retryZoomChanges(new Date('2031-06-09T10:30:00Z'))).toEqual({ fixed: 0, failed: 0 })
+      outside.createZoomMeeting.mockResolvedValueOnce(meeting('88'))
+      expect(await retryZoomChanges(now)).toEqual({ fixed: 1, failed: 0 })
+      expect(await repair(id)).toMatchObject({ meeting: '88' })
+
+      await sql`DELETE FROM public.zoom_connections WHERE user_id = ${zoe.id}`
+      outside.createZoomMeeting.mockRejectedValueOnce(new ZoomReconnectNeeded('No stored token'))
+      const never = await book(zoe, '2031-06-10T10:00:00Z', { location: 'zoom' })
+      await afterConfirmed(never)
+      expect(await repair(never)).toEqual({ ...settled, error: 'No Zoom link, because Zoom isn’t connected. Send the guest a link yourself.', meeting: null, link: null })
+    })
+  })
+
   describe('handing over a leaving member’s bookings (D-094)', () => {
     let olga: Person
     let biz: string
@@ -445,6 +586,22 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     const team = async (who: string, start: string, over: { page?: string | null; location?: string; detail?: string } = {}) => (await sql`INSERT INTO public.bookings (business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, guest_timezone, location_type, location_detail, refund_cutoff_hours)
       VALUES (${biz}, ${over.page ?? null}, ${member[who].id}, ${member[who].user}, 'Group intro', ${start}, ${start}::timestamptz + interval '30 minutes', 'Gus', 'gus@example.com', 'UTC', ${over.location ?? 'phone'}, ${over.detail ?? null}, 24) RETURNING id`)[0].id as string
     const hostOf = async (id: string) => { const b = await saved(id); return b.status === 'cancelled' ? 'cancelled' : Object.keys(member).find((m) => member[m].id === b.host_membership_id && member[m].user === b.host_user_id) }
+
+    it('tells a host when their owner or administrator cancels their booking, and not when they do it themselves (D-109)', async () => {
+      const id = await team('Lea', '2031-06-04T09:00:00Z', { page })
+      expect(await cancelBooking(id, 'business', now, 'Sorry', olga.id)).toMatchObject({ ok: true })
+      const told = emailTo(member.Lea.email)!
+      expect(told.subject).toBe('Cancelled: Group intro with Gus')
+      expect(told.text).toContain('Someone at Reyes Group cancelled this booking, and we’ve told Gus.')
+      expect(emailTo('gus@example.com')!.text).toContain('Sorry')
+      expect(emailTo(olga.email)).toBeUndefined()
+
+      outside.sendEmail.mockClear()
+      const own = await team('Lea', '2031-06-04T09:00:00Z', { page })
+      await cancelBooking(own, 'business', now, undefined, member.Lea.user)
+      expect(outside.sendEmail.mock.calls.map((c) => c[0])).toEqual(['gus@example.com'])
+      await sql`DELETE FROM public.bookings WHERE id IN (${id}, ${own})`
+    })
 
     it('gives each booking to someone free, its own group first, and cancels what nobody can take', async () => {
       const grouped = await team('Lea', '2031-06-04T10:00:00Z', { page })

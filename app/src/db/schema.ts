@@ -768,6 +768,9 @@ export const bookings = pgTable(
     guestInvite: text('guest_invite', { enum: ['google', 'file'] }),
     // Zoom pages (D-038): the meeting on the host's Zoom account; its join link is in location_detail.
     zoomMeetingId: text('zoom_meeting_id'),
+    // A Zoom change that didn't go through, tried again like the calendar's (D-109).
+    zoomAttempts: integer('zoom_attempts').notNull().default(0),
+    zoomRetryAt: timestamp('zoom_retry_at', { withTimezone: true }),
     // Why this booking has no Zoom or Google Meet link, for the host.
     meetingError: text('meeting_error'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -815,6 +818,7 @@ export const bookings = pgTable(
     index('bookings_host_user_starts_idx').on(t.hostUserId, t.startsAt),
     index('bookings_page_idx').on(t.bookingPageId),
     index('bookings_confirmed_starts_idx').on(t.startsAt).where(sql`${t.status} = 'confirmed'`),
+    index('bookings_zoom_retry_idx').on(t.zoomRetryAt).where(sql`${t.zoomRetryAt} is not null`),
     index('bookings_calendar_retry_idx').on(t.calendarRetryAt).where(sql`${t.calendarRetryAt} is not null`),
     index('bookings_coaching_client_idx').on(t.businessId, t.coachingClientId, t.creditPeriodId, t.startsAt).where(sql`${t.coachingClientId} is not null`),
     index('bookings_coaching_series_idx').on(t.coachingSeriesId).where(sql`${t.coachingSeriesId} is not null`),

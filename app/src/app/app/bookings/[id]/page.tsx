@@ -290,7 +290,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
             {b.places && <CardDescription>To cancel one guest’s place instead, open their name above.</CardDescription>}
           </CardHeader>
           <CardContent className="grid">
-            <CancelForm action={cancelAsHost.bind(null, b.id)} guestName={b.guest_name} group={b.places ? coming.length : undefined} refund={b.places ? (coming.some((g) => g.payment_status === 'paid') ? 'paid' : null) : b.payment_status === 'paid' ? price : null} />
+            <CancelForm hosts={hosts.filter((h) => h !== 'You' && h !== 'Former member')} action={cancelAsHost.bind(null, b.id)} guestName={b.guest_name} group={b.places ? coming.length : undefined} refund={b.places ? (coming.some((g) => g.payment_status === 'paid') ? 'paid' : null) : b.payment_status === 'paid' ? price : null} />
           </CardContent>
         </Card>
       )}
