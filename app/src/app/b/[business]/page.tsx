@@ -7,6 +7,7 @@ import { Avatar } from '@/components/ui/avatar'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { bookingPath } from '@/lib/booking/links'
+import { hostPreview } from '@/lib/booking/preview'
 import { listPublicPages } from '@/lib/booking/server'
 import { profilePhotoUrl } from '@/lib/profile-photo'
 import { workspacePlan } from '@/lib/billing/server'
@@ -14,7 +15,7 @@ import { publicIntake } from '@/lib/intake/server'
 
 export async function generateMetadata({ params }: { params: Promise<{ business: string }> }): Promise<Metadata> {
   const found = await listPublicPages((await params).business)
-  return { title: found ? `Book with ${found.business.name}` : 'Not found' }
+  return found ? hostPreview(found.business, (await workspacePlan(found.business.id)).limits.hideBranding) : { title: 'Not found' }
 }
 
 export default async function BusinessBookingIndex({ params }: { params: Promise<{ business: string }> }) {

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { workspacePlan } from '@/lib/billing/server'
+import { eventPreview } from '@/lib/booking/preview'
 import { findPublicPage, releaseHold } from '@/lib/booking/server'
 import { BookingPageView } from './view'
 
@@ -9,7 +11,7 @@ export const dynamic = 'force-dynamic'
 export async function generateMetadata({ params }: { params: Promise<{ business: string; page: string }> }): Promise<Metadata> {
   const { business, page } = await params
   const pub = await findPublicPage(business, page)
-  return { title: pub ? `${pub.page.title} · ${pub.business.name}` : 'Not found' }
+  return pub ? eventPreview(pub, (await workspacePlan(pub.business.id)).limits.hideBranding) : { title: 'Not found' }
 }
 
 export default async function PublicBookingPage({ params, searchParams }: { params: Promise<{ business: string; page: string }>; searchParams: Promise<{ payment?: string; hold?: string }> }) {

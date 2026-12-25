@@ -91,5 +91,5 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - Fixed along the way: after an error in the event type form, ticked hosts looked unticked and would have been lost on the next save. Menus were already protected from this.
 - Fixed along the way: on phones, the booking calendar was slightly wider than its card, so it sat off-centre.
 - The snippet stops working if an event type’s link changes (visitors see “Online booking isn’t available here right now”). Forwarding old links would fix this for shared links too.
-- Links to booking pages show our own description in message previews (“Share your link and let people book time with you…”). Guests would be better served by the event’s name, length and host.
+- Fixed after the list was done (D-098): links to booking pages showed our own description in message previews. They now show the event’s name, length and host.
 - `/favicon.ico` doesn’t exist, so some older apps show no icon. The site’s real icon is an SVG, which browsers use.
