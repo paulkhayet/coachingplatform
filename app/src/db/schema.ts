@@ -641,6 +641,9 @@ export const bookingPages = pgTable(
     places: integer('places'),
     /** When this event type can be booked, in each host's own time zone, instead of their usual hours. Null uses those (D-103). */
     hours: jsonb('hours').$type<WeeklyWindow[]>(),
+    /** When guests are reminded, in minutes before it starts, and the host's own words in the email (D-104). Null is a day before; empty is never. */
+    reminders: integer('reminders').array(),
+    reminderNote: text('reminder_note'),
     // Put away by its owner (D-082): off, and out of the way, but its bookings and link are kept.
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -652,6 +655,8 @@ export const bookingPages = pgTable(
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
     check('booking_pages_questions_array', sql`jsonb_typeof(${t.questions}) = 'array'`),
+    check('booking_pages_reminders', sql`${t.reminders} is null or (cardinality(${t.reminders}) <= 3 and array_position(${t.reminders}, null) is null and 30 <= all (${t.reminders}) and 43200 >= all (${t.reminders}))`),
+    check('booking_pages_reminder_note_length', sql`char_length(${t.reminderNote}) between 1 and 500`),
     check('booking_pages_hours_array', sql`${t.hours} is null or jsonb_typeof(${t.hours}) = 'array'`),
     check('booking_pages_places', sql`${t.places} is null or (${t.places} between 2 and 50 and ${t.lengths} = '[]'::jsonb)`),
     check('booking_pages_lengths_array', sql`jsonb_typeof(${t.lengths}) = 'array'`),
@@ -725,6 +730,8 @@ export const bookings = pgTable(
     refundCutoffHours: integer('refund_cutoff_hours').notNull().default(24),
     answers: jsonb('answers').$type<BookingAnswer[]>().notNull().default([]),
     reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
+    /** Only reminders closer than this many minutes before it starts are still to come (D-104). Null: none has gone out. */
+    reminderMinutes: integer('reminder_minutes'),
     cancelledBy: text('cancelled_by', { enum: ['guest', 'business'] }),
     // What the host told the guest when cancelling (D-082).
     cancellationNote: text('cancellation_note'),
@@ -791,6 +798,7 @@ export const bookings = pgTable(
     index('bookings_host_starts_idx').on(t.hostMembershipId, t.startsAt),
     index('bookings_host_user_starts_idx').on(t.hostUserId, t.startsAt),
     index('bookings_page_idx').on(t.bookingPageId),
+    index('bookings_confirmed_starts_idx').on(t.startsAt).where(sql`${t.status} = 'confirmed'`),
     index('bookings_calendar_retry_idx').on(t.calendarRetryAt).where(sql`${t.calendarRetryAt} is not null`),
     index('bookings_coaching_client_idx').on(t.businessId, t.coachingClientId, t.creditPeriodId, t.startsAt).where(sql`${t.coachingClientId} is not null`),
     index('bookings_coaching_series_idx').on(t.coachingSeriesId).where(sql`${t.coachingSeriesId} is not null`),

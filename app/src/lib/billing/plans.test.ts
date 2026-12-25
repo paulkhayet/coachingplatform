@@ -42,7 +42,7 @@ describe('plans', () => {
   it('points each kind of account at the plan it can buy', () => {
     expect(upgradeMessage('customQuestions', true)).toBe('Your own questions are part of Pro. Remove them to save, or get Pro in Settings → Plan.')
     expect(upgradeMessage('people', false)).toBe('Adding people is part of Team. Get Team in Settings → Plan.')
-    for (const feature of ['bookingPages', 'customQuestions', 'severalLengths', 'paidCalls', 'zoom', 'people'] as const) {
+    for (const feature of ['bookingPages', 'customQuestions', 'severalLengths', 'reminders', 'paidCalls', 'zoom', 'people'] as const) {
       expect(upgradeMessage(feature, true)).not.toMatch(/Team/)
       expect(upgradeMessage(feature, false)).not.toMatch(/Pro\b/)
     }

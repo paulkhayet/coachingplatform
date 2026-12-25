@@ -1,4 +1,5 @@
 import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
+import { DEFAULT_REMINDERS } from '@/lib/booking/reminders'
 
 // Apart from form.tsx, because the server can't read values out of a 'use client' file.
 
@@ -28,6 +29,9 @@ export interface PageDefaults {
   places: string
   /** Its own hours, or null to use its host's usual ones (D-103). */
   hours: WeeklyWindow[] | null
+  /** Minutes before it starts (D-104). */
+  reminders: number[]
+  reminderNote: string
 }
 
 export const NEW_PAGE: PageDefaults = {
@@ -51,4 +55,6 @@ export const NEW_PAGE: PageDefaults = {
   allowOthers: false,
   places: '',
   hours: null,
+  reminders: DEFAULT_REMINDERS,
+  reminderNote: '',
 }

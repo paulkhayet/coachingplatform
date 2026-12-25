@@ -196,7 +196,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(await reminded()).toEqual([ok, busy, broken, bad, oldZone])
 
       // Two runs at the same moment share the work.
-      await sql`UPDATE public.bookings SET reminder_sent_at = NULL WHERE business_id = ${account}`
+      await sql`UPDATE public.bookings SET reminder_sent_at = NULL, reminder_minutes = NULL WHERE business_id = ${account}`
       outside.deliverEmail.mockClear()
       await Promise.all([sendDueReminders(now), sendDueReminders(now)])
       expect(sentTo()).toHaveLength(5)

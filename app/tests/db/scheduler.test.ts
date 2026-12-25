@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { afterConfirmed, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, sendDueReminders, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
 import { allow } from '@/lib/rate-limit'
@@ -814,6 +814,111 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(await day()).toEqual([])
       await expect(setHours({ mornings: true })).rejects.toThrow('booking_pages_hours_array')
       await setHours(null)
+    })
+  })
+
+  describe('reminders the host controls (D-104)', () => {
+    let ravi: Person
+    beforeAll(async () => {
+      ravi = await person('Ravi Sen')
+      await sql`INSERT INTO public.workspace_subscriptions (business_id, livemode, source, plan, status) VALUES (${ravi.account}, false, 'complimentary', 'solo', 'active')`
+    })
+    beforeEach(() => { outside.deliverEmail.mockReset().mockResolvedValue('sent') })
+    afterEach(async () => {
+      await sql`DELETE FROM public.bookings WHERE business_id = ${ravi.account}`
+      await sql`UPDATE public.booking_pages SET reminders = NULL, reminder_note = NULL WHERE id = ${ravi.page}`
+    })
+    const choose = (minutes: number[] | null, note: string | null = null) => as(sql, ravi.id, (tx) => tx`UPDATE public.booking_pages SET reminders = ${minutes}, reminder_note = ${note} WHERE id = ${ravi.page}`)
+    /** Booked at one moment for another. */
+    const bookedAt = async (made: string, start: string) => {
+      const id = await book(ravi, start)
+      await sql`UPDATE public.bookings SET created_at = ${made} WHERE id = ${id}`
+      return id
+    }
+    /** How many emails go out when the schedule runs at that time. */
+    const runAt = async (time: string) => (await sendDueReminders(new Date(time))).sent
+    const texts = () => outside.deliverEmail.mock.calls.map((c) => (c[1] as unknown as EmailMessage).text)
+
+    it('sends each one once, at its time, with the host’s words', async () => {
+      await choose([2880, 60], 'Bring an apron.')
+      await bookedAt('2031-06-01T09:00:00Z', '2031-06-10T10:00:00Z')
+      expect(await runAt('2031-06-08T09:59:00Z')).toBe(0)
+      expect(await runAt('2031-06-08T10:00:00Z')).toBe(1)
+      expect(await runAt('2031-06-08T10:15:00Z')).toBe(0)
+      // The usual day before isn't one of theirs.
+      expect(await runAt('2031-06-09T10:15:00Z')).toBe(0)
+      const both = await Promise.all([runAt('2031-06-10T09:00:00Z'), runAt('2031-06-10T09:00:00Z')])
+      expect(both.sort()).toEqual([0, 1])
+      expect(await runAt('2031-06-10T09:45:00Z')).toBe(0)
+      expect(texts()).toHaveLength(2)
+      for (const text of texts()) expect(text).toContain('Bring an apron.')
+      expect(new Set(outside.deliverEmail.mock.calls.map((c) => (c[2] as { idempotencyKey: string }).idempotencyKey)).size).toBe(2)
+    })
+
+    it('leaves out any whose time had passed when they booked', async () => {
+      await choose([2880, 1440, 60])
+      await bookedAt('2031-06-09T18:00:00Z', '2031-06-10T10:00:00Z')
+      expect(await runAt('2031-06-09T18:15:00Z')).toBe(0)
+      expect(await runAt('2031-06-10T09:00:00Z')).toBe(1)
+      await bookedAt('2031-06-11T09:30:00Z', '2031-06-11T10:00:00Z')
+      expect(await runAt('2031-06-11T09:45:00Z')).toBe(0)
+    })
+
+    it('starts again when a booking moves, from what’s still ahead', async () => {
+      await choose([1440, 60])
+      const id = await bookedAt('2031-06-01T09:00:00Z', '2031-06-10T10:00:00Z')
+      expect(await runAt('2031-06-09T10:00:00Z')).toBe(1)
+      expect(await rescheduleBooking(id, new Date('2031-06-10T15:00:00Z'), new Date('2031-06-09T20:00:00Z'), { userId: ravi.id })).toEqual({ ok: true })
+      // The day before the new time was this afternoon. They've just been told about the change.
+      expect(await runAt('2031-06-09T20:15:00Z')).toBe(0)
+      expect(await runAt('2031-06-10T14:00:00Z')).toBe(1)
+      expect(await rescheduleBooking(id, new Date('2031-06-20T10:00:00Z'), new Date('2031-06-10T14:10:00Z'), { userId: ravi.id })).toEqual({ ok: true })
+      expect(await runAt('2031-06-19T10:00:00Z')).toBe(1)
+      expect(await runAt('2031-06-20T09:00:00Z')).toBe(1)
+    })
+
+    it('sends one, not several, when they’ve piled up, and follows changes to the event type', async () => {
+      await choose([2880, 1440, 60])
+      await bookedAt('2031-06-01T09:00:00Z', '2031-06-10T10:00:00Z')
+      expect(await runAt('2031-06-09T11:00:00Z')).toBe(1)
+      expect(await runAt('2031-06-09T11:15:00Z')).toBe(0)
+      // Adding an earlier one afterwards doesn't send it late.
+      await choose([4320, 60])
+      expect(await runAt('2031-06-09T11:30:00Z')).toBe(0)
+      await choose([])
+      expect(await runAt('2031-06-10T09:30:00Z')).toBe(0)
+      await choose([60])
+      expect(await runAt('2031-06-10T09:30:00Z')).toBe(1)
+    })
+
+    it('keeps the day before as it was, also for bookings already reminded', async () => {
+      const old = await bookedAt('2031-06-01T09:00:00Z', '2031-06-10T10:00:00Z')
+      await bookedAt('2031-06-01T09:00:00Z', '2031-06-10T11:00:00Z')
+      await sql`UPDATE public.bookings SET reminder_sent_at = '2031-06-09T10:00:00Z' WHERE id = ${old}`
+      expect(await runAt('2031-06-09T11:00:00Z')).toBe(1)
+      expect(await runAt('2031-06-10T09:30:00Z')).toBe(0)
+      expect(texts()[0]).toContain('11:00')
+    })
+
+    it('tries again, once, when an email couldn’t be sent', async () => {
+      await choose([1440, 60])
+      const id = await bookedAt('2031-06-01T09:00:00Z', '2031-06-10T10:00:00Z')
+      outside.deliverEmail.mockResolvedValueOnce('failed')
+      expect(await runAt('2031-06-09T10:00:00Z')).toBe(0)
+      expect(await saved(id)).toMatchObject({ reminder_sent_at: null, reminder_minutes: null })
+      expect(await runAt('2031-06-09T10:15:00Z')).toBe(1)
+      outside.deliverEmail.mockResolvedValueOnce('failed')
+      expect(await runAt('2031-06-10T09:00:00Z')).toBe(0)
+      // Only the hour before is owed, never the day before again.
+      expect(await saved(id)).toMatchObject({ reminder_minutes: 1440 })
+      expect(await runAt('2031-06-10T09:15:00Z')).toBe(1)
+      expect(await runAt('2031-06-10T09:30:00Z')).toBe(0)
+    })
+
+    it('only takes times and words that make sense', async () => {
+      for (const bad of [[5], [60, 120, 180, 240], [100_000]]) await expect(choose(bad)).rejects.toThrow('booking_pages_reminders')
+      await expect(sql`UPDATE public.booking_pages SET reminders = array[60, null]::int[] WHERE id = ${ravi.page}`).rejects.toThrow('booking_pages_reminders')
+      await expect(choose(null, 'x'.repeat(501))).rejects.toThrow('booking_pages_reminder_note_length')
     })
   })
 

@@ -13,6 +13,7 @@ import { bookingPath } from '@/lib/booking/links'
 import { MAX_OTHERS } from '@/lib/booking/others'
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
+import { MAX_REMINDERS, MAX_REMINDER_NOTE, REMINDER_TIMES, reminderLabel } from '@/lib/booking/reminders'
 import { MAX_QUESTIONS, QUESTION_TYPES, newQuestionId } from '@/lib/booking/questions'
 import { keepChoices } from '@/lib/forms'
 import { PLAN_PATH } from '@/lib/settings-paths'
@@ -24,6 +25,9 @@ import type { PageDefaults } from './defaults'
 
 const selectClass =
   'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
+
+const textareaClass =
+  'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
 
 const locationHint: Record<string, string> = {
   video_link: 'Your meeting link, or how you’ll send one. Guests see it once they’ve booked.',
@@ -143,7 +147,7 @@ function HostPicker({ choice, values, error }: { choice: HostChoice; values?: Re
 
 export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug: string; submitLabel: string; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string }) {
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
-  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours'>) => state.values?.[k] ?? String(defaults[k])
+  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders'>) => state.values?.[k] ?? String(defaults[k])
   const [price, setPrice] = useState(v('price'))
   const [questions, setQuestions] = useState<BookingQuestion[]>(() => {
     try {
@@ -158,6 +162,13 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       return state.values?.lengths ? JSON.parse(state.values.lengths) : defaults.lengths
     } catch {
       return defaults.lengths
+    }
+  })
+  const [reminders, setReminders] = useState<number[]>(() => {
+    try {
+      return state.values?.reminders ? JSON.parse(state.values.reminders) : defaults.reminders
+    } catch {
+      return defaults.reminders
     }
   })
   const [ownHours, setOwnHours] = useState(Boolean(state.values ? state.values.hours : defaults.hours))
@@ -186,7 +197,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="description">Description <span className="text-muted-foreground font-normal">(optional)</span></Label>
-        <textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder="What it’s for, and anything guests should bring." className="border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]" />
+        <textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder="What it’s for, and anything guests should bring." className={textareaClass} />
         {e.description && <p className="text-destructive text-xs">{e.description}</p>}
       </div>
       {hostChoice && <HostPicker choice={hostChoice} values={state.values} error={e.host} />}
@@ -300,6 +311,38 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
         )}
         <QuestionsEditor questions={questions} onChange={setQuestions} locked={Boolean(upgradeTo)} />
         {e.questions && <p className="text-destructive text-xs">{e.questions}</p>}
+      </fieldset>
+      <fieldset className="grid gap-3 rounded-lg border p-4">
+        <legend className="px-1 text-sm font-medium">Reminder emails</legend>
+        <input type="hidden" name="reminders" value={JSON.stringify(reminders)} />
+        {upgradeTo ? (
+          <p className="text-sm">
+            <input type="hidden" name="reminderNote" value={v('reminderNote')} />
+            Guests get a confirmation when they book. Reminding them before it starts is part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link>
+          </p>
+        ) : <>
+          {reminders.length === 0 && <p className="text-sm">Guests won’t be reminded.</p>}
+          {reminders.map((minutes, i) => (
+            <div key={i} className="flex items-center gap-2 text-sm">
+              <select value={minutes} aria-label={`Reminder ${i + 1}`} className={selectClass} onChange={(ev) => setReminders(reminders.map((m, j) => (j === i ? Number(ev.target.value) : m)))}>
+                {[...new Set([...REMINDER_TIMES, minutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m} disabled={m !== minutes && reminders.includes(m)}>{reminderLabel(m)}</option>)}
+              </select>
+              before
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove reminder ${i + 1}`} onClick={() => setReminders(reminders.filter((_, j) => j !== i))}><Trash2 /></Button>
+            </div>
+          ))}
+          {reminders.length < MAX_REMINDERS && (
+            <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => setReminders([...reminders, [1440, 60, 10080].find((m) => !reminders.includes(m))!])}><Plus /> Add a reminder</Button>
+          )}
+          {reminders.length > 0 ? (
+            <div className="grid gap-1.5">
+              <Label htmlFor="reminderNote">Your own words <span className="text-muted-foreground font-normal">(optional)</span></Label>
+              <textarea id="reminderNote" name="reminderNote" defaultValue={v('reminderNote')} rows={2} maxLength={MAX_REMINDER_NOTE} placeholder="What to bring, or where to park." aria-invalid={!!e.reminderNote} className={textareaClass} />
+              {e.reminderNote ? <p className="text-destructive text-xs">{e.reminderNote}</p> : <p className="text-muted-foreground text-xs">Added to each reminder, with the time and place. Guests who book after a reminder’s time has passed don’t get that one.</p>}
+            </div>
+          ) : <input type="hidden" name="reminderNote" value={v('reminderNote')} />}
+        </>}
+        {e.reminders && <p className="text-destructive text-xs">{e.reminders}</p>}
       </fieldset>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="active" defaultChecked={state.values ? state.values.active === 'on' : defaults.active} className="accent-primary size-4" />

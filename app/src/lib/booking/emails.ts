@@ -121,9 +121,10 @@ export function hostMeetingLink(d: CallDetails): EmailMessage {
   return { subject, ...render(subject, [`This booking has its Google Meet link now. We’ve emailed it to ${d.guestName}, so you don’t need to send one.`], detailRows(d)) }
 }
 
-export function guestReminder(d: CallDetails): EmailMessage {
+/** `note` is the host's own words for this event type (D-104). */
+export function guestReminder(d: CallDetails, note?: string | null): EmailMessage {
   const subject = `Reminder: ${d.title} with ${d.businessName}`
-  return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`], detailRows(d), changeButton(d), changeFooter(d), brandOf(d)) }
+  return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`, ...(note ?? '').split('\n').map((line) => line.trim()).filter(Boolean)], detailRows(d), changeButton(d), changeFooter(d), brandOf(d)) }
 }
 
 export function reservationPaymentReminder(d: CallDetails, cutoff: Date | null): EmailMessage {

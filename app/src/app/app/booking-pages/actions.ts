@@ -13,6 +13,7 @@ import { addsQuestions, parseQuestions, questionsSchema } from '@/lib/booking/qu
 import { copySlug, copyTitle } from '@/lib/booking/copies'
 import { addsLengths, lengthOptions, lengthsSchema, parseLengths, type LengthOption } from '@/lib/booking/lengths'
 import { MAX_PLACES, MIN_PLACES } from '@/lib/booking/group'
+import { MAX_REMINDER_NOTE, remindersSchema, remindersToSave } from '@/lib/booking/reminders'
 import { parseDollars } from '@/lib/booking/policy'
 import { canAssignHosts } from '@/lib/roles'
 import { coachOptions, sharedHosts } from './hosts'
@@ -44,10 +45,12 @@ const extraSchema = z.object({
   places: z.number(PLACES).int(PLACES).min(MIN_PLACES, PLACES).max(MAX_PLACES, PLACES).nullable(),
   // Its own hours (D-103): null means the host's usual ones.
   hours: weeklyHoursSchema.min(1, 'Choose at least one day').nullable(),
+  reminders: remindersSchema,
+  reminderNote: z.string().trim().max(MAX_REMINDER_NOTE, `Use at most ${MAX_REMINDER_NOTE} characters`),
 })
 
 function read(formData: FormData) {
-  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'places', 'hours', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
+  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'places', 'hours', 'reminders', 'reminderNote', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
   const active = formData.get('active') === 'on'
   const askNotes = formData.get('askNotes') === 'on'
   // A group event has one length, and everyone books their own place.
@@ -69,7 +72,7 @@ function read(formData: FormData) {
   }
   const questions = json(raw.questions || '[]', null)
   const hours = raw.hours ? json(raw.hours, []) : null
-  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions, lengths, places: group ? Number(raw.places.trim() || Number.NaN) : null, hours })
+  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions, lengths, places: group ? Number(raw.places.trim() || Number.NaN) : null, hours, reminders: json(raw.reminders || '[]', null), reminderNote: raw.reminderNote })
   const errors: FieldErrors = { ...(base.success ? {} : fieldErrors(base.error)), ...(extra.success ? {} : fieldErrors(extra.error)) }
   if (Number.isNaN(price)) errors.priceCents = 'Enter a price like 45 or 45.50'
   if (raw.locationType === 'zoom' && !isZoomConfigured) errors.locationType = 'Zoom isn’t available yet. Choose another option.'
@@ -106,6 +109,8 @@ function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSche
     lengths: d.lengths,
     places: d.places,
     hours: d.hours,
+    reminders: remindersToSave(d.reminders),
+    reminder_note: d.reminderNote || null,
     location_type: d.locationType,
     // Zoom and Google Meet make a link per booking, not a fixed one.
     location_detail: makesOwnLink(d.locationType) ? null : d.locationDetail || null,
@@ -151,14 +156,14 @@ async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pag
 
 /**
  * Plan limits (D-072). On the free plan: one active page, free calls only, no Zoom, no
- * questions of your own (D-083), one length (D-100). When editing, only a
+ * questions of your own (D-083), one length (D-100), no reminders (D-104). When editing, only a
  * change counts, so a page set up before a downgrade keeps working as it is.
  */
-async function planErrors(businessId: string, d: { priceCents: number | null; locationType: string; active: boolean; questions: BookingQuestion[]; lengths: LengthOption[] }, pageId?: string): Promise<{ errors: FieldErrors; message?: string }> {
+async function planErrors(businessId: string, d: { priceCents: number | null; locationType: string; active: boolean; questions: BookingQuestion[]; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string): Promise<{ errors: FieldErrors; message?: string }> {
   const { limits, personal } = await workspacePlan(businessId)
   if (limits.paidCalls && limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
-    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, questions: bookingPagesTable.questions, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
+    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, questions: bookingPagesTable.questions, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
       .from(bookingPagesTable).where(and(eq(bookingPagesTable.id, pageId), eq(bookingPagesTable.businessId, businessId)))
     : []
   const errors: FieldErrors = {}
@@ -167,6 +172,8 @@ async function planErrors(businessId: string, d: { priceCents: number | null; lo
   else if (!limits.paidCalls && d.priceCents !== null && !had.some((o) => o.priceCents === d.priceCents)) errors.priceCents = upgradeMessage('paidCalls', personal)
   if (!limits.zoom && d.locationType === 'zoom' && before?.locationType !== 'zoom') errors.locationType = upgradeMessage('zoom', personal)
   if (!limits.customQuestions && addsQuestions(parseQuestions(before?.questions ?? []), parseQuestions(d.questions))) errors.questions = upgradeMessage('customQuestions', personal)
+  // Nothing is sent on the free plan, so a copy can keep what it had.
+  if (!limits.reminders && d.reminders && (remindersToSave(d.reminders)?.join() !== before?.reminders?.join() || d.reminderNote !== (before?.reminderNote ?? ''))) errors.reminders = upgradeMessage('reminders', personal)
   const message = d.active && !before?.active ? await checkBookingPageLimit(businessId, pageId) ?? undefined : undefined
   return { errors, message }
 }
@@ -233,7 +240,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
 const notAllowed = { message: 'Only its host, an owner or an administrator can change this.' }
 const failed = { message: 'That didn’t work. Try again in a moment.' }
 
-const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'places', 'hours'] as const
+const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'places', 'hours', 'reminders', 'reminder_note'] as const
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {

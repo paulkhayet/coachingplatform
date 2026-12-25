@@ -44,6 +44,7 @@ import { bookingPath } from './links'
 import { NO_MEET_LINK, READY_MADE_NOTE, guestMeetingDetail, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
 import { deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, refundOnCancel, verifyManageToken } from './policy'
+import { DEFAULT_REMINDERS } from './reminders'
 import { type CallDetails, type EmailMessage, familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestReminder, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, invitedEmail, reservationPaymentCancelled, reservationPaymentReminder } from './emails'
 import type { GuestBookingInput } from './schemas'
 
@@ -841,6 +842,7 @@ async function context(bookingId: string) {
       hostName: profiles.fullName,
       hostEmail: profiles.email,
       lengths: bookingPages.lengths,
+      reminderNote: bookingPages.reminderNote,
       // Several people can host together (D-095). The main host comes first.
       hostNames: sql<(string | null)[] | null>`(
         select array_agg(p.full_name order by b.main_booking_id nulls first, p.full_name)
@@ -1449,7 +1451,7 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
     const result = await withinDailyLimit(limit, at, newStart, now, (tx) => tx
       .update(bookings)
       // The guest didn't choose this time, so they can always cancel it for a full refund.
-      .set({ startsAt: newStart, endsAt: newEnd, reminderSentAt: null, ...(host ? { refundCutoffHours: 0 } : {}) })
+      .set({ startsAt: newStart, endsAt: newEnd, ...remindersFrom(newStart, now), ...(host ? { refundCutoffHours: 0 } : {}) })
       // If someone else moved it a moment ago, this person was looking at the old time.
       .where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.startsAt, b.startsAt)))
       .returning(), b.id)
@@ -1747,11 +1749,18 @@ const REMINDERS_PER_RUN = 200
 /** Stop starting new reminders after this long; the next run picks up the rest. */
 const REMINDER_RUN_MS = 45_000
 
+/** For a booking that gets a time now: reminders whose moment has already passed aren't sent. */
+const remindersFrom = (start: Date, now: Date) => ({ reminderSentAt: null, reminderMinutes: Math.max(0, Math.ceil((start.getTime() - now.getTime()) / 60_000)) })
+
+/** Reminders at or beyond this many minutes before the start are done with. Ones from before D-104 went out a day before. */
+const remindedUpTo = sql`coalesce(${bookings.reminderMinutes}, case when ${bookings.reminderSentAt} is not null then ${DEFAULT_REMINDERS[0]}::int end, 2147483647)`
+
 /**
- * Emails a reminder about a day before each call. Run every 15 minutes or so. Each booking is claimed
- * (reminder_sent_at set) just before its own email, so overlapping runs never send twice, and one that
- * can't be sent is let go for the next run instead of being lost (D-079). Calls booked less than a day
- * ahead get no reminder: the confirmation was just sent.
+ * Emails reminders before each call: a day ahead, or when its event type says (D-104). Run every 15 minutes or
+ * so. Each booking is claimed (reminder_minutes set) just before its own email, so overlapping runs never send
+ * twice, and one that can't be sent is let go for the next run instead of being lost (D-079). A reminder whose
+ * moment had passed when they booked isn't sent: they just got the confirmation. If several are due at once,
+ * only the last of them goes out.
  */
 export async function sendDueReminders(now = new Date()) {
   const result = { sent: 0, failed: 0 }
@@ -1761,30 +1770,35 @@ export async function sendDueReminders(now = new Date()) {
     eq(bookings.status, 'confirmed'),
     // A coaching session may have no contact but still have guardians following it in the portal.
     or(isNotNull(bookings.guestEmail), isNotNull(bookings.coachingClientId)),
-    isNull(bookings.reminderSentAt),
     isNull(bookings.mainBookingId),
     or(isNull(bookings.coachingClientId), isNotNull(bookings.creditCoveredAt)),
     gt(bookings.startsAt, now),
-    lte(bookings.startsAt, new Date(now.getTime() + DAY_MS)),
-    sql`coalesce(${bookings.creditCoveredAt}, ${bookings.createdAt}) <= ${bookings.startsAt} - interval '24 hours'`,
+    lte(bookings.startsAt, new Date(now.getTime() + MAX_LOOKAHEAD_DAYS * DAY_MS)),
     // Reminder emails are a paid-plan feature (D-072). Free bookings stay unclaimed, so a business
     // that upgrades before the call still gets its reminder sent.
     onPaidPlan(bookings.businessId),
   )
-  const waiting = await db.select({ id: bookings.id }).from(bookings).where(due).orderBy(bookings.startsAt, bookings.id).limit(REMINDERS_PER_RUN)
+  const minutes = sql<number>`(select min(r.minutes) from unnest(coalesce(${bookingPages.reminders}, array[${DEFAULT_REMINDERS[0]}::int])) as r(minutes)
+    where r.minutes < ${remindedUpTo}
+      and ${bookings.startsAt} - r.minutes * interval '1 minute' <= ${now.toISOString()}::timestamptz
+      and ${bookings.startsAt} - r.minutes * interval '1 minute' >= coalesce(${bookings.creditCoveredAt}, ${bookings.createdAt}))`
+  const waiting = await db.select({ id: bookings.id, startsAt: bookings.startsAt, minutes, before: { reminderSentAt: bookings.reminderSentAt, reminderMinutes: bookings.reminderMinutes } })
+    .from(bookings).leftJoin(bookingPages, eq(bookingPages.id, bookings.bookingPageId))
+    .where(and(due, sql`${minutes} is not null`)).orderBy(bookings.startsAt, bookings.id).limit(REMINDERS_PER_RUN)
   const stopAt = Date.now() + REMINDER_RUN_MS
-  for (const { id } of waiting) {
+  for (const { id, startsAt, minutes, before } of waiting) {
     if (Date.now() > stopAt) break
-    const [claimed] = await db.update(bookings).set({ reminderSentAt: now }).where(and(eq(bookings.id, id), due)).returning({ startsAt: bookings.startsAt })
+    const [claimed] = await db.update(bookings).set({ reminderSentAt: now, reminderMinutes: minutes })
+      .where(and(eq(bookings.id, id), due, eq(bookings.startsAt, startsAt), sql`${minutes}::int < ${remindedUpTo}`)).returning({ startsAt: bookings.startsAt })
     if (!claimed) continue
     let failed = 0
     try {
       const c = await context(id)
       // Cancelled or moved in the last moment. Moving it makes it due again when the time comes.
       if (!c || c.booking.status !== 'confirmed' || c.booking.startsAt.getTime() !== claimed.startsAt.getTime()) continue
-      const key = `remind:${id}:${claimed.startsAt.getTime()}`
+      const key = `remind:${id}:${claimed.startsAt.getTime()}:${minutes}`
       if (c.booking.guestEmail) {
-        const delivery = await deliverEmail(c.booking.guestEmail, guestReminder(details(c, true)), { replyTo: c.hostEmail, idempotencyKey: key })
+        const delivery = await deliverEmail(c.booking.guestEmail, guestReminder(details(c, true), c.reminderNote), { replyTo: c.hostEmail, idempotencyKey: key })
         if (delivery === 'sent') result.sent++
         if (delivery === 'failed') failed++
       }
@@ -1798,7 +1812,7 @@ export async function sendDueReminders(now = new Date()) {
     if (!failed) continue
     result.failed++
     // Anyone who did get theirs won't get it again: each email has its own key.
-    await db.update(bookings).set({ reminderSentAt: null }).where(and(eq(bookings.id, id), eq(bookings.reminderSentAt, now)))
+    await db.update(bookings).set(before).where(and(eq(bookings.id, id), eq(bookings.reminderSentAt, now), eq(bookings.reminderMinutes, minutes)))
   }
   return result
 }

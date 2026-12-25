@@ -234,7 +234,7 @@ export async function moveCoachingSession(db: AdminDb, actor: Actor, id: string,
       throw new CoachingSessionError('An unpaid reservation can only be moved before its payment cutoff and to a time outside the cutoff.')
     }
     await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, booking.hostUserId), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places)))
-    const [moved] = await tx.update(bookings).set({ startsAt: start, endsAt: new Date(start.getTime() + context.durationMinutes * 60_000), reminderSentAt: null, paymentReminderSentAt: null })
+    const [moved] = await tx.update(bookings).set({ startsAt: start, endsAt: new Date(start.getTime() + context.durationMinutes * 60_000), reminderSentAt: null, reminderMinutes: null, paymentReminderSentAt: null })
       .where(eq(bookings.id, id)).returning()
     const { coveredIds } = booking.creditCoveredAt ? { coveredIds: [] } : await allocateCoverage(tx, {
       businessId: actor.businessId, clientId: context.clientId, periodId: context.periodId,

@@ -20,6 +20,7 @@ import { bookingPath, embedCode } from '@/lib/booking/links'
 import { EmbedCode } from './embed-code'
 import { parseLengths } from '@/lib/booking/lengths'
 import { parseQuestions } from '@/lib/booking/questions'
+import { DEFAULT_REMINDERS } from '@/lib/booking/reminders'
 import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
@@ -50,6 +51,8 @@ type Row = {
   allow_others: boolean
   places: number | null
   hours: unknown
+  reminders: number[] | null
+  reminder_note: string | null
   host_membership_id: string | null
   needs_everyone: boolean
   archived_at: string | null
@@ -104,6 +107,8 @@ export default async function EditBookingPage({ params, searchParams }: { params
     allowOthers: p.allow_others,
     places: String(p.places ?? ''),
     hours: p.hours === null ? null : parseWeeklyHours(p.hours),
+    reminders: p.reminders ?? DEFAULT_REMINDERS,
+    reminderNote: p.reminder_note ?? '',
   }
   const paymentsReady = Boolean(await paymentAccount(business.id))
   // A personal account has one host: its owner.

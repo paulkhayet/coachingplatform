@@ -45,7 +45,7 @@ export interface PlanLimits {
   zoom: boolean
   /** Clients, packages and credits, client files. */
   clients: boolean
-  /** Reminder emails to guests before their call (confirmations are sent on every plan). */
+  /** Reminder emails to guests, when and with what words the host chooses (D-104). Confirmations are sent on every plan. */
   reminders: boolean
   /** The team dashboard (D-074): intake, assignments, the attention queue and finances. */
   teamDashboard: boolean
@@ -78,7 +78,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     ...(personal ? [] : [{ feature: 'Event types shared by several people', free: 'No', paid: 'Yes, guests get whoever is free' }]),
     { feature: 'Charging for bookings, with your own Stripe', free: 'No', paid: 'Yes, and we take no cut' },
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
-    { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations and day-before reminders' },
+    { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
     { feature: 'Your own questions for guests', free: 'No', paid: 'Yes' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
@@ -89,6 +89,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
 const BLOCKED = {
   bookingPages: ['The free plan includes one active event type.', 'Turn the other one off, save this one turned off,'],
   customQuestions: ['Your own questions are part of {plan}.', 'Remove them to save,'],
+  reminders: ['Reminder emails are part of {plan}.', 'Leave them as they were to save,'],
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
   paidCalls: ['Charging for bookings is part of {plan}.', 'Remove the price to save,'],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],

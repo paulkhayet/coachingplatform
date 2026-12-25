@@ -17,7 +17,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - D-102
 - [x] 5. **Different hours for different event types.** An event type uses the host's usual hours, or hours of its own, such as sales calls only in the mornings. Time off, hours for one date and busy calendars still apply.
   - D-103
-- [ ] 6. **Reminders the host controls** (Pro and Team). For each event type: when reminders go out, up to three, and a few words of the host's own. The day-before reminder stays the default. None is sent twice, or for a time that's already passed when they book.
+- [x] 6. **Reminders the host controls** (Pro and Team). For each event type: when reminders go out, up to three, and a few words of the host's own. The day-before reminder stays the default. None is sent twice, or for a time that's already passed when they book.
+  - D-104
 - [ ] 7. **Approve bookings first.** An event type can ask the host to say yes. A request holds the time, the guest is told it isn't confirmed yet, and the host accepts or declines from the app or the email. Requests nobody answers run out before the meeting, and the guest is told. On paid event types nobody is charged for a request that's declined or runs out.
 - [ ] 8. **Book for a guest.** The host adds a booking themselves, for example after a phone call, by picking a free time and entering the guest's name and email. The guest gets the usual confirmation and can move or cancel it. The host isn't asked to pay.
 - [ ] 9. **Pre-filled links.** `?name=` and `?email=` on a booking link or embed fill in the guest's details, which they can still change. Nothing is booked or sent until they press the button.
@@ -62,7 +63,10 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - Group events have one length, no "bring others", and at most 50 places. The same person can book more than one place (up to the usual three upcoming bookings), so a parent can book two children with one email address.
 - With Google Meet, group guests aren't on the Google event (it would show them each other), so they ask to join and the host lets them in. The form says so.
 - Hours for one event type: on a date with its own hours, the event type is open only where the two overlap. The other choice was letting the date win, but that would offer a mornings-only call in the afternoon.
+- Reminders are chosen from a list (30 minutes, 1, 2, 4 or 12 hours, 1, 2 or 3 days, a week) instead of typing any number. The schedule runs every 15 minutes, so nothing shorter than 30 minutes is offered.
+- The host’s words are one note per event type, added to every reminder for it, up to 500 characters.
 
 ## Noticed
 
 - Event types that only the removed person hosted are turned off, not handed over. The owner can turn them back on by picking another host. (From the last list.)
+- Before D-104, moving a booking to a time less than a day away sent a “day before” reminder minutes after the “new time” email. That’s fixed as part of it.
