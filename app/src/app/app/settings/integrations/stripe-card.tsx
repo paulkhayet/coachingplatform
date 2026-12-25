@@ -10,7 +10,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManagePayments, canSeePayments } from '@/lib/roles'
 import { paymentsStatus } from '@/lib/payments'
-import { isStripeConfigured } from '@/lib/stripe/server'
+import { isStripeConfigured, stripeLivemode } from '@/lib/stripe/server'
 import { PAYMENTS_PATH, refreshStripeAccount } from '@/lib/stripe/connect'
 import { PLAN_PATH } from '@/lib/settings-paths'
 import { connectStripe } from '../payments/actions'
@@ -45,7 +45,8 @@ export async function StripeCard({ returned, error }: { returned?: string; error
 
   const canManage = canManagePayments(membership)
   const supabase = await createClient()
-  const load = async () => (await supabase.from('stripe_accounts').select(columns).eq('business_id', business.id).maybeSingle<Row>()).data
+  // An account connected in the other mode counts as not connected (D-122).
+  const load = async () => (await supabase.from('stripe_accounts').select(columns).eq('business_id', business.id).eq('livemode', stripeLivemode).maybeSingle<Row>()).data
   let row = await load()
   // Coming back from Stripe: fetch the latest status now rather than waiting for the webhook.
   if (returned && row && canManage && isStripeConfigured) {

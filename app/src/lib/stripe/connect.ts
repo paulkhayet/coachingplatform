@@ -1,5 +1,5 @@
 import 'server-only'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
 import { stripeAccounts, type StripeAccountRow } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
@@ -13,15 +13,21 @@ import { stripe, stripeLivemode } from './server'
 
 export const PAYMENTS_PATH = '/app/settings/payments'
 
+/**
+ * The business's Stripe account, if it was connected in the mode the site is in now. Our live key can't use an
+ * account made with the test key, or the other way round, so that one counts as not connected (D-122).
+ */
 export async function getStripeAccount(businessId: string): Promise<StripeAccountRow | undefined> {
-  const [row] = await adminDb().select().from(stripeAccounts).where(eq(stripeAccounts.businessId, businessId)).limit(1)
+  const [row] = await adminDb().select().from(stripeAccounts)
+    .where(and(eq(stripeAccounts.businessId, businessId), eq(stripeAccounts.livemode, stripeLivemode))).limit(1)
   return row
 }
 
 /**
  * The business's connected account, created on first use. A Standard-style account: the business uses
  * the full Stripe Dashboard, pays Stripe's fees on its direct charges, and Stripe collects its details
- * and covers losses. A business that disconnected us gets a fresh account.
+ * and covers losses. A business that disconnected us gets a fresh account, and so does one that only
+ * connected in the other mode (it replaces that one).
  */
 export async function getOrCreateConnectedAccount(ws: Workspace): Promise<string> {
   const existing = await getStripeAccount(ws.business.id)

@@ -14,6 +14,7 @@ import { canManagePayments, canManageTeam } from '@/lib/roles'
 import { siteUrl } from '@/lib/env'
 import { bookingPath } from '@/lib/booking/links'
 import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
+import { stripeLivemode } from '@/lib/stripe/server'
 import { zoomForHost } from '@/lib/zoom/server'
 import { workspacePlan } from '@/lib/billing/server'
 import { placesTaken } from '@/lib/booking/group'
@@ -80,7 +81,7 @@ export default async function TodayPage() {
       .returns<Call[]>(),
     mine().lt('starts_at', endOfToday.toISOString()),
     mine().lt('starts_at', inAWeek.toISOString()),
-    managesPayments ? supabase.from('stripe_accounts').select('charges_enabled, disconnected_at').eq('business_id', business.id).maybeSingle<{ charges_enabled: boolean; disconnected_at: string | null }>() : Promise.resolve({ data: null }),
+    managesPayments ? supabase.from('stripe_accounts').select('charges_enabled, disconnected_at').eq('business_id', business.id).eq('livemode', stripeLivemode).maybeSingle<{ charges_enabled: boolean; disconnected_at: string | null }>() : Promise.resolve({ data: null }),
     isOwner ? supabase.from('memberships').select('id', { count: 'exact', head: true }).eq('business_id', business.id).eq('status', 'active') : Promise.resolve({ count: 0 }),
     isOwner ? supabase.from('invitations').select('id', { count: 'exact', head: true }).eq('business_id', business.id).is('accepted_at', null) : Promise.resolve({ count: 0 }),
     googleOpen ? lookupConnection(user.id) : Promise.resolve({ connection: undefined, failed: false }),

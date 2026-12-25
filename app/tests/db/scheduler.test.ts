@@ -2,10 +2,12 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { acceptRequest, afterConfirmed, answerUrl, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, checkoutForRequest, closeRequest, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, requestFromLink, rescheduleBooking, retryCalendarChanges, retryZoomChanges, sendDueReminders, tellLapsedRequests, timesToBook, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { acceptRequest, afterConfirmed, answerUrl, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, checkoutForRequest, closeRequest, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, paymentAccount, releaseHold, releaseMember, requestFromLink, rescheduleBooking, retryCalendarChanges, retryZoomChanges, sendDueReminders, tellLapsedRequests, timesToBook, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
 import { allow } from '@/lib/rate-limit'
+import { getOrCreateConnectedAccount, getStripeAccount } from '@/lib/stripe/connect'
+import type { Workspace } from '@/lib/workspace'
 import { ZoomReconnectNeeded, saveZoomConnection } from '@/lib/zoom/server'
 import { bookAction } from '@/app/b/[business]/[page]/actions'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
@@ -21,13 +23,16 @@ const outside = vi.hoisted(() => {
     busyTimes: vi.fn(async (..._args: unknown[]) => [] as { start: Date; end: Date }[]),
     sendEmail: vi.fn(async (..._args: unknown[]) => true), deliverEmail: vi.fn(async (..._args: unknown[]) => 'sent'),
     checkout: vi.fn(async (..._args: unknown[]) => ({ id: 'cs_embed', url: 'https://checkout.stripe.com/c/pay/cs_embed' })), setCookie: vi.fn(), refund: vi.fn(),
+    newAccount: vi.fn(async (..._args: unknown[]) => ({ id: 'acct_live', details_submitted: false, charges_enabled: false, payouts_enabled: false })),
     openPage: vi.fn(async (..._args: unknown[]) => ({ status: 'open', payment_status: 'unpaid', url: 'https://checkout.stripe.com/c/pay/again' })), closePage: vi.fn(),
   }
 })
 vi.mock('@/lib/google/calendar', async (original) => ({ ...(await original<object>()), createBookingEvent: outside.createBookingEvent, updateBookingEvent: outside.updateBookingEvent, deleteBookingEvent: outside.deleteBookingEvent, busyTimes: outside.busyTimes, recentBusyTimes: outside.busyTimes }))
 vi.mock('@/lib/zoom/server', async (original) => ({ ...(await original<object>()), createZoomMeeting: outside.createZoomMeeting, updateZoomMeeting: outside.updateZoomMeeting, deleteZoomMeeting: outside.deleteZoomMeeting }))
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outside.sendEmail, deliverEmail: outside.deliverEmail }))
-vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripe: () => ({ checkout: { sessions: { create: outside.checkout, retrieve: outside.openPage, expire: outside.closePage } }, refunds: { create: outside.refund } }) }))
+/** Whether the site has Stripe’s live key (D-122). */
+const site = vi.hoisted(() => ({ live: false }))
+vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), get stripeLivemode() { return site.live }, stripe: () => ({ accounts: { create: outside.newAccount }, checkout: { sessions: { create: outside.checkout, retrieve: outside.openPage, expire: outside.closePage } }, refunds: { create: outside.refund } }) }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ set: outside.setCookie }) }))
 
 describe.skipIf(!DB_URL)('scheduler', () => {
@@ -865,6 +870,50 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect((await ask(start.toISOString(), '60')).payUrl).toContain('stripe.com')
       expect(outside.checkout.mock.lastCall![0]).toMatchObject({ line_items: [{ price_data: { unit_amount: 9000, product_data: { description: 'Lou Long · 60 minutes' } } }] })
       expect((await sql`SELECT price_cents FROM public.bookings WHERE business_id = ${lou.account}`)[0].price_cents).toBe(9000)
+    })
+  })
+
+  describe('going live with Stripe (D-122)', () => {
+    let tess: Person
+    beforeAll(async () => {
+      tess = await person('Tess Mode')
+      await sql`UPDATE public.booking_pages SET price_cents = 2500 WHERE id = ${tess.page}`
+      await sql`INSERT INTO public.stripe_accounts (business_id, stripe_account_id, livemode, details_submitted, charges_enabled, payouts_enabled) VALUES (${tess.account}, 'acct_tess_test', false, true, true, true)`
+    })
+    afterEach(() => { site.live = false })
+    const connect = () => getOrCreateConnectedAccount({ business: { id: tess.account, name: 'Tess Mode' }, user: { email: tess.email } } as unknown as Workspace)
+    const row = async () => (await sql`SELECT stripe_account_id, livemode, charges_enabled, payouts_enabled, details_submitted FROM public.stripe_accounts WHERE business_id = ${tess.account}`)[0]
+
+    it('uses a test connection only while the site is in test mode', async () => {
+      expect(await paymentAccount(tess.account)).toBe('acct_tess_test')
+      expect(await connect()).toBe('acct_tess_test')
+      site.live = true
+      expect(await getStripeAccount(tess.account)).toBeUndefined()
+      expect(await paymentAccount(tess.account)).toBeNull()
+      expect(outside.newAccount).not.toHaveBeenCalled()
+    })
+
+    it('doesn’t take a paid booking through a test connection once it’s live', async () => {
+      site.live = true
+      const { page } = (await findPublicPage(tess.slug, tess.pageSlug))!
+      const [start] = (await availableStarts(page, new Date(), new Date(Date.now() + 14 * 24 * 3600_000))).starts
+      const form = new FormData()
+      for (const [k, v] of Object.entries({ start: start.toISOString(), timezone: 'UTC', name: 'Gus', email: 'gus@example.com' })) form.set(k, v)
+      const result = await bookAction(tess.slug, tess.pageSlug, true, {}, form)
+      expect(result.message).toBe('This can’t be booked online right now. Please contact the host.')
+      expect(outside.checkout).not.toHaveBeenCalled()
+      expect(await sql`SELECT id FROM public.bookings WHERE business_id = ${tess.account}`).toHaveLength(0)
+    })
+
+    it('makes a live account to replace it, which takes payments once Stripe says so', async () => {
+      site.live = true
+      expect(await connect()).toBe('acct_live')
+      expect(await row()).toEqual({ stripe_account_id: 'acct_live', livemode: true, charges_enabled: false, payouts_enabled: false, details_submitted: false })
+      expect(await paymentAccount(tess.account)).toBeNull()
+      await sql`UPDATE public.stripe_accounts SET charges_enabled = true WHERE business_id = ${tess.account}`
+      expect(await paymentAccount(tess.account)).toBe('acct_live')
+      expect(await connect()).toBe('acct_live')
+      expect(outside.newAccount).toHaveBeenCalledTimes(1)
     })
   })
 

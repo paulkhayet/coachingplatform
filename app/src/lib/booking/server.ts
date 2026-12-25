@@ -18,7 +18,6 @@ import {
   oldBusinessLinks,
   oldPageLinks,
   profiles,
-  stripeAccounts,
   type Booking,
   type WeeklyWindow,
   type BookingAnswer,
@@ -36,6 +35,7 @@ import { unpaidDeadline } from '@/lib/clients/credits'
 import { cancelCoachingForDepartedHost, cancelUnpaidReservation } from '@/lib/clients/sessions'
 import { bookingEventId, busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
 import { getConnection } from '@/lib/google/server'
+import { getStripeAccount } from '@/lib/stripe/connect'
 import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
 import { createZoomMeeting, deleteZoomMeeting, getZoomConnection, updateZoomMeeting } from '@/lib/zoom/server'
@@ -190,7 +190,7 @@ export async function listPublicPages(businessSlug: string) {
 
 /** The business's connected Stripe account, if it can take card payments right now. */
 export async function paymentAccount(businessId: string): Promise<string | null> {
-  const [row] = await adminDb().select().from(stripeAccounts).where(eq(stripeAccounts.businessId, businessId)).limit(1)
+  const row = await getStripeAccount(businessId)
   return row && !row.disconnectedAt && row.chargesEnabled ? row.stripeAccountId : null
 }
 
