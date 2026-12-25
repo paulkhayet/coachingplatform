@@ -24,6 +24,8 @@ export interface CallDetails {
   others?: string[]
   location?: string | null
   manageUrl?: string
+  /** A place at a group event (D-102), which guests can give up but not move. */
+  cancelOnly?: boolean
   /** e.g. "$45 paid" */
   paymentLine?: string
   /** The business's public logo (D-071), shown at the top of the email. */
@@ -88,13 +90,15 @@ function detailRows(d: CallDetails): [string, string][] {
 
 const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.logoUrl, hideBranding: d.hideBranding })
 
-const changeFooter = (d: CallDetails) => (d.manageUrl ? 'You can reschedule or cancel with the button above until it starts. Reply to this email to reach the host.' : 'Reply to this email to reach the host.')
+const changeFooter = (d: CallDetails) => (d.manageUrl ? `You can ${d.cancelOnly ? 'cancel your place' : 'reschedule or cancel'} with the button above until it starts. Reply to this email to reach the host.` : 'Reply to this email to reach the host.')
+/** The button that opens the guest's own booking page. */
+const changeButton = (d: CallDetails) => (d.manageUrl ? { label: d.cancelOnly ? 'Cancel your place' : 'Reschedule or cancel', url: d.manageUrl } : undefined)
 /** For emails that carry a calendar file: what it's for. */
 const fileFooter = (d: CallDetails) => (d.calendarFile ? ' If this isn’t on your calendar yet, open the attached file to add it.' : '')
 
 export function guestConfirmation(d: CallDetails): EmailMessage {
   const subject = `Booked: ${d.title} with ${d.businessName}`
-  return { subject, ...render(`You’re booked, ${d.guestName}`, [`Your ${d.title} with ${d.businessName} is confirmed.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
+  return { subject, ...render(`You’re booked, ${d.guestName}`, [`Your ${d.title} with ${d.businessName} is confirmed.`], detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
 /** `host` when it was the host's side that moved it (D-088). */
@@ -103,13 +107,13 @@ export function guestRescheduled(d: CallDetails, host?: { note?: string; paid: b
   const lines = [host ? `${d.hostName} moved your ${d.title} with ${d.businessName} to a new time.` : `Your ${d.title} with ${d.businessName} has moved.`]
   if (host?.note) lines.push(`Message from ${d.hostName}: “${host.note}”`)
   if (host) lines.push(`If this doesn’t suit you, use the button below to pick another time or cancel${host.paid ? ' for a full refund' : ''}.`)
-  return { subject, ...render('Your booking has a new time', lines, detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
+  return { subject, ...render('Your booking has a new time', lines, detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
 /** Their link wasn't ready when they booked (D-092). */
 export function guestMeetingLink(d: CallDetails): EmailMessage {
   const subject = `Your meeting link: ${d.title} with ${d.businessName}`
-  return { subject, ...render('Here’s your meeting link', [`Use the link below to join your ${d.title} with ${d.businessName}.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
+  return { subject, ...render('Here’s your meeting link', [`Use the link below to join your ${d.title} with ${d.businessName}.`], detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
 export function hostMeetingLink(d: CallDetails): EmailMessage {
@@ -119,7 +123,7 @@ export function hostMeetingLink(d: CallDetails): EmailMessage {
 
 export function guestReminder(d: CallDetails): EmailMessage {
   const subject = `Reminder: ${d.title} with ${d.businessName}`
-  return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`], detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d), brandOf(d)) }
+  return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`], detailRows(d), changeButton(d), changeFooter(d), brandOf(d)) }
 }
 
 export function reservationPaymentReminder(d: CallDetails, cutoff: Date | null): EmailMessage {
@@ -180,8 +184,8 @@ export function guestNewHost(d: CallDetails, was: { host: string; paid: boolean;
   const subject = `${was.together ? 'Change of hosts' : 'New host'}: ${d.title} with ${d.businessName}`
   const lines = [`${was.host} can’t make your ${d.title} with ${d.businessName}, ${was.together ? `but ${d.hostName} will still meet you` : `so ${d.hostName} will meet you instead`}. The time hasn’t changed.`]
   if (was.googleInvited) lines.push(`Google Calendar may tell you that ${was.host}’s invitation is cancelled. Your booking is still on.`)
-  lines.push(`If this doesn’t suit you, use the button below to pick another time or cancel${was.paid ? ' for a full refund' : ''}.`)
-  return { subject, ...render(was.together ? 'A change to who you’re meeting' : 'Your booking has a new host', lines, detailRows(d), d.manageUrl ? { label: 'Reschedule or cancel', url: d.manageUrl } : undefined, changeFooter(d) + fileFooter(d), brandOf(d)) }
+  lines.push(`If this doesn’t suit you, use the button below to ${d.cancelOnly ? 'cancel' : 'pick another time or cancel'}${was.paid ? ' for a full refund' : ''}.`)
+  return { subject, ...render(was.together ? 'A change to who you’re meeting' : 'Your booking has a new host', lines, detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
 export function hostHandedOver(d: CallDetails & { guestEmail: string | null; extras: [string, string][] }, was: { host: string; checkLocation: boolean }): EmailMessage {
@@ -197,11 +201,12 @@ export function hostLeftBooking(d: CallDetails, was: { host: string }): EmailMes
   return { subject, ...render(subject, [`${was.host} has left ${d.businessName}. This booking goes ahead without them, and we’ve told ${d.guestName}.`], detailRows(d), undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
 }
 
-export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: 'session' | 'booking'; /** One of several people hosting it, or an owner, cancelled it (D-095). */ cancelledByTeam?: boolean }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
+export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: 'session' | 'booking'; /** One of several people hosting it, or an owner, cancelled it (D-095). */ cancelledByTeam?: boolean; /** For a group event (D-102): "3 of 10", or "none" when that was the last guest. */ placesTaken?: string }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
   const subject = `${change === 'cancelled' ? 'Cancelled' : 'Rescheduled'}: ${d.title} with ${d.guestName}`
   const lines = [change === 'cancelled' && d.cancelledByTeam ? `Someone at ${d.businessName} cancelled this booking, and we’ve told ${d.guestName}.` : change === 'cancelled' ? `${d.guestName} cancelled their ${d.title}.` : d.staffMoved === 'session' ? 'This coaching session was moved to a new time.' : d.staffMoved ? 'This booking was moved to a new time.' : `${d.guestName} moved their ${d.title} to a new time.`]
   if (refund === 'full') lines.push('They were refunded in full automatically.')
   if (refund === 'none') lines.push('It was after the refund cutoff, so no refund was made.')
+  if (d.placesTaken) lines.push(d.placesTaken === 'none' ? 'Nobody else had a place, so this time is free again.' : `It’s still on for everyone else: ${d.placesTaken} places are taken.`)
   return { subject, ...render(subject, lines, [...detailRows(change === 'cancelled' ? { ...d, location: undefined } : d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName]]) }
 }
 

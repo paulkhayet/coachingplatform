@@ -33,6 +33,7 @@ type Row = {
   host_membership_id: string | null
   needs_everyone: boolean
   archived_at: string | null
+  places: number | null
 }
 
 const locationLabels = { google_meet: 'Google Meet', video_link: 'Video call', zoom: 'Zoom', phone: 'Phone call', in_person: 'In person' } satisfies Record<Row['location_type'], string>
@@ -54,7 +55,7 @@ function BookingPageCard({ page, host, publicPath, canEdit, showPrice }: { page:
         {canEdit && showPrice && (
           <div className="flex flex-wrap items-baseline gap-1.5">
             <span className="text-2xl font-semibold tracking-tight tabular-nums">{priceText(options(page)) ?? 'Free'}</span>
-            {page.price_cents !== null && <span className="text-muted-foreground text-sm">/ booking</span>}
+            {page.price_cents !== null && <span className="text-muted-foreground text-sm">/ {page.places ? 'guest' : 'booking'}</span>}
           </div>
         )}
         <dl className="bg-muted/60 grid grid-cols-2 gap-3 rounded-lg px-3 py-2.5">
@@ -66,6 +67,10 @@ function BookingPageCard({ page, host, publicPath, canEdit, showPrice }: { page:
             <dt className="text-muted-foreground text-xs">Meeting type</dt>
             <dd className="mt-0.5 text-sm font-medium">{locationLabels[page.location_type]}</dd>
           </div>
+          {page.places && <div className="col-span-2">
+            <dt className="text-muted-foreground text-xs">Group event</dt>
+            <dd className="mt-0.5 text-sm font-medium">Up to {page.places} guests at a time</dd>
+          </div>}
           {host && <div className="col-span-2">
             <dt className="text-muted-foreground text-xs">Host</dt>
             <dd className="mt-0.5 text-sm font-medium break-words">{host}</dd>
@@ -98,7 +103,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const supabase = await createClient()
   const [{ data: all, error }, coaches, shared, { archived: justArchived }] = await Promise.all([
     supabase.from('booking_pages')
-      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at')
+      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places')
       .eq('business_id', business.id)
       .order('created_at')
       .returns<Row[]>(),

@@ -24,6 +24,8 @@ export interface PageDefaults {
   questions: BookingQuestion[]
   askNotes: boolean
   allowOthers: boolean
+  /** How many guests can take the same time, as typed; blank means one at a time (D-102). */
+  places: string
 }
 
 export const NEW_PAGE: PageDefaults = {
@@ -45,4 +47,5 @@ export const NEW_PAGE: PageDefaults = {
   questions: [],
   askNotes: true,
   allowOthers: false,
+  places: '',
 }

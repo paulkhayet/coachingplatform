@@ -94,7 +94,7 @@ export const loadCoachLoads = cache(async (businessId: string): Promise<CoachLoa
     db.select({ coachId: coachingClients.coachMembershipId, n: sql<number>`count(*)::int` }).from(coachingClients)
       .where(and(eq(coachingClients.businessId, businessId), isNotNull(coachingClients.coachMembershipId))).groupBy(coachingClients.coachMembershipId),
     db.select({ coachId: bookings.hostMembershipId, n: sql<number>`count(*)::int` }).from(bookings)
-      .where(and(eq(bookings.businessId, businessId), eq(bookings.status, 'confirmed'), lt(bookings.endsAt, now), gt(bookings.endsAt, new Date(now.getTime() - 30 * DAY_MS)))).groupBy(bookings.hostMembershipId),
+      .where(and(eq(bookings.businessId, businessId), eq(bookings.status, 'confirmed'), isNull(bookings.sessionId), lt(bookings.endsAt, now), gt(bookings.endsAt, new Date(now.getTime() - 30 * DAY_MS)))).groupBy(bookings.hostMembershipId),
     db.select({ userId: googleCalendarConnections.userId, status: googleCalendarConnections.status }).from(googleCalendarConnections).where(inArray(googleCalendarConnections.userId, userIds)),
   ])
   const minutes = (list: Interval[]) => list.reduce((sum, i) => sum + Math.max(0, Math.min(i.end.getTime(), to.getTime()) - Math.max(i.start.getTime(), now.getTime())), 0) / 60_000
@@ -184,8 +184,9 @@ export async function loadFinanceFacts(business: { id: string; timezone: string 
   const [sessions, periods, payments, rates, members] = await Promise.all([
     db.select({ id: bookings.id, coachId: bookings.hostMembershipId, title: bookings.title, who: bookings.guestName, startsAt: bookings.startsAt, endsAt: bookings.endsAt,
       status: bookings.status, cancelledAt: bookings.cancelledAt, priceCents: bookings.priceCents, paymentStatus: bookings.paymentStatus, paidAt: bookings.paidAt,
-      stripeFeeCents: bookings.stripeFeeCents, periodId: bookings.creditPeriodId, creditUnits: bookings.creditUnits, attendedAt: bookings.attendedAt, creditOutcome: bookings.creditCancellationOutcome })
-      .from(bookings).where(and(eq(bookings.businessId, business.id), inArray(bookings.status, ['confirmed', 'cancelled']),
+      stripeFeeCents: bookings.stripeFeeCents, periodId: bookings.creditPeriodId, creditUnits: bookings.creditUnits, attendedAt: bookings.attendedAt, groupId: bookings.sessionId, creditOutcome: bookings.creditCancellationOutcome })
+      // A group session's guests are counted, rather than the session's own row (D-102).
+      .from(bookings).where(and(eq(bookings.businessId, business.id), isNull(bookings.places), inArray(bookings.status, ['confirmed', 'cancelled']),
         or(gte(bookings.endsAt, since), gte(bookings.paidAt, since), gte(bookings.cancelledAt, since)))),
     loadPeriods(business.id),
     db.select({ id: clientCreditPayments.id, periodId: clientCreditPayments.periodId, amountCents: clientCreditPayments.amountCents, receivedOn: clientCreditPayments.receivedOn, method: clientCreditPayments.method,

@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq, gt, inArray, lte, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import {
   bookings, businesses, clientGuardians, coachingClients, inquiries, inquiryEvents, intakeSettings, memberships, profiles,
@@ -222,7 +222,7 @@ export async function reserveFirstCall(db: AdminDb, actor: Actor, id: string, in
     const { coachId, hostUserId } = await firstCallChecks(tx, inquiry, now)
     if (input.startsAt <= now) throw new IntakeError('Choose a time in the future.')
     // Free up times held by guests who never finished paying, so they don't block this call.
-    await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, hostUserId), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now)))
+    await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, hostUserId), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places)))
     const answers: BookingAnswer[] = [{ questionId: 'student', label: 'Student', value: inquiry.studentName }]
     if (inquiry.studentGrade) answers.push({ questionId: 'grade', label: 'Grade', value: inquiry.studentGrade })
     if (inquiry.subjects.length) answers.push({ questionId: 'subjects', label: 'Subjects', value: inquiry.subjects })

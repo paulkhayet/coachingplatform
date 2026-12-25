@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { eq, or } from 'drizzle-orm'
+import { eq, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { adminDb } from '@/db/server'
 import { bookings } from '@/db/schema'
@@ -20,8 +20,8 @@ export interface HostChangeState {
 async function bookingToChange(id: string) {
   const { user, workspaces } = await requireWorkspace()
   if (!z.uuid().safeParse(id).success) return null
-  // Any of the people hosting it can (D-095).
-  const rows = await adminDb().select({ businessId: bookings.businessId, hostUserId: bookings.hostUserId, endsAt: bookings.endsAt }).from(bookings).where(or(eq(bookings.id, id), eq(bookings.mainBookingId, id)))
+  // Any of the people hosting it can (D-095), and for a guest's place, anyone hosting its group session (D-102).
+  const rows = await adminDb().select({ businessId: bookings.businessId, hostUserId: bookings.hostUserId, endsAt: bookings.endsAt }).from(bookings).where(or(eq(bookings.id, id), eq(bookings.mainBookingId, id), eq(bookings.mainBookingId, sql`(select b.session_id from public.bookings b where b.id = ${id}::uuid)`)))
   return rows.length ? { user, allowed: rows.some((b) => canChangeBooking(user, workspaces, b)), over: rows[0].endsAt <= new Date() } : null
 }
 

@@ -637,6 +637,8 @@ export const bookingPages = pgTable(
     askNotes: boolean('ask_notes').notNull().default(true),
     /** Guests can bring other people along (D-101). */
     allowOthers: boolean('allow_others').notNull().default(false),
+    // Group events (D-102): how many guests can take the same time. Null means one at a time.
+    places: integer('places'),
     // Put away by its owner (D-082): off, and out of the way, but its bookings and link are kept.
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -648,6 +650,7 @@ export const bookingPages = pgTable(
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
     check('booking_pages_questions_array', sql`jsonb_typeof(${t.questions}) = 'array'`),
+    check('booking_pages_places', sql`${t.places} is null or (${t.places} between 2 and 50 and ${t.lengths} = '[]'::jsonb)`),
     check('booking_pages_lengths_array', sql`jsonb_typeof(${t.lengths}) = 'array'`),
     uniqueIndex('booking_pages_business_slug_key').on(t.businessId, t.slug),
     index('booking_pages_host_idx').on(t.hostMembershipId),
@@ -695,6 +698,12 @@ export const bookings = pgTable(
     // a row like this for each other host, pointing at it. It holds that person's time and their calendar event.
     // A trigger keeps its time, status and link the same as the main row's (see migration).
     mainBookingId: uuid('main_booking_id').references((): AnyPgColumn => bookings.id, { onDelete: 'cascade' }),
+    // Group events (D-102). One row, with `places`, is the session: it holds the host's time like any booking, has
+    // the meeting link and calendar event, and belongs to no guest. Each guest's place is a row of its own that
+    // points at it. The database gives places their host, time and link, refuses more than there's room for, and
+    // ends the session with its last place (see migration).
+    places: integer('places'),
+    sessionId: uuid('session_id').references((): AnyPgColumn => bookings.id, { onDelete: 'cascade' }),
     // The person hosting, across all their businesses (D-057). The double-booking guard uses this.
     hostUserId: uuid('host_user_id')
       .notNull()
@@ -763,6 +772,9 @@ export const bookings = pgTable(
     index('bookings_inquiry_idx').on(t.inquiryId),
     index('bookings_main_idx').on(t.mainBookingId).where(sql`${t.mainBookingId} is not null`),
     check('bookings_extra_host', sql`${t.mainBookingId} is null or (${t.mainBookingId} <> ${t.id} and ${t.coachingClientId} is null and ${t.priceCents} is null and ${t.paymentStatus} = 'not_required')`),
+    index('bookings_session_idx').on(t.sessionId).where(sql`${t.sessionId} is not null`),
+    check('bookings_session', sql`${t.places} is null or (${t.places} between 2 and 50 and ${t.sessionId} is null and ${t.mainBookingId} is null and ${t.coachingClientId} is null and ${t.guestEmail} is null and ${t.priceCents} is null and ${t.paymentStatus} = 'not_required')`),
+    check('bookings_place', sql`${t.sessionId} is null or (${t.sessionId} <> ${t.id} and ${t.mainBookingId} is null and ${t.coachingClientId} is null)`),
     check('bookings_stripe_fee', sql`${t.stripeFeeCents} is null or ${t.stripeFeeCents} >= 0`),
     foreignKey({ columns: [t.businessId, t.coachingClientId, t.creditPeriodId], foreignColumns: [clientCreditPeriods.businessId, clientCreditPeriods.clientId, clientCreditPeriods.id], name: 'bookings_credit_period_fk' }).onDelete('restrict'),
     uniqueIndex('bookings_checkout_session_key').on(t.stripeCheckoutSessionId),
@@ -782,7 +794,7 @@ export const bookings = pgTable(
     index('bookings_unpaid_coaching_starts_idx').on(t.startsAt).where(sql`${t.coachingClientId} is not null and ${t.creditCoveredAt} is null and ${t.status} = 'confirmed'`),
     check('bookings_order', sql`${t.endsAt} > ${t.startsAt}`),
     check('bookings_guest_name_length', sql`char_length(${t.guestName}) between 1 and 120`),
-    check('bookings_guest_email_length', sql`(${t.guestEmail} is null and ${t.coachingClientId} is not null) or (${t.guestEmail} is not null and char_length(${t.guestEmail}) between 3 and 254)`),
+    check('bookings_guest_email_length', sql`(${t.guestEmail} is null and (${t.coachingClientId} is not null or ${t.places} is not null or ${t.mainBookingId} is not null)) or (${t.guestEmail} is not null and char_length(${t.guestEmail}) between 3 and 254)`),
     check('bookings_guest_phone_length', sql`char_length(${t.guestPhone}) between 7 and 40`),
     check('bookings_guest_notes_length', sql`char_length(${t.guestNotes}) <= 2000`),
     check('bookings_other_guests_limit', sql`cardinality(${t.otherGuests}) <= 10`),

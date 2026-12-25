@@ -13,7 +13,9 @@ import { bookingPath } from '@/lib/booking/links'
 import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
 import { zoomForHost } from '@/lib/zoom/server'
 import { workspacePlan } from '@/lib/billing/server'
+import { placesTaken } from '@/lib/booking/group'
 import { formatCents } from '@/lib/booking/policy'
+import { guestCounts } from '@/lib/booking/server'
 import { zonedParts, zonedTime } from '@/lib/slots'
 
 export const metadata: Metadata = { title: 'Today' }
@@ -32,7 +34,7 @@ interface Step {
   optional?: boolean
 }
 
-type Call = { id: string; title: string; guest_name: string; starts_at: string; ends_at: string; payment_status: string; price_cents: number | null; location_type: string; zoom_meeting_id: string | null }
+type Call = { id: string; title: string; guest_name: string; starts_at: string; ends_at: string; payment_status: string; price_cents: number | null; location_type: string; zoom_meeting_id: string | null; places: number | null }
 
 export default async function TodayPage() {
   const { user, business, membership } = await requireWorkspace()
@@ -52,14 +54,16 @@ export default async function TodayPage() {
   // Everything below is read through row-level security as the signed-in person. Coaching sessions count only
   // where coaching is on (D-085).
   const listable = business.coaching_enabled ? `business_id.eq.${business.id}` : 'coaching_client_id.is.null'
-  const mine = () => supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', business.id).or(listable).eq('host_user_id', user.id).eq('status', 'confirmed').gt('ends_at', now.toISOString())
+  const mine = () => supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', business.id).is('session_id', null).or(listable).eq('host_user_id', user.id).eq('status', 'confirmed').gt('ends_at', now.toISOString())
   const [schedule, pages, calls, todayCount, weekCount, stripe, members, invites, google, zoom] = await Promise.all([
     supabase.from('availability_schedules').select('user_id').eq('user_id', user.id).maybeSingle(),
     supabase.from('booking_pages').select('id, title, slug').eq('business_id', business.id).eq('active', true).order('created_at').returns<{ id: string; title: string; slug: string }[]>(),
     supabase
       .from('bookings')
-      .select('id, title, guest_name, starts_at, ends_at, payment_status, price_cents, location_type, zoom_meeting_id')
+      .select('id, title, guest_name, starts_at, ends_at, payment_status, price_cents, location_type, zoom_meeting_id, places')
       .eq('business_id', business.id)
+      // A group session counts once, however many are coming (D-102).
+      .is('session_id', null)
       .or(listable)
       .eq('host_user_id', user.id)
       .eq('status', 'confirmed')
@@ -77,6 +81,7 @@ export default async function TodayPage() {
   ])
 
   const livePages = pages.data ?? []
+  const counts = await guestCounts((calls.data ?? []).filter((c) => c.places).map((c) => c.id))
   const steps: Step[] = [
     { label: 'Check your weekly hours', detail: schedule.data ? 'People can book you inside these hours.' : 'You’re bookable weekdays 9 to 5 until you change them.', done: Boolean(schedule.data), href: '/app/availability', action: 'Set hours' },
     { label: 'Create your first event type', detail: 'What people can book, like a 30-minute meeting.', done: livePages.length > 0, href: '/app/booking-pages/new', action: 'Create' },
@@ -142,7 +147,7 @@ export default async function TodayPage() {
                     <p className="text-sm font-medium">{isToday(c.starts_at) ? 'Today' : day.format(new Date(c.starts_at))}</p>
                     <p className="text-muted-foreground text-xs">{time.format(new Date(c.starts_at))} – {time.format(new Date(c.ends_at))}</p>
                   </div>
-                  <Link href={`/app/bookings/${c.id}`} className="min-w-0 flex-1 truncate text-sm hover:underline">{c.title} with {c.guest_name}</Link>
+                  <Link href={`/app/bookings/${c.id}`} className="min-w-0 flex-1 truncate text-sm hover:underline">{c.places ? `${c.title} · ${placesTaken(counts.get(c.id) ?? 0, c.places)}` : `${c.title} with ${c.guest_name}`}</Link>
                   <div className="flex gap-1.5">
                     {c.payment_status === 'paid' && c.price_cents && <Badge variant="accent">Paid {formatCents(c.price_cents)}</Badge>}
                     {c.zoom_meeting_id && <Badge variant="outline">Zoom</Badge>}

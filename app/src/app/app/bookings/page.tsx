@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManageBookings } from '@/lib/roles'
+import { placesTaken } from '@/lib/booking/group'
 import { isLink } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { formatAnswer } from '@/lib/booking/questions'
@@ -21,6 +22,7 @@ import { busyTimes } from '@/lib/google/calendar'
 import { lookupConnection } from '@/lib/google/server'
 import { merge, subtract, type Interval } from '@/lib/slots'
 import { guestFilter, searchWords } from '@/lib/booking/search'
+import { guestCounts } from '@/lib/booking/server'
 import { MonthView, WeekView, type CalendarEvent } from './calendar'
 
 export const metadata: Metadata = { title: 'Bookings' }
@@ -51,10 +53,13 @@ type Row = {
   coaching_client_id: string | null
   credit_covered_at: string | null
   host_user_id: string
+  main_booking_id: string | null
+  places: number | null
+  session_id: string | null
   business?: { name: string } | null
 }
 
-const COLUMNS = 'id, title, status, starts_at, ends_at, guest_name, guest_email, guest_phone, other_guests, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, coaching_client_id, credit_covered_at'
+const COLUMNS = 'id, main_booking_id, places, session_id, title, status, starts_at, ends_at, guest_name, guest_email, guest_phone, other_guests, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, coaching_client_id, credit_covered_at'
 
 type Params = { view?: string; display?: string; date?: string; google?: string; tab?: string; page?: string; q?: string }
 
@@ -89,10 +94,12 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   // Coaching sessions have pages only where coaching is on, so elsewhere they aren't listed (D-085).
   const withCoaching = workspaces.filter((w) => w.coaching).map((w) => w.businessId)
   const listable = `coaching_client_id.is.null${withCoaching.length ? `,business_id.in.(${withCoaching.join(',')})` : ''}`
+  // A group session is listed once, with how many are coming (D-102). Searching finds each guest's own place in it.
+  const once = searching ? 'places' : 'session_id'
   const query = () => mine
-    ? supabase.from('bookings').select(`${COLUMNS}, business:businesses(name)`).eq('host_user_id', user.id).or(listable)
+    ? supabase.from('bookings').select(`${COLUMNS}, business:businesses(name)`).eq('host_user_id', user.id).is(once, null).or(listable)
     // A meeting several people host has a row for each of them; the main one stands for it here (D-095).
-    : supabase.from('bookings').select(COLUMNS).eq('business_id', business.id).is('main_booking_id', null).or(listable)
+    : supabase.from('bookings').select(COLUMNS).eq('business_id', business.id).is('main_booking_id', null).is(once, null).or(listable)
 
   // Your own calls are shown in your own time zone; one business's calls in its time zone.
   const { data: schedule } = mine ? await supabase.from('availability_schedules').select('timezone').eq('user_id', user.id).maybeSingle<{ timezone: string }>() : { data: null }
@@ -128,6 +135,15 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const rows = paged ? listed?.slice(0, PAGE_SIZE) : listed
   const hasOlder = paged && (listed?.length ?? 0) > PAGE_SIZE
 
+  // Another host's row for a group session (D-095) has its count under the main one.
+  const counts = await guestCounts([...(rows ?? []), ...(calendarRows ?? [])].filter((b) => !b.guest_email && !b.coaching_client_id).map((b) => b.main_booking_id ?? b.id))
+  const coming = (b: Row) => {
+    const n = counts.get(b.main_booking_id ?? b.id) ?? 0
+    return b.places ? placesTaken(n, b.places) : `${n} ${n === 1 ? 'guest' : 'guests'}`
+  }
+  const isGroup = (b: Row) => b.places !== null || counts.has(b.main_booking_id ?? '')
+  const nameOf = (b: Row) => (isGroup(b) ? b.title : `${b.title} with ${b.guest_name}`)
+
   let busy: Interval[] = []
   let googleError = false
   if (showGoogle && range && connection) {
@@ -152,8 +168,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
     id: b.id,
     start: new Date(b.starts_at),
     end: new Date(b.ends_at),
-    title: b.guest_name,
-    detail: `${b.title}${mine && b.business ? ` · ${b.business.name}` : ''}`,
+    title: isGroup(b) ? b.title : b.guest_name,
+    detail: `${isGroup(b) ? coming(b) : b.title}${mine && b.business ? ` · ${b.business.name}` : ''}`,
     tone: b.coaching_client_id ? (b.credit_covered_at ? 'coaching' : 'unpaid') : 'call',
     href: detailHref(b),
   }))
@@ -296,8 +312,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                 </div>
                 <div className="grid min-w-0 flex-1 basis-48 gap-1">
                   {mine && b.business && <p className="text-primary text-xs font-medium">{b.business.name}</p>}
-                  <Link href={detailHref(b)} className="justify-self-start text-sm font-medium break-words hover:underline">{b.title} with {b.guest_name}</Link>
-                  <p className="text-muted-foreground truncate text-xs">{b.guest_email}</p>
+                  <Link href={detailHref(b)} className="justify-self-start text-sm font-medium break-words hover:underline">{nameOf(b)}</Link>
+                  <p className="text-muted-foreground truncate text-xs">{b.guest_email ?? (isGroup(b) ? (b.status === 'cancelled' ? 'Group event' : coming(b)) : null)}</p>
                   {b.other_guests.length > 0 && <p className="text-muted-foreground text-xs">+ {b.other_guests.length} {b.other_guests.length === 1 ? 'other person' : 'others'}</p>}
                   {b.guest_phone && <p className="text-xs"><PhoneLink number={b.guest_phone} /></p>}
                   {(b.answers ?? []).map((a) => <p key={a.questionId} className="text-xs"><span className="text-muted-foreground">{a.label}:</span> {formatAnswer(a.value)}</p>)}
@@ -305,7 +321,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                   <div className="flex flex-wrap gap-1.5">
                     {b.payment_status === 'paid' && b.price_cents && <Badge variant="accent">Paid {formatCents(b.price_cents)}</Badge>}
                     {searching && (state !== 'cancelled' || !b.cancelled_by) && <Badge variant="outline">{TABS[state].label}</Badge>}
-                    {state === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? 'Cancelled by the guest' : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
+                    {state === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? (isGroup(b) ? 'Everyone cancelled' : 'Cancelled by the guest') : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
                     {b.payment_status === 'refunded' && <Badge variant="outline">Refunded</Badge>}
                     {b.payment_status === 'refund_failed' && <Badge variant="outline" className="text-warning"><TriangleAlert /> Refund failed</Badge>}
                     {state === 'upcoming' && b.google_event_id && !b.calendar_sync_error && <Badge variant="outline">On Google Calendar</Badge>}
@@ -320,7 +336,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
                 {state === 'upcoming' && !b.coaching_client_id && isLink(b.location_detail) && (
                   <Button asChild variant="outline" size="sm"><a href={b.location_detail} target="_blank" rel="noreferrer"><Video aria-hidden="true" /> Join</a></Button>
                 )}
-                <Button asChild variant="outline" size="sm"><Link href={detailHref(b)} aria-label={`View ${b.title} with ${b.guest_name}`}>{b.coaching_client_id ? 'View session' : 'View'}</Link></Button>
+                <Button asChild variant="outline" size="sm"><Link href={detailHref(b)} aria-label={`View ${nameOf(b)}`}>{b.coaching_client_id ? 'View session' : 'View'}</Link></Button>
               </CardContent>
             </Card>
             )

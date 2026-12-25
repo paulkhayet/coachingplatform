@@ -28,7 +28,9 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   const changeable = booking.status === 'confirmed' && guestCanChange(booking.startsAt, now)
 
   let starts: string[] = []
-  if (changeable && page) {
+  // A place at a group event can be given up, not moved (D-102).
+  const inGroup = booking.sessionId !== null
+  if (changeable && page && !inGroup) {
     const { from, to } = bookingWindow(page, now)
     const result = await availableStarts(pageForMoving(page, booking), from, to, now, { ignoreBookingId: booking.id, hosts: await bookingHosts(booking), recent: true })
     starts = result.calendarUnavailable ? [] : result.starts.filter((s) => s.getTime() !== booking.startsAt.getTime()).map((s) => s.toISOString())
@@ -68,7 +70,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
 
       {changeable && (
         <>
-          <Card>
+          {!inGroup && <Card>
             <CardHeader>
               <CardTitle className="text-base">Reschedule</CardTitle>
               <CardDescription>Pick a new time. {paid ? 'There’s no extra charge.' : ''}</CardDescription>
@@ -76,13 +78,14 @@ export default async function ManageBookingPage({ params, searchParams }: { para
             <CardContent>
               <RescheduleForm starts={starts} action={rescheduleAsGuest.bind(null, token)} />
             </CardContent>
-          </Card>
+          </Card>}
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Cancel</CardTitle>
+              {inGroup && <CardDescription>This gives up your place. To come at another time, cancel this one and book again.</CardDescription>}
             </CardHeader>
             <CardContent>
-              <CancelForm action={cancelAsGuest.bind(null, token)} refundNote={refundNote} />
+              <CancelForm place={inGroup} action={cancelAsGuest.bind(null, token)} refundNote={refundNote} />
             </CardContent>
           </Card>
         </>

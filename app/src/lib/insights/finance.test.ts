@@ -238,3 +238,13 @@ describe('describing rates', () => {
     expect(describeRate(rate({ method: 'salary', amountCents: 300000 }))).toBe('$3,000 per month')
   })
 })
+
+describe('group events (D-102)', () => {
+  it('earns from every guest, but pays the host for one session of their time', () => {
+    const guests = ['a', 'b', 'c'].map((id) => call({ id, groupId: 'g1', stripeFeeCents: 0 }))
+    const ben = (rates: PayRate[]) => summarize(facts({ sessions: guests, periods: [], rates }), november).byCoach.find((c) => c.coachId === 'ben')
+    expect(ben([rate({ membershipId: 'ben', method: 'per_session', amountCents: 2500 })])).toMatchObject({ sessions: 1, minutes: 30, deliveredCents: 15000, payCents: 2500 })
+    expect(ben([rate({ membershipId: 'ben' })])).toMatchObject({ payCents: 2000 })
+    expect(ben([rate({ membershipId: 'ben', method: 'percent', amountCents: null, percentBps: 5000 })])).toMatchObject({ payCents: 7500 })
+  })
+})

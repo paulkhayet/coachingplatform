@@ -35,7 +35,7 @@ export function RescheduleForm({ starts, action }: { starts: string[]; action: (
   )
 }
 
-export function CancelForm({ action, refundNote }: { action: (prev: ManageState) => Promise<ManageState>; refundNote: string }) {
+export function CancelForm({ action, refundNote, place = false }: { place?: boolean; action: (prev: ManageState) => Promise<ManageState>; refundNote: string }) {
   const [state, formAction, pending] = useActionState<ManageState>(action, {})
   const [confirming, setConfirming] = useState(false)
   return (
@@ -48,7 +48,7 @@ export function CancelForm({ action, refundNote }: { action: (prev: ManageState)
           <Button type="button" variant="ghost" onClick={() => setConfirming(false)}>Keep it</Button>
         </form>
       ) : (
-        <Button type="button" variant="outline" className="justify-self-start" onClick={() => setConfirming(true)}>Cancel this booking</Button>
+        <Button type="button" variant="outline" className="justify-self-start" onClick={() => setConfirming(true)}>{place ? 'Cancel your place' : 'Cancel this booking'}</Button>
       )}
     </div>
   )

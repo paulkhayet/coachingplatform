@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { MAX_PLACES, MIN_PLACES } from '@/lib/booking/group'
 import { MAX_LENGTHS } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { MAX_OTHERS } from '@/lib/booking/others'
@@ -42,7 +43,7 @@ function Field({ id, label, error, hint, ...props }: { id: string; label: string
 type Length = PageDefaults['lengths'][number]
 
 /** The event type's length, or the lengths guests choose from and what each costs (D-100). */
-function LengthPicker({ minutes, onMinutes, lengths, onLengths, errors, upgradeTo }: { minutes: string; onMinutes: (m: string) => void; lengths: Length[]; onLengths: (l: Length[]) => void; errors: FieldErrors; upgradeTo?: string }) {
+function LengthPicker({ minutes, onMinutes, lengths, onLengths, errors, upgradeTo, group }: { group: boolean; minutes: string; onMinutes: (m: string) => void; lengths: Length[]; onLengths: (l: Length[]) => void; errors: FieldErrors; upgradeTo?: string }) {
   const several = lengths.length > 0
   const change = (i: number, patch: Partial<Length>) => onLengths(lengths.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   return (
@@ -68,7 +69,7 @@ function LengthPicker({ minutes, onMinutes, lengths, onLengths, errors, upgradeT
       ) : (
         <Field id="durationMinutes" label="Length (minutes)" type="number" min={5} max={480} step={5} value={minutes} onChange={(ev) => onMinutes(ev.target.value)} error={errors.durationMinutes} />
       )}
-      {upgradeTo && !several ? (
+      {group ? null : upgradeTo && !several ? (
         <p className="text-muted-foreground text-xs">Letting guests choose from several lengths is part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></p>
       ) : (
         <label className="flex items-center gap-2 text-sm">
@@ -158,6 +159,7 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
       return defaults.lengths
     }
   })
+  const [group, setGroup] = useState((state.values ? state.values.groupEvent : defaults.places) !== '')
   const several = lengths.length > 0
   const priced = several ? lengths.some((l) => l.price.trim() !== '') : price.trim() !== ''
   const [title, setTitle] = useState(v('title'))
@@ -186,7 +188,7 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
       </div>
       {hostChoice && <HostPicker choice={hostChoice} values={state.values} error={e.host} />}
       <div className="grid gap-4 sm:grid-cols-2">
-        <LengthPicker minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={setLengths} errors={e} upgradeTo={upgradeTo} />
+        <LengthPicker minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={setLengths} errors={e} upgradeTo={upgradeTo} group={group} />
         <div className="grid min-w-0 content-start gap-1.5">
           <Label htmlFor="locationType">Where</Label>
           <select id="locationType" name="locationType" value={locationType} onChange={(ev) => setLocationType(ev.target.value)} className={`${selectClass} w-full min-w-0`}>
@@ -195,13 +197,31 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
           {e.locationType && <p className="text-destructive text-xs">{e.locationType}</p>}
         </div>
       </div>
+      <div className="grid gap-2">
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="groupEvent" checked={group} onChange={(ev) => {
+            setGroup(ev.target.checked)
+            // One length for everyone who comes.
+            if (ev.target.checked && several) {
+              setMinutes(lengths[0].minutes)
+              setLengths([])
+            }
+          }} className="accent-primary mt-0.5 size-4 shrink-0" />
+          <span>Let several guests book the same time<span className="text-muted-foreground block text-xs">For classes, workshops and open sessions. Guests see how many places are left, never who else is coming.</span></span>
+        </label>
+        {group && (
+          <div className="ml-6 max-w-48">
+            <Field id="places" label="Most guests at a time" type="number" min={MIN_PLACES} max={MAX_PLACES} defaultValue={v('places') || '10'} error={e.places} />
+          </div>
+        )}
+      </div>
       {makesOwnLink(locationType) ? (
         <p className="text-muted-foreground -mt-2 text-xs">
           {locationType === 'zoom'
-            ? 'Each booking gets its own meeting on the host’s Zoom account, sent with the confirmation. Hosts connect Zoom in Settings → Integrations.'
+            ? `Each ${group ? 'group' : 'booking'} gets its own meeting on the host’s Zoom account, sent with the confirmation. Hosts connect Zoom in Settings → Integrations.`
             : connectGoogle
-              ? <>Each booking gets its own Google Meet link once you’ve <Link href="/app/settings/integrations" className="text-primary hover:underline">connected Google Calendar</Link>. Until then, you’d send guests a link yourself.</>
-              : `Each booking gets its own Google Meet link, sent with the confirmation.${hostChoice ? ' Hosts connect Google Calendar in Settings → Integrations.' : ''}`}
+              ? <>Each {group ? 'group' : 'booking'} gets its own Google Meet link once you’ve <Link href="/app/settings/integrations" className="text-primary hover:underline">connected Google Calendar</Link>. Until then, you’d send guests a link yourself.</>
+              : `Each ${group ? 'group' : 'booking'} gets its own Google Meet link, sent with the confirmation.${group ? ' Guests ask to join when they open it, and the host lets them in.' : ''}${hostChoice ? ' Hosts connect Google Calendar in Settings → Integrations.' : ''}`}
         </p>
       ) : (
         <Field id="locationDetail" label="Location details" defaultValue={v('locationDetail')} hint={locationHint[locationType]} error={e.locationDetail} />
@@ -213,7 +233,7 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
           <Field id="windowDays" label="Booking window (days)" type="number" min={1} max={365} defaultValue={v('windowDays')} hint="How far ahead guests can book." error={e.windowDays} />
           <Field id="bufferBeforeMinutes" label="Buffer before (minutes)" type="number" min={0} max={240} step={5} defaultValue={v('bufferBeforeMinutes')} hint="Free time needed before each booking." error={e.bufferBeforeMinutes} />
           <Field id="bufferAfterMinutes" label="Buffer after (minutes)" type="number" min={0} max={240} step={5} defaultValue={v('bufferAfterMinutes')} hint="Free time needed after each booking." error={e.bufferAfterMinutes} />
-          <Field id="maxPerDay" label="Most bookings a day" type="number" min={1} max={100} defaultValue={v('maxPerDay')} placeholder="No limit" hint={`Once you reach it, that day closes.${hostChoice ? ' With a group, each person has their own count.' : ''} Leave blank for no limit.`} error={e.maxPerDay} />
+          <Field id="maxPerDay" label={group ? 'Most sessions a day' : 'Most bookings a day'} type="number" min={1} max={100} defaultValue={v('maxPerDay')} placeholder="No limit" hint={`Once you reach it, that day closes.${hostChoice ? ' With a group, each person has their own count.' : ''} Leave blank for no limit.`} error={e.maxPerDay} />
         </div>
       </fieldset>
       <fieldset className="grid gap-4 rounded-lg border p-4">
@@ -231,7 +251,7 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
               <span className="text-muted-foreground text-sm">$</span>
               <Input id="price" name="price" inputMode="decimal" value={price} onChange={(ev) => setPrice(ev.target.value)} placeholder="Free" aria-invalid={!!e.priceCents} />
             </div>
-            {e.priceCents ? <p className="text-destructive text-xs">{e.priceCents}</p> : <p className="text-muted-foreground text-xs">Leave blank if it’s free. Otherwise guests pay by card when they book.</p>}
+            {e.priceCents ? <p className="text-destructive text-xs">{e.priceCents}</p> : <p className="text-muted-foreground text-xs">Leave blank if it’s free. Otherwise {group ? 'each guest pays' : 'guests pay'} by card when they book.</p>}
           </div>}
           <Field id="refundCutoffHours" label="Full refund if cancelled at least (hours before)" type="number" min={0} max={720} defaultValue={v('refundCutoffHours')} hint="Guests who cancel later aren’t refunded. If you cancel, they’re always refunded." error={e.refundCutoffHours} />
         </div>
@@ -247,10 +267,10 @@ export function BookingPageForm({ action, defaults, businessSlug, submitLabel, p
           <input type="checkbox" name="askNotes" defaultChecked={state.values ? state.values.askNotes === 'on' : defaults.askNotes} className="accent-primary size-4" />
           Let guests add an optional note (“Anything else you’d like to share?”)
         </label>
-        <label className="flex items-start gap-2 text-sm">
+        {!group && <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="allowOthers" defaultChecked={state.values ? state.values.allowOthers === 'on' : defaults.allowOthers} className="accent-primary mt-0.5 size-4 shrink-0" />
           <span>Let guests bring others<span className="text-muted-foreground block text-xs">They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only the guest who booked can move or cancel it.</span></span>
-        </label>
+        </label>}
         <input type="hidden" name="questions" value={JSON.stringify(questions)} />
         {upgradeTo && (
           <p className="text-sm">

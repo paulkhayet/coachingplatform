@@ -1,10 +1,10 @@
-import { Clock, CreditCard, MapPin, Phone, Video } from 'lucide-react'
+import { Clock, CreditCard, MapPin, Phone, Users, Video } from 'lucide-react'
 import Link from 'next/link'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { businessLogoUrl } from '@/lib/business-logo'
-import { availableStartsFor, bookingWindow, paymentAccount, type findPublicPage } from '@/lib/booking/server'
+import { availableStartsFor, bookingWindow, groupStarts, paymentAccount, type findPublicPage } from '@/lib/booking/server'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { parseQuestions } from '@/lib/booking/questions'
@@ -27,7 +27,8 @@ export async function BookingPageView({ pub, paymentCancelled = false, embedded 
   const price = priceText(options)
   const paymentsOff = price !== null && !(await paymentAccount(pub.business.id))
   const { from, to } = bookingWindow(pub.page)
-  const found = paymentsOff ? [] : await availableStartsFor(pub.page, options.map((o) => o.minutes), from, to, new Date(), { recent: true })
+  const group = pub.page.places && !paymentsOff ? await groupStarts(pub.page, from, to, new Date(), { recent: true }) : null
+  const found = paymentsOff ? [] : group ? [group] : await availableStartsFor(pub.page, options.map((o) => o.minutes), from, to, new Date(), { recent: true })
   const nothing = found.every((f) => f.starts.length === 0)
   const W = where[pub.page.locationType]
   const personal = pub.business.kind === 'personal'
@@ -46,6 +47,7 @@ export async function BookingPageView({ pub, paymentCancelled = false, embedded 
       <h1 className="text-2xl font-semibold tracking-tight">{pub.page.title}</h1>
       <div className="text-muted-foreground grid gap-2 text-sm">
         <span className="flex items-start gap-2"><Clock className="mt-0.5 size-4 shrink-0" /> {lengthText(options)}{personal ? '' : ` with ${pub.hostName}`}</span>
+        {pub.page.places && <span className="flex items-start gap-2"><Users className="mt-0.5 size-4 shrink-0" /> Group event for up to {pub.page.places} guests</span>}
         <span className="flex items-start gap-2"><W.icon className="mt-0.5 size-4 shrink-0" /> {W.label}</span>
         {price !== null && (
           <span className="flex items-start gap-2"><CreditCard className="mt-0.5 size-4 shrink-0" /> {price}{options.length > 1 && price.includes('–') ? ' depending on the length' : ''}, paid when you book. Full refund if you cancel {pub.page.refundCutoffHours} hours or more before.</span>
@@ -74,9 +76,10 @@ export async function BookingPageView({ pub, paymentCancelled = false, embedded 
     <BookingFlow
       info={info}
       lengths={options.map((o, i) => ({ minutes: o.minutes, priceLabel: o.priceCents === null ? undefined : formatCents(o.priceCents), starts: found[i].starts.map((s) => s.toISOString()) }))}
+      left={group ? Object.fromEntries([...group.left].map(([start, n]) => [new Date(start).toISOString(), n])) : undefined}
       questions={parseQuestions(pub.page.questions)}
       askNotes={pub.page.askNotes}
-      askOthers={pub.page.allowOthers}
+      askOthers={pub.page.allowOthers && !pub.page.places}
       askPhone={pub.page.locationType === 'phone'}
       notice={paymentCancelled ? <Alert variant="info"><AlertDescription>Payment wasn’t completed, so nothing was booked. You can choose a time again.</AlertDescription></Alert> : undefined}
       action={bookAction.bind(null, pub.business.slug, pub.page.slug, embedded)}

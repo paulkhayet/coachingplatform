@@ -14,8 +14,9 @@ export async function GET() {
   const supabase = await createClient()
   const all: ExportRow[] = []
   for (let batch: ExportRow[] | null = null; !batch || batch.length === BATCH; all.push(...batch)) {
+    // Guests of a group event have a row each, so the session's own row would only repeat them (D-102).
     const { data, error } = await supabase.from('bookings').select(COLUMNS)
-      .eq('business_id', business.id).is('main_booking_id', null).in('status', ['confirmed', 'cancelled'])
+      .eq('business_id', business.id).is('main_booking_id', null).is('places', null).in('status', ['confirmed', 'cancelled'])
       .order('starts_at').order('id').range(all.length, all.length + BATCH - 1).returns<ExportRow[]>()
     if (error) {
       console.error('Exporting bookings failed', error)

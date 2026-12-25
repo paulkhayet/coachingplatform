@@ -47,6 +47,7 @@ type Row = {
   questions: unknown
   ask_notes: boolean
   allow_others: boolean
+  places: number | null
   host_membership_id: string | null
   needs_everyone: boolean
   archived_at: string | null
@@ -99,6 +100,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
     questions: parseQuestions(p.questions),
     askNotes: p.ask_notes,
     allowOthers: p.allow_others,
+    places: String(p.places ?? ''),
   }
   const paymentsReady = Boolean(await paymentAccount(business.id))
   // A personal account has one host: its owner.

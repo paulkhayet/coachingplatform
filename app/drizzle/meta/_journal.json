@@ -344,6 +344,13 @@
       "when": 1798159125571,
       "tag": "0048_bring_others",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798159518479,
+      "tag": "0049_group_events",
+      "breakpoints": true
     }
   ]
 }

@@ -20,7 +20,7 @@ export interface GuestBookingState {
   /** What the guest typed, so the form can refill itself after an error (React resets forms on submit). */
   values?: Record<string, string | string[]>
   /** Set once they're booked on a page inside another website (D-096), which shows the confirmation itself. */
-  booked?: { booking: BookedInfo; email: string; hostName: string; token: string; manageUrl?: string }
+  booked?: { booking: BookedInfo; email: string; hostName: string; token: string; manageUrl?: string; cancelOnly?: boolean }
   /** The same, when they still have to pay: Stripe's page only opens on its own. */
   payUrl?: string
 }
@@ -79,7 +79,7 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   if (byPhone && !values.phone) errors.phone = 'Enter your phone number'
 
   // People they're bringing, if the host lets them (D-101).
-  const others = pub.page.allowOthers ? readOthers(String(formData.get('others') ?? ''), [String(values.email ?? ''), pub.hostEmail]) : { emails: [] }
+  const others = pub.page.allowOthers && !pub.page.places ? readOthers(String(formData.get('others') ?? ''), [String(values.email ?? ''), pub.hostEmail]) : { emails: [] }
   if (others.error) errors.others = others.error
   else if (others.emails.length && hasWebAddress(String(values.name ?? ''))) errors.name = 'Enter your name without a web address, because the people you bring will see it'
 
@@ -111,7 +111,7 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
     const view = await bookingView(result.bookingId)
     if (view && token) {
       const { title, startsAt, endsAt, guestTimezone, locationType, locationDetail, guestInvite } = view.booking
-      return { booked: { booking: { title, startsAt, endsAt, guestTimezone, locationType, locationDetail, guestInvite }, email: parsed.data.email, hostName: view.hostName, token, manageUrl: manageUrl(result.bookingId) } }
+      return { booked: { booking: { title, startsAt, endsAt, guestTimezone, locationType, locationDetail, guestInvite }, email: parsed.data.email, hostName: view.hostName, token, manageUrl: manageUrl(result.bookingId), cancelOnly: view.booking.sessionId !== null } }
     }
   }
   if (token) (await cookies()).set(BOOKED_COOKIE, token, { path: confirmation, httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 24 * 3600 })

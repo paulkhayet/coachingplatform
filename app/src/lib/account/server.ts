@@ -1,7 +1,7 @@
 import 'server-only'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { and, count, eq, gt, inArray, ne, notInArray, sql } from 'drizzle-orm'
+import { and, count, eq, gt, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import { bookingPages, bookings, businesses, coachingClients, memberships } from '@/db/schema'
 import { endBilling } from '@/lib/billing/server'
@@ -46,7 +46,7 @@ export async function checkDeletion(userId: string, db: Exec = adminDb(), now = 
   const clients = !ids.length ? [] : await db.select({ id: coachingClients.businessId, n }).from(coachingClients).where(inArray(coachingClients.businessId, ids)).groupBy(coachingClients.businessId)
   const [paid] = await db.select({ n }).from(bookings).where(and(soon, eq(bookings.status, 'confirmed'), eq(bookings.paymentStatus, 'paid')))
   const [paying] = await db.select({ n }).from(bookings).where(and(inArray(bookings.businessId, ids), eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now)))
-  const [upcoming] = await db.select({ n }).from(bookings).where(and(soon, eq(bookings.status, 'confirmed')))
+  const [upcoming] = await db.select({ n }).from(bookings).where(and(soon, eq(bookings.status, 'confirmed'), isNull(bookings.places)))
   // These are part of someone else's records, and the database would delete them with their host.
   const [elsewhere] = await db.select({ n }).from(bookings).where(and(eq(bookings.hostUserId, userId), notInArray(bookings.businessId, ids)))
 

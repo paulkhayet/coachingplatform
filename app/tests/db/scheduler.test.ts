@@ -2,7 +2,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { afterConfirmed, availableStarts, availableStartsFor, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, guestCalendarFile, movedLink, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { afterConfirmed, availableStarts, availableStartsFor, bookCall, bookingView, cancelBooking, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, movedLink, releaseHold, releaseMember, rescheduleBooking, retryCalendarChanges, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
 import { allow } from '@/lib/rate-limit'
@@ -18,12 +18,12 @@ const outside = vi.hoisted(() => {
     createBookingEvent: vi.fn(), updateBookingEvent: vi.fn(), deleteBookingEvent: vi.fn(),
     busyTimes: vi.fn(async (..._args: unknown[]) => [] as { start: Date; end: Date }[]),
     sendEmail: vi.fn(async (..._args: unknown[]) => true), deliverEmail: vi.fn(async (..._args: unknown[]) => 'sent'),
-    checkout: vi.fn(async (..._args: unknown[]) => ({ id: 'cs_embed', url: 'https://checkout.stripe.com/c/pay/cs_embed' })), setCookie: vi.fn(),
+    checkout: vi.fn(async (..._args: unknown[]) => ({ id: 'cs_embed', url: 'https://checkout.stripe.com/c/pay/cs_embed' })), setCookie: vi.fn(), refund: vi.fn(),
   }
 })
 vi.mock('@/lib/google/calendar', async (original) => ({ ...(await original<object>()), createBookingEvent: outside.createBookingEvent, updateBookingEvent: outside.updateBookingEvent, deleteBookingEvent: outside.deleteBookingEvent, busyTimes: outside.busyTimes, recentBusyTimes: outside.busyTimes }))
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outside.sendEmail, deliverEmail: outside.deliverEmail }))
-vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripe: () => ({ checkout: { sessions: { create: outside.checkout } } }) }))
+vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripe: () => ({ checkout: { sessions: { create: outside.checkout } }, refunds: { create: outside.refund } }) }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ set: outside.setCookie }) }))
 
 describe.skipIf(!DB_URL)('scheduler', () => {
@@ -776,6 +776,229 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect((await bring('new@example.com')).message).toContain('can’t invite any more people')
       expect(await row()).toBeUndefined()
       expect((await bring('')).booked).toBeDefined()
+    })
+  })
+
+  describe('group events (D-102)', () => {
+    let gia: Person
+    beforeAll(async () => {
+      gia = await person('Gia Bell')
+      await sql`UPDATE public.booking_pages SET title = 'Class', places = 3, min_notice_minutes = 0, window_days = 60 WHERE id = ${gia.page}`
+      await sql`INSERT INTO public.stripe_accounts (business_id, stripe_account_id, livemode, charges_enabled) VALUES (${gia.account}, 'acct_gia', false, true)`
+    })
+    afterEach(async () => {
+      await sql`DELETE FROM public.bookings WHERE business_id = ${gia.account}`
+      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${gia.id}`
+      await sql`UPDATE public.booking_pages SET places = 3, price_cents = NULL, max_per_day = NULL, location_type = 'phone' WHERE id = ${gia.page}`
+      for (const f of [outside.createBookingEvent, outside.updateBookingEvent, outside.deleteBookingEvent, outside.refund]) f.mockReset()
+      outside.sendEmail.mockReset().mockResolvedValue(true)
+    })
+    const ten = '2031-06-04T10:00:00Z'
+    const pub = async (who = gia) => (await findPublicPage(who.slug, who.pageSlug))!
+    const take = async (name: string, start = ten) => bookCall(await pub(), { start, name, email: `${name.toLowerCase()}@example.com`, phone: '', notes: '', timezone: 'UTC' } as Parameters<typeof bookCall>[1], { answers: [] }, now)
+    const took = async (name: string, start = ten) => { const r = await take(name, start); if (!r.ok) throw new Error(r.reason); return r }
+    const left = async (start = ten) => (await groupStarts((await pub()).page, new Date(start), new Date(start), now)).left.get(Date.parse(start))
+    const sessions = async () => (await sql`SELECT * FROM public.bookings WHERE business_id = ${gia.account} AND places IS NOT NULL ORDER BY starts_at, created_at`) as unknown as (Record<string, unknown> & { id: string; status: string })[]
+    /** Long lines in a calendar file are wrapped. */
+    const unfold = (text: string) => text.replace(/\r\n /g, '')
+    const fileFor = (to: string) => unfold(emailTo(to)!.attachments![0].content)
+    const everythingTo = (to: string) => outside.sendEmail.mock.calls.filter((c) => c[0] === to).map((c) => { const m = c[1] as EmailMessage; return m.subject + m.text + m.html + (m.attachments ?? []).map((a) => unfold(a.content)).join('') }).join('\n')
+
+    it('lets guests share a time until it’s full, and holds the host’s time once', async () => {
+      expect(await left()).toBe(3)
+      const first = await took('Ann')
+      expect(await left()).toBe(2)
+      await took('Bob')
+      await took('Cal')
+      expect(await left()).toBeUndefined()
+      expect(await take('Dee')).toEqual({ ok: false, reason: 'taken' })
+      const [session, ...more] = await sessions()
+      expect(more).toEqual([])
+      expect(session).toMatchObject({ status: 'confirmed', places: 3, guest_email: null, guest_name: 'a group', main_booking_id: null })
+      expect(await saved(first.bookingId)).toMatchObject({ session_id: session.id, places: null, host_user_id: gia.id })
+      // An ordinary booking can't share any of that time, whoever tries to make it.
+      await expect(book(gia, '2031-06-04T10:15:00Z')).rejects.toThrow('bookings_no_overlap')
+      // Nor can the session be moved onto a booking.
+      await book(gia, '2031-06-04T13:00:00Z')
+      await expect(sql`UPDATE public.bookings SET starts_at = '2031-06-04T13:00:00Z', ends_at = '2031-06-04T13:30:00Z' WHERE id = ${session.id}`).rejects.toThrow('bookings_no_overlap')
+      // Times that only partly overlap the session aren't offered.
+      expect(await left('2031-06-04T10:15:00Z')).toBeUndefined()
+    })
+
+    it('gives the last place to one person, however many ask at the same moment', async () => {
+      // Nobody is there yet, so they all try to start the session.
+      const results = await Promise.all(['Ann', 'Bob', 'Cal', 'Dee', 'Eve'].map((n) => take(n)))
+      expect(results.filter((r) => r.ok)).toHaveLength(3)
+      expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, reason: 'taken' }, { ok: false, reason: 'taken' }])
+      expect(await sessions()).toHaveLength(1)
+
+      // And from two separate connections: the second waits for the first, then finds the session full.
+      const [session] = await sessions()
+      await cancelBooking((results.find((r) => r.ok) as { bookingId: string }).bookingId, 'guest', now)
+      const place = (db: postgres.Sql | postgres.TransactionSql, name: string) => db`INSERT INTO public.bookings (business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, location_type, session_id)
+        VALUES (${gia.account}, ${gia.page}, ${gia.host}, ${gia.id}, 'Class', ${ten}, '2031-06-04T10:30:00Z', ${name}, ${`${name}@example.com`}, 'phone', ${session.id})`
+      const other = postgres(DB_URL!, { max: 1, onnotice: () => {} })
+      try {
+        let waiting: Promise<unknown> | undefined
+        await other.begin(async (tx) => {
+          await place(tx, 'fay')
+          waiting = place(sql, 'gil').then(() => 'in', (error: { code?: string }) => error.code)
+          await new Promise((resolve) => setTimeout(resolve, 200))
+        })
+        expect(await waiting).toBe('23P01')
+      } finally {
+        await other.end()
+      }
+    })
+
+    it('never tells a guest about the others, and always tells the host', async () => {
+      await connectGoogle(gia)
+      await sql`UPDATE public.booking_pages SET location_type = 'google_meet' WHERE id = ${gia.page}`
+      outside.createBookingEvent.mockResolvedValue({ id: 'ev-class', meetUrl: 'https://meet.google.com/cla-ss' })
+      outside.updateBookingEvent.mockResolvedValue(true)
+      const ann = await took('Ann')
+      const bob = await took('Bob')
+      // One event for everyone, without guests on it: Google would show them each other.
+      expect(outside.createBookingEvent).toHaveBeenCalledOnce()
+      expect(outside.createBookingEvent.mock.calls[0][2]).toMatchObject({ summary: 'Class (1 of 3)', attendees: [], meet: true })
+      expect(outside.updateBookingEvent.mock.lastCall![3]).toMatchObject({ summary: 'Class (2 of 3)', attendees: [], description: expect.stringContaining('Ann <ann@example.com>\nBob <bob@example.com>') })
+      expect(emailTo('bob@example.com')!.text).toContain('https://meet.google.com/cla-ss')
+      expect(emailTo('bob@example.com')!.text).toContain('Cancel your place')
+      expect(fileFor('bob@example.com')).toContain('mailto:bob@example.com')
+      expect(emailTo(gia.email)!.text).toContain('Places taken: 2 of 3')
+
+      expect(await cancelBooking(ann.bookingId, 'guest', now)).toMatchObject({ ok: true })
+      expect(outside.updateBookingEvent.mock.lastCall![3]).toMatchObject({ summary: 'Class (1 of 3)', description: expect.not.stringContaining('Ann') })
+      expect(emailTo(gia.email)!).toMatchObject({ subject: 'Cancelled: Class with Ann', text: expect.stringContaining('1 of 3 places are taken') })
+      const [{ id }] = await sessions()
+      expect(await cancelBooking(id, 'business', now, 'Snowed in')).toMatchObject({ ok: true })
+      expect(emailTo('bob@example.com')!.text).toContain('Snowed in')
+      expect(everythingTo('ann@example.com')).not.toMatch(/bob/i)
+      expect(everythingTo('bob@example.com')).not.toMatch(/\bann\b|ann@/i)
+      // Guests get no page about the session itself, or about anyone else's place.
+      expect(await bookingView(id)).toBeNull()
+      expect(JSON.stringify(await bookingView(bob.bookingId))).not.toMatch(/ann@/i)
+      expect(await guestCalendarFile(id)).toBeNull()
+    })
+
+    it('frees a place when a guest cancels, and the time when nobody is left', async () => {
+      await connectGoogle(gia)
+      outside.createBookingEvent.mockResolvedValue({ id: 'ev-class', meetUrl: null })
+      outside.updateBookingEvent.mockResolvedValue(true)
+      const [ann, bob] = [await took('Ann'), await took('Bob')]
+      await cancelBooking(ann.bookingId, 'guest', now)
+      expect(await left()).toBe(2)
+      expect(outside.deleteBookingEvent).not.toHaveBeenCalled()
+      // Guests can't move a place, or cancel the session.
+      expect(await rescheduleBooking(bob.bookingId, new Date('2031-06-04T14:00:00Z'), now)).toEqual({ ok: false, reason: 'closed' })
+      expect(await cancelBooking((await sessions())[0].id, 'guest', now)).toEqual({ ok: false })
+      await cancelBooking(bob.bookingId, 'guest', now)
+      expect((await sessions())[0]).toMatchObject({ status: 'cancelled', cancelled_by: 'guest', calendar_retry_at: null })
+      expect(outside.deleteBookingEvent).toHaveBeenCalledOnce()
+      expect(emailTo(gia.email)!.text).toContain('this time is free again')
+      expect(await left()).toBe(3)
+      await book(gia, ten)
+    })
+
+    it('calls off the whole session at once, refunding everyone who paid', async () => {
+      await sql`UPDATE public.booking_pages SET price_cents = 2000 WHERE id = ${gia.page}`
+      outside.refund.mockResolvedValue({})
+      for (const name of ['Ann', 'Bob', 'Cal']) {
+        outside.checkout.mockResolvedValueOnce({ id: `cs_${name}`, url: 'https://checkout.stripe.com/x' })
+        await took(name)
+      }
+      expect((await sessions())[0]).toMatchObject({ status: 'pending_payment', price_cents: null, payment_status: 'not_required' })
+      expect(await confirmPaidCheckout('cs_Ann', 'pi_ann')).toHaveProperty('confirmed')
+      expect(await confirmPaidCheckout('cs_Bob', 'pi_bob')).toHaveProperty('confirmed')
+      const [{ id, status }] = await sessions()
+      expect(status).toBe('confirmed')
+      expect(await cancelBooking(id, 'business', now)).toEqual({ ok: true, refund: 'full', refundFailed: false })
+      expect(outside.refund.mock.calls.map((c) => (c[0] as { payment_intent: string }).payment_intent).sort()).toEqual(['pi_ann', 'pi_bob'])
+      const places = await sql`SELECT guest_name, status, payment_status FROM public.bookings WHERE session_id = ${id} ORDER BY guest_name`
+      expect([...places]).toEqual([
+        { guest_name: 'Ann', status: 'cancelled', payment_status: 'refunded' },
+        { guest_name: 'Bob', status: 'cancelled', payment_status: 'refunded' },
+        { guest_name: 'Cal', status: 'expired', payment_status: 'pending' },
+      ])
+      // Cal was still paying. If the money arrives anyway, it goes back.
+      expect(await confirmPaidCheckout('cs_Cal', 'pi_cal')).toMatchObject({ refundLate: { paymentIntentId: 'pi_cal' } })
+      expect(emailTo('cal@example.com')).toBeUndefined()
+      expect(await cancelBooking(id, 'business', now)).toEqual({ ok: false })
+    })
+
+    it('holds a place while someone pays, and lets it go if they don’t', async () => {
+      await sql`UPDATE public.booking_pages SET price_cents = 2000, places = 2 WHERE id = ${gia.page}`
+      outside.checkout.mockResolvedValueOnce({ id: 'cs_one', url: 'https://checkout.stripe.com/x' }).mockResolvedValueOnce({ id: 'cs_two', url: 'https://checkout.stripe.com/x' })
+      const ann = await took('Ann')
+      await took('Bob')
+      expect(await take('Cal')).toEqual({ ok: false, reason: 'taken' })
+      await releaseHold(ann.bookingId)
+      expect(await left()).toBe(1)
+      const later = new Date(now.getTime() + 40 * 60_000)
+      await expireOldHolds(later)
+      expect((await sessions())[0].status).toBe('expired')
+      await book(gia, ten)
+      await sql`DELETE FROM public.bookings WHERE business_id = ${gia.account}`
+
+      // Holds that ran out don't keep others out, even before the clean-up.
+      outside.checkout.mockResolvedValueOnce({ id: 'cs_three', url: 'https://checkout.stripe.com/x' }).mockResolvedValueOnce({ id: 'cs_four', url: 'https://checkout.stripe.com/x' })
+      await took('Ann')
+      const again = await bookCall(await pub(), { start: ten, name: 'Dee', email: 'dee@example.com', phone: '', notes: '', timezone: 'UTC' } as Parameters<typeof bookCall>[1], { answers: [] }, later)
+      expect(again.ok).toBe(true)
+      expect((await sessions()).map((s) => s.status)).toEqual(['expired', 'pending_payment'])
+    })
+
+    it('counts a session once towards the day’s limit, and follows a new number of places', async () => {
+      await sql`UPDATE public.booking_pages SET max_per_day = 1 WHERE id = ${gia.page}`
+      await took('Ann')
+      await took('Bob')
+      expect(await take('Cal', '2031-06-04T14:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      await sql`UPDATE public.booking_pages SET places = 2 WHERE id = ${gia.page}`
+      expect(await left()).toBeUndefined()
+      await sql`UPDATE public.booking_pages SET places = 4 WHERE id = ${gia.page}`
+      expect(await left()).toBe(2)
+      await took('Cal')
+      expect((await sessions())[0].places).toBe(4)
+    })
+
+    it('works for several hosts, and changes hosts for everyone at once', async () => {
+      const biz = await as(sql, gia.id, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_business('Studio', 'studio') AS id`)[0].id)
+      await sql`UPDATE public.businesses SET timezone = 'UTC' WHERE id = ${biz}`
+      const [page] = await sql`INSERT INTO public.booking_pages (business_id, slug, title, duration_minutes, location_type, location_detail, needs_everyone, min_notice_minutes, window_days, places) VALUES (${biz}, 'yoga', 'Yoga', 60, 'in_person', 'Studio 1', true, 0, 60, 5) RETURNING id`
+      const team: { id: string; person: Person }[] = []
+      for (const name of ['Hal Hart', 'Ida Ives', 'Jon Jay']) {
+        const p = await person(name)
+        const [m] = await sql`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${biz}, ${p.id}, 'coach', true) RETURNING id`
+        team.push({ id: m.id, person: p })
+      }
+      for (const t of team.slice(0, 2)) await sql`INSERT INTO public.booking_page_hosts (booking_page_id, business_id, membership_id) VALUES (${page.id}, ${biz}, ${t.id})`
+      const yoga = async (name: string) => bookCall((await findPublicPage('studio', 'yoga'))!, { start: ten, name, email: `${name.toLowerCase()}@example.com`, phone: '', notes: '', timezone: 'UTC' } as Parameters<typeof bookCall>[1], { answers: [] }, now)
+      expect((await yoga('Ann')).ok && (await yoga('Bob')).ok).toBe(true)
+      // Both hosts' time is held, by the session's row and one for the other host.
+      const rows = await sql`SELECT host_user_id, main_booking_id, session_id FROM public.bookings WHERE business_id = ${biz} AND session_id IS NULL`
+      expect(new Set(rows.map((r) => r.host_user_id))).toEqual(new Set(team.slice(0, 2).map((t) => t.person.id)))
+      for (const t of team.slice(0, 2)) {
+        await expect(book(t.person, ten)).rejects.toThrow('bookings_no_overlap')
+        expect(emailTo(t.person.email)!.text).toContain('Places taken: 2 of 5')
+      }
+      expect(emailTo('ann@example.com')!.text).toMatch(/With: (Hal Hart and Ida Ives|Ida Ives and Hal Hart)/)
+
+      // One of them leaves the team: it goes ahead with the other.
+      outside.sendEmail.mockClear()
+      expect(await releaseMember(team[0].id, now)).toMatchObject({ withoutThem: 1, cancelled: 0, total: 1 })
+      expect(emailTo('ann@example.com')!.text).toContain('With: Ida Ives')
+      expect(emailTo('bob@example.com')!.text).toContain('Hal Hart can’t make')
+      const places = await sql`SELECT host_user_id, refund_cutoff_hours FROM public.bookings WHERE business_id = ${biz} AND session_id IS NOT NULL`
+      expect([...places]).toEqual(Array(2).fill({ host_user_id: team[1].person.id, refund_cutoff_hours: 0 }))
+      // Then Ida leaves too, and Jon takes it over, guests and all.
+      expect(await releaseMember(team[1].id, now, [team[2].id])).toMatchObject({ cancelled: 0, total: 1 })
+      expect([...(await sql`SELECT DISTINCT host_user_id FROM public.bookings WHERE business_id = ${biz}`)]).toEqual([{ host_user_id: team[2].person.id }])
+      expect(emailTo(team[2].person.email)!.text).toContain('Ann <ann@example.com>, Bob <bob@example.com>')
+      expect(everythingTo('ann@example.com')).not.toMatch(/bob/i)
+      // With nobody to take it, it's cancelled for everyone.
+      expect(await releaseMember(team[2].id, now)).toMatchObject({ cancelled: 1, total: 1 })
+      expect(emailTo('bob@example.com')!.subject).toContain('Cancelled: Yoga')
+      expect([...(await sql`SELECT DISTINCT status FROM public.bookings WHERE business_id = ${biz}`)]).toEqual([{ status: 'cancelled' }])
     })
   })
 

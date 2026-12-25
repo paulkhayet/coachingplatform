@@ -67,7 +67,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
       <Card className="mx-auto w-full max-w-lg">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">{justPaid ? <><CircleCheck className="text-success size-5" /> Payment received. You’re booked</> : <><Mail className="size-5" /> Check your email</>}</CardTitle>
-          <CardDescription>To keep bookings private, the details are only in the confirmation email. The link in it lets you reschedule or cancel.</CardDescription>
+          <CardDescription>To keep bookings private, the details are only in the confirmation email. The link in it lets you {booking.sessionId ? 'cancel your place' : 'reschedule or cancel'}.</CardDescription>
         </CardHeader>
         <CardContent><Link href={bookingPath(business)} className="text-primary text-sm hover:underline">Back to {view.business.name}</Link></CardContent>
       </Card>
@@ -93,7 +93,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
       <CardContent className="grid gap-4 text-sm">
         {cancelled
           ? <><LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />{note}</>
-          : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} note={note} />}
+          : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} cancelOnly={booking.sessionId !== null} note={note} />}
         <Link href={bookingPath(business)} className="text-primary text-xs hover:underline">Back to {view.business.name}</Link>
       </CardContent>
     </Card>

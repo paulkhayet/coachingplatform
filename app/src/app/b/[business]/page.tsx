@@ -73,7 +73,7 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
               <Card className="hover:border-primary/50 transition-colors">
                 <CardHeader>
                   <CardTitle>{p.title}</CardTitle>
-                  <CardDescription className="flex items-center gap-1.5"><Clock className="size-3.5" /> {lengthText(lengthOptions(p))}</CardDescription>
+                  <CardDescription className="flex items-center gap-1.5"><Clock className="size-3.5" /> {lengthText(lengthOptions(p))}{p.places ? ` · Group event for up to ${p.places} guests` : ''}</CardDescription>
                 </CardHeader>
                 {p.description && <CardContent className="text-muted-foreground text-sm">{p.description}</CardContent>}
               </Card>

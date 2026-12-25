@@ -13,7 +13,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done (D-100). Checked with unit tests (which lengths and prices are allowed, how they’re worded) and database tests (times with room for each length, booking, moving, price at checkout, lengths that aren’t offered), and on dev: locked on Free, set up on Pro with a mistake along the way, then a 60-minute booking on an embedded page at phone width.
 - [x] 3. **Guests can bring others.** When booking, a guest can add a few email addresses. Those people get the invitation, and hear about changes and cancellations, but can't change the booking. The host sees who's coming. It can't be used to send email to strangers in bulk.
   - Done (D-101). Checked with unit tests (reading addresses, what the emails say and leave out) and database tests (invitation, new time and cancellation, no way to change the booking, the limits), and on dev at phone and desktop width: a mistyped address, then a booking with two others, and how the guest and the host see it.
-- [ ] 4. **Group events.** Several guests can book the same time, up to a limit the host sets, for classes and webinars. The page shows how many places are left. Each guest can cancel their own place, and never sees who else is coming. The host can cancel the whole session. The last place can't be taken twice.
+- [x] 4. **Group events.** Several guests can book the same time, up to a limit the host sets, for classes and webinars. The page shows how many places are left. Each guest can cancel their own place, and never sees who else is coming. The host can cancel the whole session. The last place can't be taken twice.
+  - D-102
 - [ ] 5. **Different hours for different event types.** An event type uses the host's usual hours, or hours of its own, such as sales calls only in the mornings. Time off, hours for one date and busy calendars still apply.
 - [ ] 6. **Reminders the host controls** (Pro and Team). For each event type: when reminders go out, up to three, and a few words of the host's own. The day-before reminder stays the default. None is sent twice, or for a time that's already passed when they book.
 - [ ] 7. **Approve bookings first.** An event type can ask the host to say yes. A request holds the time, the guest is told it isn't confirmed yet, and the host accepts or declines from the app or the email. Requests nobody answers run out before the meeting, and the guest is told. On paid event types nobody is charged for a request that's declined or runs out.
@@ -56,6 +57,9 @@ Then use `TEST_DATABASE_URL=postgres://postgres@localhost:55432/sf_test`, and st
 - **1. An account’s last 10 old links forward.** Older ones are let go, and someone else could then take them. An event type’s old links forward for as long as it exists.
 - **2. The shortest length is already chosen when a guest arrives.** They see times straight away and can change it above the calendar. Every email about such a booking says which length it was, and the bookings download has a new “Minutes” column.
 - **3. Guests can only bring others once the host ticks “Let guests bring others”.** It’s off for every event type, new ones included, because extra people in a one-to-one meeting should be the host’s choice. The people they bring don’t get the day-before reminder; only the guest who booked does.
+- Group events: a guest can cancel their place but not move it to another session (they cancel and book again), and a host can cancel a session but not move it. Moving is worth adding if hosts ask.
+- Group events have one length, no "bring others", and at most 50 places. The same person can book more than one place (up to the usual three upcoming bookings), so a parent can book two children with one email address.
+- With Google Meet, group guests aren't on the Google event (it would show them each other), so they ask to join and the host lets them in. The form says so.
 
 ## Noticed
 

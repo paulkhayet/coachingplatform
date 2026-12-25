@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { BookedDetails } from '@/components/booking/booked-details'
 import { useGuestTimezone, zoneName } from '@/components/booking/time-grid'
+import { placesLeft } from '@/lib/booking/group'
 import { MAX_OTHERS } from '@/lib/booking/others'
 import { groupByDay } from '@/lib/booking/schemas'
 import { US_TIME_ZONES } from '@/lib/validation'
@@ -97,10 +98,12 @@ export interface LengthChoice {
   starts: string[]
 }
 
-export function BookingFlow({ info, lengths, questions, askNotes, askOthers, askPhone, notice, action }: {
+export function BookingFlow({ info, lengths, left, questions, askNotes, askOthers, askPhone, notice, action }: {
   info: React.ReactNode
   /** Usually one. With several, the guest chooses first (D-100). */
   lengths: LengthChoice[]
+  /** For a group event (D-102), how many places each start time has left. */
+  left?: Record<string, number>
   questions: BookingQuestion[]
   askNotes: boolean
   /** Guests can bring other people (D-101). */
@@ -187,7 +190,7 @@ export function BookingFlow({ info, lengths, questions, askNotes, askOthers, ask
           <div className="grid gap-4 text-sm" role="status">
             <div className="grid gap-1.5">
               <h2 className="text-lg font-semibold tracking-tight">One step left</h2>
-              <p className="text-muted-foreground">We’re holding this time for 30 minutes. You’re booked once you’ve paid, and we’ll email you a confirmation. Payment opens in a new tab.</p>
+              <p className="text-muted-foreground">We’re holding {left ? 'your place' : 'this time'} for 30 minutes. You’re booked once you’ve paid, and we’ll email you a confirmation. Payment opens in a new tab.</p>
             </div>
             <Button asChild size="lg" className="justify-self-start"><a href={state.payUrl} target="_blank">Pay {priceLabel} <ExternalLink /></a></Button>
           </div>
@@ -225,8 +228,9 @@ export function BookingFlow({ info, lengths, questions, askNotes, askOthers, ask
                   <p className="text-sm font-medium">{longDay.format(new Date(days.get(day)?.[0] ?? Date.now()))}</p>
                   <div className="grid max-h-[26rem] gap-2 overflow-y-auto pr-1">
                     {(days.get(day) ?? []).map((s) => (
-                      <Button key={s} type="button" variant="outline" className="border-primary/40 text-primary hover:bg-primary hover:text-primary-foreground h-11 w-full font-semibold" onClick={() => setChosen(s)}>
+                      <Button key={s} type="button" variant="outline" className="border-primary/40 text-primary hover:bg-primary hover:text-primary-foreground h-11 w-full flex-col gap-0 font-semibold" onClick={() => setChosen(s)}>
                         {timeLabel.format(new Date(s))}
+                        {left && <span className="text-xs leading-tight font-normal opacity-80">{placesLeft(left[s] ?? 0)}</span>}
                       </Button>
                     ))}
                   </div>

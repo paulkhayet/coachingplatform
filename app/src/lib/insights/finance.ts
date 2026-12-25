@@ -119,6 +119,8 @@ export interface SessionFact {
   paymentStatus: 'not_required' | 'pending' | 'paid' | 'refunded' | 'refund_failed'
   paidAt: Date | null
   stripeFeeCents: number | null
+  /** Shared by the guests of one group session (D-102), which is one session of its host's time. */
+  groupId?: string | null
   // Coaching sessions
   periodId: string | null
   creditUnits: number | null
@@ -338,6 +340,7 @@ export function summarize(facts: FinanceFacts, period: Period): FinanceSummary {
   let feesCents = 0
   let feesMissing = 0
 
+  const groups = new Set<string>()
   for (const s of facts.sessions) {
     // Cash in and out for calls.
     if (!s.periodId && s.priceCents && CALL_PAID.has(s.paymentStatus) && within(s.paidAt, period)) {
@@ -357,18 +360,20 @@ export function summarize(facts: FinanceFacts, period: Period): FinanceSummary {
     if (!d || !within(d.at, period)) continue
     const revenue = sessionValueCents(s, periods)
     const rate = rateOn(facts.rates, s.coachId, localDay(d.at, timeZone))
-    const pay = sessionPayCents(s, d.kind, revenue, rate)
+    const sameTime = Boolean(s.groupId && d.kind !== 'kept_call' && groups.has(s.groupId))
+    if (s.groupId && d.kind !== 'kept_call') groups.add(s.groupId)
+    const pay = sameTime && (rate?.method === 'hourly' || rate?.method === 'per_session') ? 0 : sessionPayCents(s, d.kind, revenue, rate)
     const minutes = Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000)
     const c = coach(s.coachId)
     c.deliveredCents += revenue
     c.payCents += pay
     // A call cancelled too late for a refund brings in revenue, but nobody delivered a session.
-    if (d.kind !== 'kept_call') {
+    if (d.kind !== 'kept_call' && !sameTime) {
       c.sessions++
       c.minutes += minutes
       if (!rate) c.unratedSessions++
     }
-    c.lines.push({ sessionId: s.id, at: d.at, title: s.title, who: s.who, kind: d.kind, minutes: d.kind === 'kept_call' ? 0 : minutes, revenueCents: revenue, payCents: pay })
+    c.lines.push({ sessionId: s.id, at: d.at, title: s.title, who: s.who, kind: d.kind, minutes: d.kind === 'kept_call' || sameTime ? 0 : minutes, revenueCents: revenue, payCents: pay })
     delivered.revenueCents += revenue
     if (s.periodId) {
       delivered.coachingCents += revenue

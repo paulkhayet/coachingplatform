@@ -156,7 +156,7 @@ export async function listPublicPages(businessSlug: string) {
   // Any one-word address on the site lands here (D-077), so don't ask the database about impossible ones.
   if (!SLUG_PATTERN.test(businessSlug)) return null
   const rows = await adminDb()
-    .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents, lengths: bookingPages.lengths } })
+    .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents, lengths: bookingPages.lengths, places: bookingPages.places } })
     .from(businesses)
     .leftJoin(bookingPages, and(eq(bookingPages.businessId, businesses.id), eq(bookingPages.active, true)))
     .leftJoin(profiles, and(eq(businesses.kind, 'personal'), eq(profiles.id, businesses.createdBy)))
@@ -336,7 +336,7 @@ async function fullDays(limit: StartOptions['limit'], hostMembershipId: string, 
     .select({ start: bookings.startsAt })
     .from(bookings)
     // Two days either side covers the whole of the first and last day, wherever the host is.
-    .where(and(eq(bookings.bookingPageId, limit.id), eq(bookings.hostMembershipId, hostMembershipId), holding(now), between(bookings.startsAt, new Date(from.getTime() - 2 * DAY_MS), new Date(to.getTime() + 2 * DAY_MS)), notPartOf(ignoreBookingId)))
+    .where(and(eq(bookings.bookingPageId, limit.id), eq(bookings.hostMembershipId, hostMembershipId), isNull(bookings.sessionId), holding(now), between(bookings.startsAt, new Date(from.getTime() - 2 * DAY_MS), new Date(to.getTime() + 2 * DAY_MS)), notPartOf(ignoreBookingId)))
   const taken = new Map<string, number>()
   for (const r of rows) taken.set(localDay(r.start, timezone), (taken.get(localDay(r.start, timezone)) ?? 0) + 1)
   return new Set([...taken].filter(([, n]) => n >= limit.maxPerDay!).map(([day]) => day))
@@ -458,7 +458,7 @@ async function pageLoad(pageId: string, hosts: string[], now: Date) {
   const rows = await adminDb()
     .select({ host: bookings.hostMembershipId, n: sql<number>`count(*)::int` })
     .from(bookings)
-    .where(and(eq(bookings.bookingPageId, pageId), inArray(bookings.hostMembershipId, hosts), holding(now), gt(bookings.startsAt, new Date(now.getTime() - 30 * DAY_MS))))
+    .where(and(eq(bookings.bookingPageId, pageId), inArray(bookings.hostMembershipId, hosts), isNull(bookings.sessionId), holding(now), gt(bookings.startsAt, new Date(now.getTime() - 30 * DAY_MS))))
     .groupBy(bookings.hostMembershipId)
   return new Map(rows.map((r) => [r.host, r.n]))
 }
@@ -499,6 +499,112 @@ type Exec = AdminDb | Parameters<Parameters<AdminDb['transaction']>[0]>[0]
 /** Someone else has the time. Two people going for the same several hosts at once can also show up as a deadlock (40P01). */
 const isOverlap = (error: unknown) => ['23P01', '40P01'].includes((error as { cause?: { code?: string } }).cause?.code ?? (error as { code?: string }).code ?? '')
 
+type HostToBook = { membershipId: string; userId: string; timezone: string }
+
+/**
+ * Offers a time to a page's free hosts until `save` books one of them (D-061), or all of them together on a page
+ * that needs everyone (D-095). A shared page starts with whoever has the fewest recent bookings from it. If the
+ * database says that person was just booked by someone else, the next one gets it. Returns the main host, if anyone got it.
+ */
+async function giveToHosts(page: BookingPage, free: string[], start: Date, now: Date, save: (tx: Exec, hosts: HostToBook[], lead: number) => Promise<unknown>): Promise<string | null> {
+  const order = page.needsEveryone ? [free] : (free.length > 1 ? fairestFirst(free, await pageLoad(page.id, free, now)) : free).map((h) => [h])
+  for (const group of order) {
+    const hosts = (await Promise.all(group.map(async (membershipId) => ({ membershipId, ...(await hostContext(membershipId))! })))).filter((h) => h.userId)
+    if (hosts.length < group.length) continue
+    // Free up times held by guests who never finished paying, so they don't block this booking.
+    await adminDb().update(bookings).set({ status: 'expired' }).where(and(inArray(bookings.hostUserId, hosts.map((h) => h.userId)), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places)))
+    const lead = hosts.length > 1 ? await leadHost(hosts, page.locationType) : 0
+    try {
+      if (await withinDailyLimit(page, hosts, start, now, (tx) => save(tx, hosts, lead)) === 'full') continue
+      return hosts[lead].membershipId
+    } catch (error) {
+      if (isOverlap(error)) continue
+      throw error
+    }
+  }
+  return null
+}
+
+/**
+ * Whose row is whose when a booking is saved: the main one, and one for each other host (D-095). They're saved in one
+ * statement, so it's everyone or nobody, and always in the same order, so two guests can't block each other.
+ */
+const rowsFor = (hosts: HostToBook[], lead: number, id: string) => hosts
+  .map((host, i) => ({ hostMembershipId: host.membershipId, hostUserId: host.userId, ...(i === lead ? { id, mainBookingId: null } : { id: randomUUID(), mainBookingId: id }) }))
+  .sort((a, b) => (a.hostUserId < b.hostUserId ? -1 : 1))
+
+// ── Group events (D-102) ─────────────────────────────────────────────────────────────────────────────
+
+/** What a session's own row has for a guest, until its guests are counted. Reads properly after "with". */
+const A_GROUP = 'a group'
+
+/** Sessions of a group event that still have room, soonest first. */
+async function openSessions(page: Pick<BookingPage, 'id' | 'places' | 'durationMinutes' | 'minNoticeMinutes'>, from: Date, to: Date, now: Date) {
+  if (!page.places) return []
+  const db = adminDb()
+  const earliest = new Date(Math.max(from.getTime(), now.getTime() + page.minNoticeMinutes * 60_000))
+  const sessions = await db.select({ id: bookings.id, start: bookings.startsAt, end: bookings.endsAt, host: bookings.hostMembershipId, hostUserId: bookings.hostUserId, places: bookings.places }).from(bookings)
+    .where(and(eq(bookings.bookingPageId, page.id), isNotNull(bookings.places), holding(now), between(bookings.startsAt, earliest, to))).orderBy(bookings.startsAt, bookings.createdAt)
+  if (!sessions.length) return []
+  const counts = await db.select({ id: bookings.sessionId, n: sql<number>`count(*)::int` }).from(bookings)
+    .where(and(inArray(bookings.sessionId, sessions.map((s) => s.id)), holding(now))).groupBy(bookings.sessionId)
+  const taken = new Map(counts.map((c) => [c.id, c.n]))
+  return sessions
+    .map((s) => ({ ...s, left: page.places! - (taken.get(s.id) ?? 0) }))
+    // The host may have changed the length since.
+    .filter((s) => s.left > 0 && s.end.getTime() - s.start.getTime() === page.durationMinutes * 60_000)
+}
+
+/** A group event's times (D-102): sessions with room, and times the host is free to start a new one. `left` is how many places each has. */
+export async function groupStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<SlotsResult & { left: Map<number, number> }> {
+  const [fresh, sessions] = await Promise.all([availableStarts(page, from, to, now, opts), openSessions(page, from, to, now)])
+  const left = new Map(fresh.starts.map((s) => [s.getTime(), page.places ?? 1]))
+  // Guests join a session that's already on before anyone starts another.
+  for (const s of sessions) left.set(s.start.getTime(), s.left)
+  const starts = [...left.keys()].sort((a, b) => a - b).map((t) => new Date(t))
+  return { starts, left, calendarUnavailable: starts.length === 0 && fresh.calendarUnavailable }
+}
+
+/**
+ * Gives a guest a place at a group event: in the session at that time if there's one with room, or in a new one if
+ * a host is free. The database has the last word on both, so when someone else gets there first it looks again.
+ */
+async function takePlace(page: BookingPage & { places: number }, start: Date, now: Date, meeting: Omit<typeof bookings.$inferInsert, 'guestName' | 'hostMembershipId' | 'hostUserId'>, guest: Pick<typeof bookings.$inferInsert, 'guestName'> & Partial<typeof bookings.$inferInsert>): Promise<{ host: string } | { reason: 'taken' | 'calendar' }> {
+  const db = adminDb()
+  // The guest hears from us, never from Google Calendar, which would show everyone who else is coming.
+  const place = (sessionId: string, host: { membershipId: string; userId: string }) => ({ ...meeting, ...guest, sessionId, hostMembershipId: host.membershipId, hostUserId: host.userId, guestInvite: 'file' as const })
+  let problem: 'taken' | 'calendar' = 'taken'
+  for (let go = 0; go < 3; go++) {
+    // Places held by guests who never finished paying are free again.
+    await db.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.bookingPageId, page.id), eq(bookings.startsAt, start), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places)))
+    const [session] = await openSessions(page, start, start, now)
+    if (session) {
+      try {
+        await db.transaction(async (tx) => {
+          if (session.places !== page.places) await tx.update(bookings).set({ places: page.places }).where(eq(bookings.id, session.id))
+          await tx.insert(bookings).values(place(session.id, { membershipId: session.host, userId: session.hostUserId }))
+        })
+        return { host: session.host }
+      } catch (error) {
+        if (isOverlap(error)) continue
+        throw error
+      }
+    }
+    const check = await availableStarts(page, start, start, now)
+    const free = [...check.byHost].filter(([, starts]) => starts.some((s) => s.getTime() === start.getTime())).map(([h]) => h)
+    problem = check.calendarUnavailable ? 'calendar' : 'taken'
+    // Someone may have started a session here since we looked for one.
+    if (!free.length) continue
+    const sessionId = randomUUID()
+    const host = await giveToHosts(page, free, start, now, (tx, hosts, lead) => tx.transaction(async (own) => {
+      await own.insert(bookings).values(rowsFor(hosts, lead, sessionId).map((row) => ({ ...meeting, ...row, guestName: A_GROUP, guestInvite: 'file' as const, places: row.mainBookingId ? null : page.places })))
+      await own.insert(bookings).values(place(sessionId, hosts[lead]))
+    }))
+    if (host) return { host }
+  }
+  return { reason: problem }
+}
+
 /**
  * Books a call if the time is still open. Free calls are confirmed at once. Paid calls hold the time
  * and send the guest to Stripe Checkout on the business's own account; payment confirms the booking.
@@ -514,10 +620,6 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   const account = paid ? await paymentAccount(pub.business.id) : null
   if (paid && !account) return { ok: false, reason: 'payments' }
 
-  const check = await availableStarts(page, start, start, now)
-  const free = [...check.byHost].filter(([, starts]) => starts.some((s) => s.getTime() === start.getTime())).map(([h]) => h)
-  if (free.length === 0) return { ok: false, reason: check.calendarUnavailable ? 'calendar' : 'taken' }
-
   const db = adminDb()
   const [{ count }] = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -525,57 +627,48 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     .where(and(eq(bookings.bookingPageId, page.id), eq(bookings.guestEmail, input.email), holding(now), gt(bookings.startsAt, now)))
   if (count >= MAX_UPCOMING_PER_GUEST) return { ok: false, reason: 'limit' }
 
-  // A shared page gives the call to the free coach with the fewest recent calls from it (D-061). If the
-  // database says that coach was just booked by someone else, try the next one. A page that needs everyone
-  // has only one group to try: all of them (D-095).
-  const order = page.needsEveryone ? [free] : (free.length > 1 ? fairestFirst(free, await pageLoad(page.id, free, now)) : free).map((h) => [h])
-  let bookingId: string | null = null
-  let hostMembershipId = order[0][0]
-  for (const group of order) {
-    const hosts = (await Promise.all(group.map(async (membershipId) => ({ membershipId, ...(await hostContext(membershipId))! })))).filter((h) => h.userId)
-    if (hosts.length < group.length) continue
-    // Free up times held by guests who never finished paying, so they don't block this booking.
-    await db.update(bookings).set({ status: 'expired' }).where(and(inArray(bookings.hostUserId, hosts.map((h) => h.userId)), eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now)))
-    const id = randomUUID()
-    const lead = hosts.length > 1 ? await leadHost(hosts, page.locationType) : 0
-    const rows = hosts.map((host, i) => ({
-      businessId: pub.business.id,
-      bookingPageId: page.id,
-      hostMembershipId: host.membershipId,
-      hostUserId: host.userId,
-      title: page.title,
-      startsAt: start,
-      endsAt: end,
-      status: paid ? 'pending_payment' as const : 'confirmed' as const,
-      holdExpiresAt: paid ? new Date(now.getTime() + HOLD_MINUTES * 60_000) : null,
-      refundCutoffHours: page.refundCutoffHours,
-      guestName: input.name,
-      guestEmail: input.email,
-      guestPhone: input.phone || null,
-      guestNotes: input.notes || null,
-      guestTimezone: input.timezone || null,
-      answers: extras.answers,
-      otherGuests: extras.others ?? [],
-      locationType: page.locationType,
-      locationDetail: page.locationDetail,
-      // The guest pays, and is invited, once. The other hosts get a calendar file unless Google has it.
-      ...(i === lead
-        ? { id, paymentStatus: paid ? 'pending' as const : 'not_required' as const, priceCents: page.priceCents, stripeAccountId: account }
-        : { mainBookingId: id, guestInvite: 'file' as const }),
-    }))
-    try {
-      // One statement, so it's everyone or nobody, and always in the same order, so two guests can't block each other.
-      const result = await withinDailyLimit(page, hosts, start, now, (tx) => tx.insert(bookings).values(rows.sort((a, b) => (a.hostUserId < b.hostUserId ? -1 : 1))).returning({ id: bookings.id }))
-      if (result === 'full') continue
-      bookingId = id
-      hostMembershipId = hosts[lead].membershipId
-      break
-    } catch (error) {
-      if (isOverlap(error)) continue
-      throw error
-    }
+  const meeting = {
+    businessId: pub.business.id,
+    bookingPageId: page.id,
+    title: page.title,
+    startsAt: start,
+    endsAt: end,
+    status: paid ? 'pending_payment' as const : 'confirmed' as const,
+    holdExpiresAt: paid ? new Date(now.getTime() + HOLD_MINUTES * 60_000) : null,
+    refundCutoffHours: page.refundCutoffHours,
+    locationType: page.locationType,
+    locationDetail: page.locationDetail,
   }
-  if (!bookingId) return { ok: false, reason: 'taken' }
+  const guest = {
+    guestName: input.name,
+    guestEmail: input.email,
+    guestPhone: input.phone || null,
+    guestNotes: input.notes || null,
+    guestTimezone: input.timezone || null,
+    answers: extras.answers,
+    otherGuests: extras.others ?? [],
+  }
+  const payment = { paymentStatus: paid ? 'pending' as const : 'not_required' as const, priceCents: page.priceCents, stripeAccountId: account }
+  const bookingId = randomUUID()
+  let hostMembershipId: string
+  if (page.places) {
+    const place = await takePlace({ ...page, places: page.places }, start, now, meeting, { id: bookingId, ...guest, ...payment })
+    if ('reason' in place) return { ok: false, reason: place.reason }
+    hostMembershipId = place.host
+  } else {
+    const check = await availableStarts(page, start, start, now)
+    const free = [...check.byHost].filter(([, starts]) => starts.some((s) => s.getTime() === start.getTime())).map(([h]) => h)
+    if (free.length === 0) return { ok: false, reason: check.calendarUnavailable ? 'calendar' : 'taken' }
+    const host = await giveToHosts(page, free, start, now, (tx, hosts, lead) => tx.insert(bookings).values(rowsFor(hosts, lead, bookingId).map((row) => ({
+      ...meeting,
+      ...guest,
+      ...row,
+      // The guest pays, and is invited, once. The other hosts get a calendar file unless Google has it.
+      ...(row.mainBookingId ? { guestInvite: 'file' as const } : payment),
+    }))))
+    if (!host) return { ok: false, reason: 'taken' }
+    hostMembershipId = host
+  }
 
   if (!paid) {
     await afterConfirmed(bookingId)
@@ -620,7 +713,9 @@ export async function confirmPaidCheckout(sessionId: string, paymentIntentId: st
   const [row] = await db
     .update(bookings)
     .set({ status: 'confirmed', paymentStatus: 'paid', stripePaymentIntentId: paymentIntentId, holdExpiresAt: null, paidAt: new Date() })
-    .where(and(eq(bookings.stripeCheckoutSessionId, sessionId), eq(bookings.status, 'pending_payment')))
+    .where(and(eq(bookings.stripeCheckoutSessionId, sessionId), eq(bookings.status, 'pending_payment'),
+      // A place needs its group session to still be on (D-102).
+      or(isNull(bookings.sessionId), sql`exists (select 1 from public.bookings s where s.id = ${bookings.sessionId} and s.status in ('confirmed', 'pending_payment'))`)))
     .returning({ id: bookings.id })
   if (row) return { confirmed: row.id }
   const [late] = await db.select().from(bookings).where(eq(bookings.stripeCheckoutSessionId, sessionId)).limit(1)
@@ -690,6 +785,49 @@ export async function syncCheckout(bookingId: string, sessionId: string) {
 
 // ── After confirmation: calendar and emails ──────────────────────────────────────────────────────────
 
+/**
+ * The group session a booking is, or is part of (D-102): how many places it has and who has them. After the host
+ * calls it off, it's who was coming.
+ */
+async function groupOf(b: Booking) {
+  const id = b.sessionId ?? (b.guestEmail || b.coachingClientId ? null : (b.mainBookingId ?? b.id))
+  if (!id) return null
+  const rows = await adminDb().select().from(bookings).where(or(eq(bookings.id, id), and(eq(bookings.sessionId, id), inArray(bookings.status, ['confirmed', 'cancelled'])))).orderBy(bookings.createdAt, bookings.id)
+  const session = rows.find((r) => r.id === id)
+  if (!session?.places) return null
+  const off = session.status === 'cancelled'
+  return { id, places: session.places, guests: rows.filter((r) => r.id !== id && (off ? r.cancelledAt?.getTime() === session.cancelledAt?.getTime() : r.status === 'confirmed')) }
+}
+
+const people = (n: number) => `${n} ${n === 1 ? 'guest' : 'guests'}`
+/** The session itself, or another host's row for it, rather than one guest's place. */
+const isWholeGroup = (c: Ctx) => c.group !== null && !c.booking.sessionId
+
+/** Everyone who booked: usually one guest, or each guest of a group session. One that fails doesn't stop the rest. */
+async function eachGuest(c: Ctx, run: (guest: Ctx, email: string) => Promise<unknown>) {
+  if (!isWholeGroup(c)) {
+    if (c.booking.guestEmail) await run(c, c.booking.guestEmail)
+    return
+  }
+  await inBatches(c.group!.guests, async ({ id }) => {
+    const guest = await context(id)
+    if (guest?.booking.guestEmail) await run(guest, guest.booking.guestEmail)
+  })
+}
+
+/** A few at a time. One that fails doesn't stop the rest. */
+async function inBatches<T extends { id: string }>(all: T[], run: (one: T) => Promise<unknown>) {
+  for (let i = 0; i < all.length; i += 3) {
+    await Promise.all(all.slice(i, i + 3).map(async (one) => {
+      try {
+        await run(one)
+      } catch (error) {
+        console.error(`Finishing a change to booking ${one.id} failed`, error)
+      }
+    }))
+  }
+}
+
 async function context(bookingId: string) {
   const [row] = await adminDb()
     .select({
@@ -702,7 +840,7 @@ async function context(bookingId: string) {
       hostNames: sql<(string | null)[] | null>`(
         select array_agg(p.full_name order by b.main_booking_id nulls first, p.full_name)
         from public.bookings b join public.memberships m on m.id = b.host_membership_id join public.profiles p on p.id = m.user_id
-        where coalesce(${bookings.mainBookingId}, ${bookings.id}) in (b.id, b.main_booking_id))`,
+        where coalesce(${bookings.sessionId}, ${bookings.mainBookingId}, ${bookings.id}) in (b.id, b.main_booking_id))`,
     })
     .from(bookings)
     .innerJoin(businesses, eq(businesses.id, bookings.businessId))
@@ -711,7 +849,7 @@ async function context(bookingId: string) {
     .leftJoin(bookingPages, eq(bookingPages.id, bookings.bookingPageId))
     .where(eq(bookings.id, bookingId))
     .limit(1)
-  return row && { ...row, hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: (await workspacePlan(row.booking.businessId)).limits.hideBranding }
+  return row && { ...row, group: await groupOf(row.booking), hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: (await workspacePlan(row.booking.businessId)).limits.hideBranding }
 }
 
 type Ctx = NonNullable<Awaited<ReturnType<typeof context>>>
@@ -725,7 +863,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     businessName: c.business.name,
     title: b.title,
     hostName: c.hosts,
-    guestName: b.guestName,
+    guestName: isWholeGroup(c) ? people(c.group!.guests.length) : b.guestName,
     start: b.startsAt,
     end: b.endsAt,
     // Only worth saying when there were others to choose from.
@@ -734,6 +872,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     others: b.otherGuests,
     location: forGuest ? guestMeetingDetail(b, c.hosts) : (b.locationDetail ?? b.meetingError),
     manageUrl: forGuest && !b.coachingClientId ? manageUrl(b.id) : undefined,
+    cancelOnly: b.sessionId !== null,
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
     logoUrl: businessLogoUrl(c.business.logoPath),
     hideBranding: c.hideBranding,
@@ -748,6 +887,9 @@ const guestGetsFile = (b: Booking) => b.guestInvite === 'file'
 /** A host whose Google Calendar has the booking, or is due to get it, needs no file. */
 const hostGetsFile = (b: Booking) => b.guestInvite === 'file' && !b.googleEventId && !b.calendarSyncError
 
+/** What the booking is called on the host's calendar. */
+const hostSummary = (c: Ctx) => (isWholeGroup(c) ? `${c.booking.title} (${c.group!.guests.length} of ${c.group!.places})` : `${c.booking.title} with ${c.booking.guestName}`)
+
 function calendarEntry(c: Ctx, forGuest: boolean): CalendarEntry {
   const b = c.booking
   const manage = forGuest && !b.coachingClientId ? manageUrl(b.id) : undefined
@@ -756,8 +898,8 @@ function calendarEntry(c: Ctx, forGuest: boolean): CalendarEntry {
     createdAt: b.createdAt,
     start: b.startsAt,
     end: b.endsAt,
-    summary: `${b.title} with ${forGuest ? c.hosts : b.guestName}`,
-    description: forGuest ? [`Booked with ${c.business.name}.`, ...(manage ? [`Reschedule or cancel: ${manage}`] : [])].join('\n') : eventDescription(c),
+    summary: forGuest ? `${b.title} with ${c.hosts}` : hostSummary(c),
+    description: forGuest ? [`Booked with ${c.business.name}.`, ...(manage ? [`${b.sessionId ? 'Cancel your place' : 'Reschedule or cancel'}: ${manage}`] : [])].join('\n') : eventDescription(c),
     location: forGuest ? guestMeetingDetail(b, c.hosts) : b.locationDetail,
     organizer: { name: c.hostName ?? c.business.name, email: c.hostEmail, sentBy: EMAIL_SENDER },
     attendee: forGuest && b.guestEmail ? { name: b.guestName, email: b.guestEmail } : null,
@@ -830,9 +972,13 @@ async function emailFamily(c: Ctx, kind: Parameters<typeof familySessionEmail>[1
 /** With several hosts, only the main host's event makes the link (D-095). */
 const makesMeetLink = (b: Booking) => b.locationType === 'google_meet' && !b.mainBookingId
 
+const contact = (g: Booking) => `${g.guestName}${g.guestEmail ? ` <${g.guestEmail}>` : ''}`
+
 function eventDescription(c: Ctx) {
   const b = c.booking
-  const lines = [`Booked through schedulefa.st (${c.business.name}).`, `Guest: ${b.guestName}${b.guestEmail ? ` <${b.guestEmail}>` : ''}`]
+  const lines = [`Booked through schedulefa.st (${c.business.name}).`]
+  if (isWholeGroup(c)) lines.push(`${c.group!.guests.length} of ${c.group!.places} places taken:`, ...c.group!.guests.map((g) => `${contact(g)}${g.guestPhone ? `, ${g.guestPhone}` : ''}`))
+  else lines.push(`Guest: ${contact(b)}`)
   if (b.otherGuests.length) lines.push(`Also invited: ${b.otherGuests.join(', ')}`)
   if (b.guestPhone) lines.push(`Phone: ${b.guestPhone}`)
   if ((c.hostNames?.length ?? 0) > 1) lines.push(`Hosts: ${c.hosts}`)
@@ -844,7 +990,7 @@ function eventDescription(c: Ctx) {
   return lines.join('\n')
 }
 
-const meetingFor = (b: Booking, timeZone: string) => ({ topic: `${b.title} with ${b.guestName}`, start: b.startsAt, durationMinutes: Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000), timeZone })
+const meetingFor = (b: Booking, timeZone: string) => ({ topic: b.places ? b.title : `${b.title} with ${b.guestName}`, start: b.startsAt, durationMinutes: Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000), timeZone })
 
 /**
  * Zoom pages (D-038): a meeting on the host's own Zoom account, whose link becomes the booking's location.
@@ -855,10 +1001,12 @@ async function addZoomMeeting(c: Ctx) {
   if (b.locationType !== 'zoom' || b.zoomMeetingId || b.mainBookingId) return
   try {
     const meeting = await createZoomMeeting(b.hostUserId, { ...meetingFor(b, c.business.timezone), agenda: `Booked through schedulefa.st (${c.business.name}).` })
-    await adminDb().update(bookings).set({ zoomMeetingId: meeting.id, locationDetail: meeting.joinUrl, meetingError: null }).where(eq(bookings.id, b.id))
+    const [saved] = await adminDb().update(bookings).set({ zoomMeetingId: meeting.id, locationDetail: meeting.joinUrl, meetingError: null }).where(and(eq(bookings.id, b.id), isNull(bookings.zoomMeetingId))).returning({ id: bookings.id })
+    // The first two guests of a group can get here together. They share the meeting that was saved first.
+    if (!saved) await deleteZoomMeeting(b.hostUserId, meeting.id)
   } catch (error) {
     console.error('Creating the Zoom meeting failed', error)
-    await adminDb().update(bookings).set({ meetingError: 'Couldn’t create a Zoom meeting. Send the guest a link yourself, or check your Zoom connection.' }).where(eq(bookings.id, b.id))
+    await adminDb().update(bookings).set({ meetingError: 'Couldn’t create a Zoom meeting. Send the guest a link yourself, or check your Zoom connection.' }).where(and(eq(bookings.id, b.id), isNull(bookings.zoomMeetingId)))
   }
 }
 
@@ -904,7 +1052,7 @@ export async function retryCalendarChanges(now = new Date()) {
     const [claimed] = await db.update(bookings).set({ calendarRetryAt: new Date(now.getTime() + RETRY_FIRST_MS) }).where(and(eq(bookings.id, id), due)).returning({ id: bookings.id })
     const c = claimed && await context(id)
     if (!c) continue
-    if (c.booking.status !== 'confirmed') await removeFromGoogleCalendar(c.booking, now)
+    if (c.booking.status === 'cancelled' || c.booking.status === 'expired') await removeFromGoogleCalendar(c.booking, now)
     else if (c.booking.googleEventId) await moveInGoogleCalendar(c, now)
     else await addToGoogleCalendar(c, now)
     const after = await context(id)
@@ -916,10 +1064,13 @@ export async function retryCalendarChanges(now = new Date()) {
 }
 
 /** The guest was told their link would follow, and the host may be about to send one. */
-async function emailLateLink(c: Ctx) {
+async function emailLateLink(c: Ctx, except?: string) {
   const b = c.booking
-  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestMeetingLink(details(c, true)), guestFile(c, 'request', new Date())), { replyTo: c.hostEmail, idempotencyKey: `link:${b.id}` })
-  await emailOthers(c, 'link', `link:${b.id}`, new Date())
+  await eachGuest(c, async (g, email) => {
+    if (g.booking.id === except) return
+    await sendEmail(email, attach(guestMeetingLink(details(g, true)), guestFile(g, 'request', new Date())), { replyTo: c.hostEmail, idempotencyKey: `link:${g.booking.id}` })
+    await emailOthers(g, 'link', `link:${g.booking.id}`, new Date())
+  })
   if (c.hostEmail) await sendEmail(c.hostEmail, hostMeetingLink(details(c, false)), { replyTo: b.guestEmail, idempotencyKey: `host-link:${b.id}` })
   await forExtraHosts(b.id, async (other) => {
     await moveInGoogleCalendar(other)
@@ -944,7 +1095,7 @@ async function forExtraHosts(bookingId: string, run: (c: Ctx) => Promise<void>) 
 
 /** The booking as an event on the host's Google Calendar. */
 const eventFor = (c: Ctx) => ({
-  summary: `${c.booking.title} with ${c.booking.guestName}`,
+  summary: hostSummary(c),
   description: eventDescription(c),
   location: makesMeetLink(c.booking) ? undefined : (c.booking.locationDetail ?? undefined),
   start: c.booking.startsAt,
@@ -1038,6 +1189,7 @@ export async function afterConfirmed(bookingId: string) {
   const first = await context(bookingId)
   if (!first || first.booking.status !== 'confirmed') return
   if (first.booking.coachingClientId && !first.booking.creditCoveredAt) return
+  if (first.booking.sessionId) return afterPlaceTaken(first)
   const c = await setUpMeeting(first)
   const b = c.booking
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
@@ -1049,6 +1201,45 @@ export async function afterConfirmed(bookingId: string) {
   await tellHost(c)
   // Their rows have the meeting link by now, so their calendars and emails do too.
   if (!b.coachingClientId) await forExtraHosts(b.id, async (other) => tellHost(await setUpMeeting(other)))
+}
+
+/** Brings a group session's calendar event up to date with who's coming, or makes its meeting if this is its first guest. */
+async function refreshSession(s: Ctx): Promise<Ctx> {
+  if (s.booking.googleEventId) await moveInGoogleCalendar(s)
+  else await setUpMeeting(s)
+  const now = (await context(s.booking.id)) ?? s
+  // Someone else booked or cancelled meanwhile, so what we wrote may already be out of date.
+  if (now.group?.guests.length !== s.group?.guests.length) await moveInGoogleCalendar(now)
+  return now
+}
+
+/** How many guests are coming to each of these group sessions. Anything that isn't one is left out. */
+export async function guestCounts(ids: (string | null)[]) {
+  const known = ids.filter((id): id is string => id !== null)
+  if (!known.length) return new Map<string, number>()
+  const rows = await adminDb().select({ id: bookings.sessionId, n: sql<number>`count(*)::int` }).from(bookings)
+    .where(and(inArray(bookings.sessionId, known), eq(bookings.status, 'confirmed'))).groupBy(bookings.sessionId)
+  return new Map(rows.map((r) => [r.id!, r.n]))
+}
+
+const placesTaken = (group: NonNullable<Ctx['group']>) => `${group.guests.length} of ${group.places}`
+
+/** Someone has a place at a group event (D-102). They're told about their own booking, and the host who's coming. */
+async function afterPlaceTaken(first: Ctx) {
+  const before = await context(first.booking.sessionId!)
+  if (!before) return
+  const session = await refreshSession(before)
+  // The link couldn't be made for the guests before this one, but could now.
+  if (makesOwnLink(session.booking.locationType) && !before.booking.locationDetail && session.booking.locationDetail && session.group!.guests.length > 1) await emailLateLink(session, first.booking.id)
+  // The place has the session's meeting link by now.
+  const c = (await context(first.booking.id)) ?? first
+  const b = c.booking
+  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
+  const tellHost = async (h: Ctx) => {
+    if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(c, false), location: details(h, false).location, calendarFile: hostGetsFile(h.booking), guestEmail: b.guestEmail, extras: [['Places taken', placesTaken(h.group!)], ...guestAnswers(b)] }), hostFile(h, 'publish', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}:${h.booking.id}` })
+  }
+  await tellHost(session)
+  await forExtraHosts(session.booking.id, async (other) => tellHost(await refreshSession(other)))
 }
 
 export async function syncCoachingConfirmations(ids: string[]) {
@@ -1079,9 +1270,12 @@ export type CancelResult = { ok: true; refund: 'full' | 'none' | 'not_paid'; ref
  * `note` is the host's message to the guest (D-082). `userId` is who on the business's side cancelled it.
  */
 export async function cancelBooking(bookingId: string, by: 'guest' | 'business', now = new Date(), note?: string, userId?: string): Promise<CancelResult> {
+  const cancelled = { status: 'cancelled' as const, cancelledAt: sql`now()`, cancelledBy: by, cancellationNote: note || null }
+  const [group] = await adminDb().select({ places: bookings.places }).from(bookings).where(eq(bookings.id, bookingId)).limit(1)
+  if (group?.places) return by === 'business' ? cancelSession(bookingId, cancelled, now, userId) : { ok: false }
   const [b] = await adminDb()
     .update(bookings)
-    .set({ status: 'cancelled', cancelledAt: sql`now()`, cancelledBy: by, cancellationNote: note || null })
+    .set(cancelled)
     .where(and(eq(bookings.id, bookingId), eq(bookings.status, 'confirmed'), isNull(bookings.coachingClientId), isNull(bookings.mainBookingId)))
     .returning()
   if (!b) return { ok: false }
@@ -1093,16 +1287,83 @@ export async function cancelBooking(bookingId: string, by: 'guest' | 'business',
   return { ok: true, refund: decision, refundFailed }
 }
 
-export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid' = 'not_paid', userId?: string) {
+/**
+ * A guest's place is always locked before the session it's in, here and by the database when a place changes, so
+ * two changes to one session wait for each other instead of getting stuck.
+ */
+const lockPlaces = (tx: Exec, sessionId: string) => tx.select({ id: bookings.id }).from(bookings).where(eq(bookings.sessionId, sessionId)).orderBy(bookings.id).for('update')
+
+/** The host calls off a whole group session (D-102): everyone is told, and anyone who paid is refunded. */
+async function cancelSession(id: string, cancelled: Pick<typeof bookings.$inferInsert, 'status' | 'cancelledBy' | 'cancellationNote'> & { cancelledAt: ReturnType<typeof sql> }, now: Date, userId?: string): Promise<CancelResult> {
+  const guests = await adminDb().transaction(async (tx) => {
+    await lockPlaces(tx, id)
+    // Then the session: nobody can take a place after this, and its host's time is free.
+    const [session] = await tx.update(bookings).set(cancelled).where(and(eq(bookings.id, id), eq(bookings.status, 'confirmed'))).returning({ id: bookings.id })
+    if (!session) return null
+    await tx.update(bookings).set({ status: 'expired' }).where(and(eq(bookings.sessionId, id), eq(bookings.status, 'pending_payment')))
+    return tx.update(bookings).set(cancelled).where(and(eq(bookings.sessionId, id), eq(bookings.status, 'confirmed'))).returning()
+  })
+  if (!guests) return { ok: false }
+  let refunded = 0
+  let refundFailed = false
+  await inBatches(guests, async (g) => {
+    const decision = refundOnCancel({ paid: g.paymentStatus === 'paid', cancelledBy: 'business', startsAt: g.startsAt, cutoffHours: g.refundCutoffHours, now })
+    if (decision === 'full' && g.stripePaymentIntentId && g.stripeAccountId) {
+      refunded++
+      if (!(await refund(g.id, g.stripePaymentIntentId, g.stripeAccountId))) refundFailed = true
+    }
+    const c = await context(g.id)
+    if (c && g.guestEmail) await sendEmail(g.guestEmail, attach(guestCancelled(details(c, true), 'business', decision, g.cancellationNote), guestFile(c, 'cancel', g.cancelledAt ?? new Date())), { replyTo: c.hostEmail, idempotencyKey: `cancel:${g.id}` })
+  })
+  const s = await context(id)
+  if (s) {
+    const several = (s.hostNames?.length ?? 0) > 1
+    const finish = async (h: Ctx) => {
+      await removeFromGoogleCalendar(h.booking)
+      if (several && userId !== h.booking.hostUserId && h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: null, cancelledByTeam: true }, 'cancelled', refunded ? 'full' : 'not_paid'), hostFile(h, 'cancel', new Date())), { idempotencyKey: `host-cancel:${h.booking.id}` })
+    }
+    await removeZoomMeeting(s.booking)
+    await finish(s)
+    await forExtraHosts(id, finish)
+  }
+  return { ok: true, refund: refunded ? 'full' : 'not_paid', refundFailed }
+}
+
+/** One guest's place is cancelled, by them or the host. The session goes on without them, unless they were the last. */
+async function afterPlaceCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid', userId?: string) {
   const by = b.cancelledBy ?? 'business'
-  await removeFromGoogleCalendar(b)
-  if (b.zoomMeetingId) {
-    try {
-      await deleteZoomMeeting(b.hostUserId, b.zoomMeetingId)
-    } catch (error) {
-      console.error('Deleting the Zoom meeting failed', error)
+  const at = b.cancelledAt ?? new Date()
+  const c = await context(b.id)
+  if (c && b.guestEmail) await sendEmail(b.guestEmail, attach(guestCancelled(details(c, true), by, decision, b.cancellationNote), guestFile(c, 'cancel', at)), { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}` })
+  const s = await context(b.sessionId!)
+  if (!c || !s) return
+  const on = s.booking.status === 'confirmed' || s.booking.status === 'pending_payment'
+  const finish = async (h: Ctx) => {
+    if (on) await moveInGoogleCalendar(h)
+    else await removeFromGoogleCalendar(h.booking)
+    if (by === 'guest' || userId !== h.booking.hostUserId) {
+      if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail, cancelledByTeam: by === 'business', placesTaken: on ? placesTaken(h.group!) : 'none' }, 'cancelled', decision), hostFile(h, on ? 'publish' : 'cancel', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${b.id}:${h.booking.id}` })
     }
   }
+  if (!on) await removeZoomMeeting(s.booking)
+  await finish(s)
+  await forExtraHosts(s.booking.id, finish)
+}
+
+async function removeZoomMeeting(b: Booking) {
+  if (!b.zoomMeetingId) return
+  try {
+    await deleteZoomMeeting(b.hostUserId, b.zoomMeetingId)
+  } catch (error) {
+    console.error('Deleting the Zoom meeting failed', error)
+  }
+}
+
+export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid' = 'not_paid', userId?: string) {
+  if (b.sessionId) return afterPlaceCancelled(b, decision, userId)
+  const by = b.cancelledBy ?? 'business'
+  await removeFromGoogleCalendar(b)
+  await removeZoomMeeting(b)
   const c = await context(b.id)
   if (c) {
     if (b.guestEmail) {
@@ -1157,7 +1418,7 @@ export interface HostMove {
 export async function rescheduleBooking(bookingId: string, newStart: Date, now = new Date(), host?: HostMove): Promise<{ ok: true } | { ok: false; reason: 'taken' | 'calendar' | 'closed' }> {
   const db = adminDb()
   const [b] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1)
-  if (!b || b.coachingClientId || b.mainBookingId || !b.guestEmail || b.status !== 'confirmed' || !guestCanChange(b.startsAt, now)) return { ok: false, reason: 'closed' }
+  if (!b || b.coachingClientId || b.mainBookingId || b.sessionId || !b.guestEmail || b.status !== 'confirmed' || !guestCanChange(b.startsAt, now)) return { ok: false, reason: 'closed' }
 
   const hosts = await bookingHosts(b)
   let check: SlotsResult
@@ -1271,7 +1532,10 @@ async function handOver(b: Booking, candidates: string[], now: Date): Promise<st
     if (!host) continue
     let taken: Booking | undefined
     try {
-      [taken] = await db.update(bookings).set(underNewHost(b, membershipId, host.userId)).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.hostMembershipId, b.hostMembershipId))).returning()
+      [taken] = await db.transaction(async (tx) => {
+        await lockPlaces(tx, b.id)
+        return tx.update(bookings).set(underNewHost(b, membershipId, host.userId)).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.hostMembershipId, b.hostMembershipId))).returning()
+      })
     } catch (error) {
       if (isOverlap(error)) continue
       throw error
@@ -1316,9 +1580,11 @@ async function afterHandedOver(before: Ctx) {
   const host = before.hostName ?? 'Your host'
   const at = new Date()
   const key = `${b.id}:${b.hostMembershipId}`
-  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestNewHost(details(c, true), { host, paid: b.paymentStatus === 'paid', googleInvited: old.guestInvite === 'google' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `new-host:${key}` })
-  await emailOthers(c, 'host', `new-host:${key}`, at)
-  if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostHandedOver({ ...details(c, false), guestEmail: b.guestEmail, extras: guestAnswers(b) }, { host, checkLocation: !makesOwnLink(b.locationType) && b.locationType !== 'phone' }), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `handed-over:${key}` })
+  await eachGuest(c, async (g, email) => {
+    await sendEmail(email, attach(guestNewHost(details(g, true), { host, paid: g.booking.paymentStatus === 'paid', googleInvited: old.guestInvite === 'google' }), guestFile(g, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `new-host:${g.booking.id}:${b.hostMembershipId}` })
+    await emailOthers(g, 'host', `new-host:${g.booking.id}:${b.hostMembershipId}`, at)
+  })
+  if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostHandedOver({ ...details(c, false), guestEmail: b.guestEmail, extras: isWholeGroup(c) ? [['Coming', c.group!.guests.map(contact).join(', ')]] : guestAnswers(b) }, { host, checkLocation: !makesOwnLink(b.locationType) && b.locationType !== 'phone' }), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `handed-over:${key}` })
 }
 
 /**
@@ -1335,11 +1601,15 @@ async function leaveTogether(b: Booking): Promise<boolean> {
   if (b.mainBookingId) {
     const [gone] = await db.delete(bookings).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'))).returning({ id: bookings.id })
     if (!gone) return false
-    await db.update(bookings).set({ refundCutoffHours: 0 }).where(eq(bookings.id, mainId))
+    await db.transaction(async (tx) => {
+      await lockPlaces(tx, mainId)
+      await tx.update(bookings).set({ refundCutoffHours: 0 }).where(eq(bookings.id, mainId))
+    })
   } else {
     const others = await extraHosts(b.id)
     const next = others[await leadHost(others.map((o) => ({ userId: o.hostUserId })), b.locationType)]
     const moved = await db.transaction(async (tx) => {
+      await lockPlaces(tx, b.id)
       const [current] = await tx.select({ status: bookings.status }).from(bookings).where(eq(bookings.id, b.id)).for('update')
       if (current?.status !== 'confirmed') return false
       await tx.delete(bookings).where(eq(bookings.id, next.id))
@@ -1357,8 +1627,10 @@ async function leaveTogether(b: Booking): Promise<boolean> {
     const c = replaced ? await setUpMeeting(now) : now
     const host = before.hostName ?? 'One of your hosts'
     const at = new Date()
-    if (c.booking.guestEmail) await sendEmail(c.booking.guestEmail, attach(guestNewHost(details(c, true), { host, paid: c.booking.paymentStatus === 'paid', googleInvited: Boolean(replaced) && b.guestInvite === 'google', together: true }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `hosts:${b.id}:${b.hostMembershipId}` })
-    await emailOthers(c, 'host', `hosts:${mainId}:${b.hostMembershipId}`, at)
+    await eachGuest(c, async (g, email) => {
+      await sendEmail(email, attach(guestNewHost(details(g, true), { host, paid: g.booking.paymentStatus === 'paid', googleInvited: Boolean(replaced) && b.guestInvite === 'google', together: true }), guestFile(g, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `hosts:${g.booking.id}:${b.hostMembershipId}` })
+      await emailOthers(g, 'host', `hosts:${g.booking.id}:${b.hostMembershipId}`, at)
+    })
     const tellHost = async (h: Ctx) => {
       if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostLeftBooking(details(h, false), { host }), hostFile(h, 'publish', at)), { replyTo: c.booking.guestEmail, idempotencyKey: `host-left:${h.booking.id}:${b.hostMembershipId}` })
     }
@@ -1380,7 +1652,7 @@ const hasOtherHosts = sql`exists (select 1 from public.bookings other where othe
 /** Upcoming bookings each member hosts by themselves for this business, not counting coaching sessions. */
 export async function upcomingByMember(businessId: string, now = new Date()) {
   const rows = await adminDb().select({ host: bookings.hostMembershipId, n: sql<number>`count(*)::int` }).from(bookings)
-    .where(and(eq(bookings.businessId, businessId), eq(bookings.status, 'confirmed'), gt(bookings.startsAt, now), isNull(bookings.coachingClientId), isNull(bookings.mainBookingId), not(hasOtherHosts)))
+    .where(and(eq(bookings.businessId, businessId), eq(bookings.status, 'confirmed'), gt(bookings.startsAt, now), isNull(bookings.coachingClientId), isNull(bookings.mainBookingId), isNull(bookings.sessionId), not(hasOtherHosts)))
     .groupBy(bookings.hostMembershipId)
   return new Map(rows.map((r) => [r.host, r.n]))
 }
@@ -1400,7 +1672,7 @@ export async function releaseMember(membershipId: string, now = new Date(), take
   // A guest paying for a meeting that needs everyone was promised everyone, so that hold goes too.
   const held = db.select({ id: bookings.mainBookingId }).from(bookings).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'pending_payment'), isNotNull(bookings.mainBookingId)))
   await db.update(bookings).set({ status: 'expired' }).where(and(or(eq(bookings.hostMembershipId, membershipId), inArray(bookings.id, held)), eq(bookings.status, 'pending_payment')))
-  const upcoming = await db.select().from(bookings).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'confirmed'), gt(bookings.endsAt, now))).orderBy(bookings.startsAt)
+  const upcoming = await db.select().from(bookings).where(and(eq(bookings.hostMembershipId, membershipId), eq(bookings.status, 'confirmed'), isNull(bookings.sessionId), gt(bookings.endsAt, now))).orderBy(bookings.startsAt)
   let cancelled = 0
   let withoutThem = 0
   const handed = new Map<string, number>()
@@ -1444,7 +1716,7 @@ export async function releaseMember(membershipId: string, now = new Date(), take
 /** What the confirmation and manage pages show. Check for a guestToken first: a booking ID proves nothing. */
 export async function bookingView(bookingId: string) {
   const c = await context(bookingId)
-  if (!c || c.booking.coachingClientId) return null
+  if (!c || c.booking.coachingClientId || isWholeGroup(c)) return null
   const page = c.booking.bookingPageId ? (await adminDb().select().from(bookingPages).where(eq(bookingPages.id, c.booking.bookingPageId)).limit(1))[0] : undefined
   return { booking: c.booking as Booking, business: c.business, hostName: c.hosts, page }
 }
@@ -1528,7 +1800,8 @@ export async function sendDueReminders(now = new Date()) {
 /** Times held for guests who left without paying stop blocking other people (D-079). */
 export async function expireOldHolds(now = new Date()) {
   const expired = await adminDb().update(bookings).set({ status: 'expired' })
-    .where(and(eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now))).returning({ id: bookings.id })
+    // A group session ends by itself with its last place (D-102).
+    .where(and(eq(bookings.status, 'pending_payment'), lte(bookings.holdExpiresAt, now), isNull(bookings.places))).returning({ id: bookings.id })
   return expired.length
 }
 
