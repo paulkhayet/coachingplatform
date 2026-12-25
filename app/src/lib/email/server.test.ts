@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => { process.env.RESEND_API_KEY = 'test-key' })
+import type { Booking } from '@/db/schema'
 import { deliverEmail, sendEmail } from './server'
+
+const keepUnsent = vi.hoisted(() => vi.fn())
+vi.mock('./unsent', () => ({ keepUnsent }))
 
 const message = { subject: 'Hi', text: 'Hi', html: '<p>Hi</p>' }
 const resend = vi.fn<typeof fetch>()
@@ -37,6 +41,31 @@ describe('sending email (D-079)', () => {
     answers(500, 500, 500)
     expect(await deliver({ idempotencyKey: 'k' })).toBe('failed')
     expect(resend).toHaveBeenCalledTimes(3)
+  })
+
+  it('doesn’t keep trying once our plan’s limit is reached (D-123)', async () => {
+    resend.mockResolvedValueOnce(new Response('{"statusCode":429,"name":"daily_quota_exceeded"}', { status: 429 }))
+    expect(await deliver({ idempotencyKey: 'k' })).toBe('failed')
+    expect(resend).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an email about a booking for later, but only if it could still be sent (D-123)', async () => {
+    const booking = { id: 'b1' } as Booking
+    const send = async (statuses: number[], opts?: Parameters<typeof sendEmail>[2]) => {
+      keepUnsent.mockClear()
+      answers(...statuses)
+      const sent = sendEmail('jo@example.com', message, opts)
+      await vi.runAllTimersAsync()
+      return sent
+    }
+    expect(await send([500, 500, 500], { idempotencyKey: 'k', replyTo: 'host@example.com', booking })).toBe(false)
+    expect(keepUnsent).toHaveBeenCalledExactlyOnceWith('jo@example.com', message, { key: 'k', replyTo: 'host@example.com', booking })
+    expect(await send([200], { idempotencyKey: 'k', booking })).toBe(true)
+    expect(keepUnsent).not.toHaveBeenCalled()
+    expect(await send([422], { idempotencyKey: 'k', booking })).toBe(false)
+    expect(keepUnsent).not.toHaveBeenCalled()
+    expect(await send([500, 500, 500], { idempotencyKey: 'k' })).toBe(false)
+    expect(keepUnsent).not.toHaveBeenCalled()
   })
 
   it('doesn’t risk sending twice when there’s no key to stop it', async () => {

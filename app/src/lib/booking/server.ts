@@ -18,6 +18,7 @@ import {
   oldBusinessLinks,
   oldPageLinks,
   profiles,
+  unsentEmails,
   type Booking,
   type WeeklyWindow,
   type BookingAnswer,
@@ -26,6 +27,7 @@ import {
 } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
 import { EMAIL_SENDER } from '@/lib/site'
+import { feeCents } from '@/lib/billing/plans'
 import { onPaidPlan, workspacePlan } from '@/lib/billing/server'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { isTimeZone } from '@/lib/time-zones'
@@ -38,6 +40,7 @@ import { getConnection } from '@/lib/google/server'
 import { getStripeAccount } from '@/lib/stripe/connect'
 import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
+import { bookingState, keepUnsent } from '@/lib/email/unsent'
 import { createZoomMeeting, deleteZoomMeeting, getZoomConnection, updateZoomMeeting } from '@/lib/zoom/server'
 import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
 import { holding, lapsed } from './holds'
@@ -729,7 +732,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   try {
     const pagePath = bookingPath(pub.business.slug, page.slug)
     const session = await createCheckout(
-      { id: bookingId, account: account!, email: input.email, priceCents: page.priceCents!, minutes: page.durationMinutes, businessName: pub.business.name,
+      { id: bookingId, businessId: pub.business.id, account: account!, email: input.email, priceCents: page.priceCents!, minutes: page.durationMinutes, businessName: pub.business.name,
         name: `${page.title} with ${pub.shared && !page.needsEveryone ? (await memberNames([hostMembershipId]))[0] ?? pub.business.name : pub.hostName}` },
       { success: `${siteUrl}${pagePath}/booked/${bookingId}?session_id={CHECKOUT_SESSION_ID}`, cancel: `${siteUrl}${pagePath}?payment=cancelled&hold=${bookingId}` },
       new Date(now.getTime() + CHECKOUT_MINUTES * 60_000),
@@ -743,21 +746,26 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   }
 }
 
-/** Stripe's payment page for one booking, on the business's own account. */
-const createCheckout = (b: { id: string; account: string; email: string; priceCents: number; minutes: number; name: string; businessName: string }, back: { success: string; cancel: string }, until: Date, idempotencyKey?: string) =>
-  stripe().checkout.sessions.create(
+/**
+ * Stripe's payment page for one booking, on the business's own account. If they're on Free, Stripe passes us our
+ * share of the payment (D-124).
+ */
+async function createCheckout(b: { id: string; businessId: string; account: string; email: string; priceCents: number; minutes: number; name: string; businessName: string }, back: { success: string; cancel: string }, until: Date, idempotencyKey?: string) {
+  const fee = feeCents(b.priceCents, (await workspacePlan(b.businessId)).limits.feePercent)
+  return stripe().checkout.sessions.create(
     {
       mode: 'payment',
       customer_email: b.email,
       line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: b.priceCents, product_data: { name: b.name, description: `${b.businessName} · ${b.minutes} minutes` } } }],
       metadata: { booking_id: b.id },
-      payment_intent_data: { metadata: { booking_id: b.id } },
+      payment_intent_data: { metadata: { booking_id: b.id }, ...(fee ? { application_fee_amount: fee } : {}) },
       success_url: back.success,
       cancel_url: back.cancel,
       expires_at: Math.floor(until.getTime() / 1000),
     },
     { stripeAccount: b.account, ...(idempotencyKey ? { idempotencyKey } : {}) },
   )
+}
 
 /**
  * A guest left Stripe Checkout without paying: free the time now rather than when the hold ends. Anyone can ask for
@@ -802,7 +810,7 @@ export async function afterPaidCheckout(result: Awaited<ReturnType<typeof confir
 
 /**
  * Stores Stripe's fee for a paid call (D-074), read from the charge's balance transaction on the
- * business's own account. Best effort: the booking stands whether or not the fee can be read, and the
+ * business's own account. If they were on Free, it includes our share (D-124). Best effort: the booking stands whether or not the fee can be read, and the
  * owner can fetch missing fees later from Finances. Returns whether a fee was saved.
  */
 export async function recordStripeFee(bookingId: string) {
@@ -989,7 +997,7 @@ async function emailOthers(c: Ctx, kind: Parameters<typeof invitedEmail>[1], key
   if (!b.otherGuests.length) return
   const message = invitedEmail({ ...details(c, true), manageUrl: undefined, calendarFile: true }, kind)
   const entry = { ...calendarEntry(c, true), description: `Booked with ${c.business.name} by ${b.guestName}.` }
-  await Promise.all(b.otherGuests.map((email, i) => sendEmail(email, attach(message, calendarAttachment({ ...entry, attendee: { name: email, email } }, kind === 'cancelled' ? 'cancel' : 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `other-${key}:${i}` })))
+  await Promise.all(b.otherGuests.map((email, i) => sendEmail(email, attach(message, calendarAttachment({ ...entry, attendee: { name: email, email } }, kind === 'cancelled' ? 'cancel' : 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `other-${key}:${i}`, booking: b })))
 }
 
 /** Google didn't invite the guest, so their emails carry a file from now on, even if Google can be reached later. */
@@ -1028,9 +1036,13 @@ async function emailFamily(c: Ctx, kind: Parameters<typeof familySessionEmail>[1
     if (recipients.length === 0) return count
     const message = familySessionEmail({ ...details(c, true), portalUrl: `${siteUrl}/family` }, kind)
     for (const r of recipients) {
-      const delivery = await deliverEmail(r.email, message, { replyTo: c.hostEmail, idempotencyKey: `family-${key}:${r.id}` })
+      const opts = { replyTo: c.hostEmail, idempotencyKey: `family-${key}:${r.id}` }
+      const delivery = await deliverEmail(r.email, message, opts)
       if (delivery === 'sent') count.sent++
-      if (delivery === 'failed') count.failed++
+      if (delivery !== 'failed') continue
+      count.failed++
+      // Reminders have their own way of trying again.
+      if (kind !== 'reminder') await keepUnsent(r.email, message, { key: opts.idempotencyKey, replyTo: opts.replyTo, booking: c.booking })
     }
   } catch (error) {
     console.error('Emailing the family failed', error)
@@ -1221,13 +1233,13 @@ async function emailLateLink(c: Ctx, except?: string) {
   const once = b.zoomMeetingId ? `:${b.zoomMeetingId}` : ''
   await eachGuest(c, async (g, email) => {
     if (g.booking.id === except) return
-    await sendEmail(email, attach(guestMeetingLink(details(g, true)), guestFile(g, 'request', new Date())), { replyTo: c.hostEmail, idempotencyKey: `link:${g.booking.id}${once}` })
+    await sendEmail(email, attach(guestMeetingLink(details(g, true)), guestFile(g, 'request', new Date())), { replyTo: c.hostEmail, idempotencyKey: `link:${g.booking.id}${once}`, booking: g.booking })
     await emailOthers(g, 'link', `link:${g.booking.id}${once}`, new Date())
   })
-  if (c.hostEmail) await sendEmail(c.hostEmail, hostMeetingLink(details(c, false), kind), { replyTo: b.guestEmail, idempotencyKey: `host-link:${b.id}${once}` })
+  if (c.hostEmail) await sendEmail(c.hostEmail, hostMeetingLink(details(c, false), kind), { replyTo: b.guestEmail, idempotencyKey: `host-link:${b.id}${once}`, booking: b })
   await forExtraHosts(b.id, async (other) => {
     await moveInGoogleCalendar(other)
-    if (other.hostEmail) await sendEmail(other.hostEmail, hostMeetingLink(details(other, false), kind), { replyTo: b.guestEmail, idempotencyKey: `host-link:${other.booking.id}${once}` })
+    if (other.hostEmail) await sendEmail(other.hostEmail, hostMeetingLink(details(other, false), kind), { replyTo: b.guestEmail, idempotencyKey: `host-link:${other.booking.id}${once}`, booking: other.booking })
   })
 }
 
@@ -1356,11 +1368,11 @@ export async function afterConfirmed(bookingId: string) {
   if (first.booking.sessionId) return afterPlaceTaken(first)
   const c = await setUpMeeting(first)
   const b = c.booking
-  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
+  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}`, booking: b })
   await emailOthers(c, 'booked', `confirm:${b.id}`, b.createdAt)
   await emailFamily(c, 'booked', `confirm:${b.id}`)
   const tellHost = async (h: Ctx) => {
-    if (h.hostEmail && newsTo(b, h.booking)) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(h, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), addedBy: await addedByFor(b, h.booking), extras: guestAnswers(b) }), hostFile(h, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${h.booking.id}` })
+    if (h.hostEmail && newsTo(b, h.booking)) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(h, false), guestEmail: b.guestEmail, staffBooked: Boolean(b.coachingClientId), addedBy: await addedByFor(b, h.booking), extras: guestAnswers(b) }), hostFile(h, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${h.booking.id}`, booking: h.booking })
   }
   await tellHost(c)
   // Their rows have the meeting link by now, so their calendars and emails do too.
@@ -1398,9 +1410,9 @@ async function afterPlaceTaken(first: Ctx) {
   // The place has the session's meeting link by now.
   const c = (await context(first.booking.id)) ?? first
   const b = c.booking
-  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}` })
+  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}`, booking: b })
   const tellHost = async (h: Ctx) => {
-    if (h.hostEmail && newsTo(b, h.booking)) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(c, false), location: details(h, false).location, calendarFile: hostGetsFile(h.booking), guestEmail: b.guestEmail, addedBy: await addedByFor(b, h.booking), extras: [['Places taken', placesTaken(h.group!)], ...guestAnswers(b)] }), hostFile(h, 'publish', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}:${h.booking.id}` })
+    if (h.hostEmail && newsTo(b, h.booking)) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(c, false), location: details(h, false).location, calendarFile: hostGetsFile(h.booking), guestEmail: b.guestEmail, addedBy: await addedByFor(b, h.booking), extras: [['Places taken', placesTaken(h.group!)], ...guestAnswers(b)] }), hostFile(h, 'publish', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}:${h.booking.id}`, booking: b })
   }
   await tellHost(session)
   await forExtraHosts(session.booking.id, async (other) => tellHost(await refreshSession(other)))
@@ -1428,9 +1440,9 @@ async function afterRequested(bookingId: string) {
   const b = c?.booking
   if (!c || !b || b.status !== 'requested' || !b.holdExpiresAt) return
   const ask = { answerBy: b.holdExpiresAt, price: priceOf(b) }
-  if (b.guestEmail) await sendEmail(b.guestEmail, guestRequested(details(c, true), ask), { replyTo: c.hostEmail, idempotencyKey: `request:${b.id}` })
+  if (b.guestEmail) await sendEmail(b.guestEmail, guestRequested(details(c, true), ask), { replyTo: c.hostEmail, idempotencyKey: `request:${b.id}`, booking: b })
   await eachHost(c, async (h) => {
-    if (h.hostEmail) await sendEmail(h.hostEmail, hostRequest({ ...details(h, false), guestEmail: b.guestEmail, extras: guestAnswers(b) }, { ...ask, url: answerUrl(h.booking.id) }), { replyTo: b.guestEmail, idempotencyKey: `host-request:${h.booking.id}` })
+    if (h.hostEmail) await sendEmail(h.hostEmail, hostRequest({ ...details(h, false), guestEmail: b.guestEmail, extras: guestAnswers(b) }, { ...ask, url: answerUrl(h.booking.id) }), { replyTo: b.guestEmail, idempotencyKey: `host-request:${h.booking.id}`, booking: h.booking })
   })
 }
 
@@ -1458,7 +1470,7 @@ export async function acceptRequest(bookingId: string, now = new Date()): Promis
   }
   const c = await context(bookingId)
   const url = manageUrl(bookingId)
-  if (c && b.guestEmail && url) await sendEmail(b.guestEmail, guestPayNow(details(c, true), { payBy: accepted.holdExpiresAt!, price: priceOf(b)!, refundCutoffHours: b.refundCutoffHours, url }), { replyTo: c.hostEmail, idempotencyKey: `pay:${b.id}` })
+  if (c && b.guestEmail && url) await sendEmail(b.guestEmail, guestPayNow(details(c, true), { payBy: accepted.holdExpiresAt!, price: priceOf(b)!, refundCutoffHours: b.refundCutoffHours, url }), { replyTo: c.hostEmail, idempotencyKey: `pay:${b.id}`, booking: c.booking })
   return { ok: true, paying }
 }
 
@@ -1480,7 +1492,7 @@ export async function checkoutForRequest(bookingId: string, now = new Date()): P
   const until = new Date(Math.max(b.holdExpiresAt.getTime(), now.getTime() + HOLD_MINUTES * 60_000))
   const back = manageUrl(bookingId)!
   const session = await createCheckout(
-    { id: b.id, account: b.stripeAccountId, email: b.guestEmail, priceCents: b.priceCents, minutes: minutesOf(b), businessName: c.business.name, name: `${b.title} with ${c.hosts}` },
+    { id: b.id, businessId: b.businessId, account: b.stripeAccountId, email: b.guestEmail, priceCents: b.priceCents, minutes: minutesOf(b), businessName: c.business.name, name: `${b.title} with ${c.hosts}` },
     { success: `${back}?session_id={CHECKOUT_SESSION_ID}`, cancel: back },
     // It closes just before we stop holding the time.
     new Date(until.getTime() - 60_000),
@@ -1519,10 +1531,10 @@ export async function closeRequest(bookingId: string, by: 'guest' | 'business', 
     const call = details(c, true)
     // Once accepted, it's a cancellation to them, not a no.
     const message = b.approvedAt ? guestCancelled(call, by, 'not_paid', b.cancellationNote) : guestRequestClosed(call, 'declined', { note: b.cancellationNote, priced: b.priceCents !== null, bookUrl: bookAgainUrl(c) })
-    await sendEmail(b.guestEmail, message, { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}` })
+    await sendEmail(b.guestEmail, message, { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}`, booking: c.booking })
   }
   await eachHost(c, async (h) => {
-    if (h.hostEmail && userId !== h.booking.hostUserId) await sendEmail(h.hostEmail, hostRequestClosed({ ...details(h, false), guestEmail: b.guestEmail }, by === 'guest' ? 'withdrawn' : 'declined'), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${h.booking.id}` })
+    if (h.hostEmail && userId !== h.booking.hostUserId) await sendEmail(h.hostEmail, hostRequestClosed({ ...details(h, false), guestEmail: b.guestEmail }, by === 'guest' ? 'withdrawn' : 'declined'), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${h.booking.id}`, booking: h.booking })
   })
   return true
 }
@@ -1561,7 +1573,7 @@ export async function tellLapsedRequests(now = new Date()) {
       const c = await context(id)
       if (c && b.guestEmail) failed = (await deliverEmail(b.guestEmail, guestRequestClosed(details(c, true), why, { priced: b.priceCents !== null, bookUrl: bookAgainUrl(c) }), { replyTo: c.hostEmail, idempotencyKey: `lapsed:${id}` })) === 'failed'
       if (c && !failed) await eachHost(c, async (h) => {
-        if (h.hostEmail) await sendEmail(h.hostEmail, hostRequestClosed({ ...details(h, false), guestEmail: b.guestEmail }, why), { replyTo: b.guestEmail, idempotencyKey: `host-lapsed:${h.booking.id}` })
+        if (h.hostEmail) await sendEmail(h.hostEmail, hostRequestClosed({ ...details(h, false), guestEmail: b.guestEmail }, why), { replyTo: b.guestEmail, idempotencyKey: `host-lapsed:${h.booking.id}`, booking: h.booking })
       })
     } catch (error) {
       console.error('Telling a guest their request ran out failed', error)
@@ -1646,7 +1658,7 @@ async function cancelSession(id: string, cancelled: Pick<typeof bookings.$inferI
       if (!(await refund(g.id, g.stripePaymentIntentId, g.stripeAccountId))) refundFailed = true
     }
     const c = await context(g.id)
-    if (c && g.guestEmail) await sendEmail(g.guestEmail, attach(guestCancelled(details(c, true), 'business', decision, g.cancellationNote), guestFile(c, 'cancel', g.cancelledAt ?? new Date())), { replyTo: c.hostEmail, idempotencyKey: `cancel:${g.id}` })
+    if (c && g.guestEmail) await sendEmail(g.guestEmail, attach(guestCancelled(details(c, true), 'business', decision, g.cancellationNote), guestFile(c, 'cancel', g.cancelledAt ?? new Date())), { replyTo: c.hostEmail, idempotencyKey: `cancel:${g.id}`, booking: c.booking })
   })
   const s = await context(id)
   if (s) {
@@ -1654,7 +1666,7 @@ async function cancelSession(id: string, cancelled: Pick<typeof bookings.$inferI
     const tell = (s.hostNames?.length ?? 0) > 1 || Boolean(userId)
     const finish = async (h: Ctx) => {
       await removeFromGoogleCalendar(h.booking)
-      if (tell && userId !== h.booking.hostUserId && h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: null, cancelledByTeam: true }, 'cancelled', refunded ? 'full' : 'not_paid'), hostFile(h, 'cancel', new Date())), { idempotencyKey: `host-cancel:${h.booking.id}` })
+      if (tell && userId !== h.booking.hostUserId && h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: null, cancelledByTeam: true }, 'cancelled', refunded ? 'full' : 'not_paid'), hostFile(h, 'cancel', new Date())), { idempotencyKey: `host-cancel:${h.booking.id}`, booking: h.booking })
     }
     await removeZoomMeeting(s.booking)
     await finish(s)
@@ -1668,7 +1680,7 @@ async function afterPlaceCancelled(b: Booking, decision: 'full' | 'none' | 'not_
   const by = b.cancelledBy ?? 'business'
   const at = b.cancelledAt ?? new Date()
   const c = await context(b.id)
-  if (c && b.guestEmail) await sendEmail(b.guestEmail, attach(guestCancelled(details(c, true), by, decision, b.cancellationNote), guestFile(c, 'cancel', at)), { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}` })
+  if (c && b.guestEmail) await sendEmail(b.guestEmail, attach(guestCancelled(details(c, true), by, decision, b.cancellationNote), guestFile(c, 'cancel', at)), { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}`, booking: c.booking })
   const s = await context(b.sessionId!)
   if (!c || !s) return
   const on = s.booking.status === 'confirmed' || s.booking.status === 'pending_payment'
@@ -1676,7 +1688,7 @@ async function afterPlaceCancelled(b: Booking, decision: 'full' | 'none' | 'not_
     if (on) await moveInGoogleCalendar(h)
     else await removeFromGoogleCalendar(h.booking)
     if (by === 'guest' || userId !== h.booking.hostUserId) {
-      if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail, cancelledByTeam: by === 'business', placesTaken: on ? placesTaken(h.group!) : 'none' }, 'cancelled', decision), hostFile(h, on ? 'publish' : 'cancel', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${b.id}:${h.booking.id}` })
+      if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail, cancelledByTeam: by === 'business', placesTaken: on ? placesTaken(h.group!) : 'none' }, 'cancelled', decision), hostFile(h, on ? 'publish' : 'cancel', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${b.id}:${h.booking.id}`, booking: c.booking })
     }
   }
   if (!on) await removeZoomMeeting(s.booking)
@@ -1694,13 +1706,13 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
     if (b.guestEmail) {
       const call = details(c, true)
       const message = b.unpaidCancelled ? reservationPaymentCancelled(call) : guestCancelled(call, by, decision, b.cancellationNote)
-      await sendEmail(b.guestEmail, attach(message, guestFile(c, 'cancel', b.cancelledAt ?? new Date())), { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}` })
+      await sendEmail(b.guestEmail, attach(message, guestFile(c, 'cancel', b.cancelledAt ?? new Date())), { replyTo: c.hostEmail, idempotencyKey: `cancel:${b.id}`, booking: c.booking })
     }
     await emailOthers(c, 'cancelled', `cancel:${b.id}`, b.cancelledAt ?? new Date())
     // Guardians only heard about sessions that were covered and confirmed, so only those get a cancellation.
     if (b.creditCoveredAt && !b.unpaidCancelled) await emailFamily(c, 'cancelled', `cancel:${b.id}`)
     const tellHost = async (h: Ctx) => {
-      if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: b.guestEmail, cancelledByTeam: by === 'business' }, 'cancelled', decision), hostFile(h, 'cancel', b.cancelledAt ?? new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${h.booking.id}` })
+      if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: b.guestEmail, cancelledByTeam: by === 'business' }, 'cancelled', decision), hostFile(h, 'cancel', b.cancelledAt ?? new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${h.booking.id}`, booking: h.booking })
     }
     // Several people hosting together also hear about it when one of them cancels (D-095), and so does a host whose
     // owner or administrator did (D-109).
@@ -1810,12 +1822,12 @@ export async function afterBookingMoved(moved: Booking, host?: HostMove) {
   if (!addNow) await moveInGoogleCalendar(c)
   const at = new Date()
   const stamp = at.getTime()
-  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestRescheduled(details(c, true), host && { note: host.note, paid: b.paymentStatus === 'paid' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}` })
+  if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestRescheduled(details(c, true), host && { note: host.note, paid: b.paymentStatus === 'paid' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}`, booking: b })
   await emailOthers(c, 'moved', `moved:${b.id}:${stamp}`, at)
   await emailFamily(c, 'moved', `moved:${b.id}:${stamp}`)
   // A host who moved it themselves only needs an email when it brings their calendar up to date.
   const tellHost = async (h: Ctx) => {
-    if (h.hostEmail && (host?.userId !== h.booking.hostUserId || hostGetsFile(h.booking))) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: b.guestEmail, staffMoved: b.coachingClientId ? 'session' : host && 'booking' }, 'rescheduled'), hostFile(h, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `host-moved:${h.booking.id}:${stamp}` })
+    if (h.hostEmail && (host?.userId !== h.booking.hostUserId || hostGetsFile(h.booking))) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: b.guestEmail, staffMoved: b.coachingClientId ? 'session' : host && 'booking' }, 'rescheduled'), hostFile(h, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `host-moved:${h.booking.id}:${stamp}`, booking: h.booking })
   }
   await tellHost(c)
   if (!b.coachingClientId) await forExtraHosts(b.id, async (other) => {
@@ -1906,10 +1918,10 @@ async function afterHandedOver(before: Ctx) {
   const at = new Date()
   const key = `${b.id}:${b.hostMembershipId}`
   await eachGuest(c, async (g, email) => {
-    await sendEmail(email, attach(guestNewHost(details(g, true), { host, paid: g.booking.paymentStatus === 'paid', googleInvited: old.guestInvite === 'google' }), guestFile(g, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `new-host:${g.booking.id}:${b.hostMembershipId}` })
+    await sendEmail(email, attach(guestNewHost(details(g, true), { host, paid: g.booking.paymentStatus === 'paid', googleInvited: old.guestInvite === 'google' }), guestFile(g, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `new-host:${g.booking.id}:${b.hostMembershipId}`, booking: g.booking })
     await emailOthers(g, 'host', `new-host:${g.booking.id}:${b.hostMembershipId}`, at)
   })
-  if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostHandedOver({ ...details(c, false), guestEmail: b.guestEmail, extras: isWholeGroup(c) ? [['Coming', c.group!.guests.map(contact).join(', ')]] : guestAnswers(b) }, { host, checkLocation: !makesOwnLink(b.locationType) && b.locationType !== 'phone' }), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `handed-over:${key}` })
+  if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostHandedOver({ ...details(c, false), guestEmail: b.guestEmail, extras: isWholeGroup(c) ? [['Coming', c.group!.guests.map(contact).join(', ')]] : guestAnswers(b) }, { host, checkLocation: !makesOwnLink(b.locationType) && b.locationType !== 'phone' }), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `handed-over:${key}`, booking: b })
 }
 
 /**
@@ -1953,11 +1965,11 @@ async function leaveTogether(b: Booking): Promise<boolean> {
     const host = before.hostName ?? 'One of your hosts'
     const at = new Date()
     await eachGuest(c, async (g, email) => {
-      await sendEmail(email, attach(guestNewHost(details(g, true), { host, paid: g.booking.paymentStatus === 'paid', googleInvited: Boolean(replaced) && b.guestInvite === 'google', together: true }), guestFile(g, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `hosts:${g.booking.id}:${b.hostMembershipId}` })
+      await sendEmail(email, attach(guestNewHost(details(g, true), { host, paid: g.booking.paymentStatus === 'paid', googleInvited: Boolean(replaced) && b.guestInvite === 'google', together: true }), guestFile(g, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `hosts:${g.booking.id}:${b.hostMembershipId}`, booking: g.booking })
       await emailOthers(g, 'host', `hosts:${g.booking.id}:${b.hostMembershipId}`, at)
     })
     const tellHost = async (h: Ctx) => {
-      if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostLeftBooking(details(h, false), { host }), hostFile(h, 'publish', at)), { replyTo: c.booking.guestEmail, idempotencyKey: `host-left:${h.booking.id}:${b.hostMembershipId}` })
+      if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostLeftBooking(details(h, false), { host }), hostFile(h, 'publish', at)), { replyTo: c.booking.guestEmail, idempotencyKey: `host-left:${h.booking.id}:${b.hostMembershipId}`, booking: h.booking })
     }
     await tellHost(c)
     await forExtraHosts(mainId, async (other) => {
@@ -2067,6 +2079,46 @@ export async function switchReadyMadeToMeet(userId: string, db: Exec = adminDb()
     .where(and(inArray(bookingPages.hostMembershipId, own), eq(bookingPages.locationType, 'video_link'), eq(bookingPages.locationDetail, READY_MADE_NOTE)))
     .returning({ id: bookingPages.id })
   return changed.length > 0
+}
+
+// ── Emails that couldn't be sent (D-123) ────────────────────────────────────────────────────────────────
+
+const UNSENT_PER_RUN = 100
+const UNSENT_RUN_MS = 10_000
+/** Longer than a run can take, so two that overlap don't both send one. */
+const UNSENT_AGAIN_MS = 10 * 60_000
+/** Long enough for our daily limit to start over, or for Resend to be put right. */
+const UNSENT_KEEP_MS = 3 * DAY_MS
+
+/**
+ * Sends the emails about bookings that couldn't go out at the time, oldest first. One that's out of date is dropped:
+ * its booking has changed since, or has already started. If one still can't be sent the rest couldn't be either, so
+ * they wait for the next run, which starts with the others.
+ */
+export async function sendUnsentEmails(now = new Date()) {
+  const result = { sent: 0, dropped: 0, failed: 0 }
+  if (!isEmailConfigured) return result
+  const db = adminDb()
+  const due = lte(unsentEmails.nextTryAt, now)
+  const waiting = await db.select({ key: unsentEmails.key }).from(unsentEmails).where(due).orderBy(unsentEmails.nextTryAt, unsentEmails.key).limit(UNSENT_PER_RUN)
+  const stopAt = Date.now() + UNSENT_RUN_MS
+  for (const { key } of waiting) {
+    if (Date.now() > stopAt) break
+    const [email] = await db.update(unsentEmails).set({ nextTryAt: new Date(now.getTime() + UNSENT_AGAIN_MS) }).where(and(eq(unsentEmails.key, key), due)).returning()
+    if (!email) continue
+    const [b] = await db.select().from(bookings).where(eq(bookings.id, email.bookingId)).limit(1)
+    const current = b && bookingState(b) === email.bookingState && (isOff(b) || b.startsAt > now)
+    const delivery = current ? await deliverEmail(email.recipient, email.message, { replyTo: email.replyTo, idempotencyKey: key }) : null
+    if (delivery === 'failed' && email.createdAt.getTime() > now.getTime() - UNSENT_KEEP_MS) {
+      result.failed++
+      break
+    }
+    if (delivery === 'failed') console.error(`Gave up on an email about booking ${email.bookingId}: it couldn’t be sent for days`)
+    if (delivery === 'sent') result.sent++
+    else result.dropped++
+    await db.delete(unsentEmails).where(eq(unsentEmails.key, key))
+  }
+  return result
 }
 
 // ── Reminders ────────────────────────────────────────────────────────────────────────────────────────

@@ -381,7 +381,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(await refreshLicenses(account)).toEqual(['cs_later'])
       expect(await rows()).toEqual([{ status: 'active', amount_cents: 4900, refunded: false }])
 
-      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', seats: 1, bought: [{ amountCents: 4900 }], limits: { people: 1, bookingPages: null, reminders: true, customQuestions: true, hideBranding: true, paidCalls: true, zoom: true } })
+      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', seats: 1, bought: [{ amountCents: 4900 }], limits: { people: 1, bookingPages: null, reminders: true, customQuestions: true, hideBranding: true, feePercent: 0, zoom: true } })
       expect(await checkBookingPageLimit(account)).toBeNull()
     })
 
@@ -491,7 +491,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(await checkCanInvite(team, 'ada@seats.test')).toContain('Get Team')
       await buy('evt_team_1', session('cs_team_1', '2', 8800))
       await buy('evt_team_1b', session('cs_team_1', '2', 8800))
-      expect(await plan()).toMatchObject({ plan: 'team', seats: 2, bought: [{ amountCents: 8800, seats: 2 }], limits: { people: 2, bookingPages: null, paidCalls: true, zoom: true, teamDashboard: false } })
+      expect(await plan()).toMatchObject({ plan: 'team', seats: 2, bought: [{ amountCents: 8800, seats: 2 }], limits: { people: 2, bookingPages: null, feePercent: 0, zoom: true, teamDashboard: false } })
       await buy('evt_team_2', session('cs_team_2', '1', 3900))
       expect(await plan()).toMatchObject({ seats: 3, bought: [{ seats: 1 }, { seats: 2 }] })
       // The way plans were given away before licenses had seats. An old subscription counts for nothing.

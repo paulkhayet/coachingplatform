@@ -1,8 +1,8 @@
 import { timingSafeEqual } from 'node:crypto'
-import { expireOldHolds, processUnpaidReservations, retryCalendarChanges, retryZoomChanges, sendDueReminders, tellLapsedRequests } from '@/lib/booking/server'
+import { expireOldHolds, processUnpaidReservations, retryCalendarChanges, retryZoomChanges, sendDueReminders, sendUnsentEmails, tellLapsedRequests } from '@/lib/booking/server'
 import { clearOldLimits } from '@/lib/rate-limit'
 
-// Sends booking reminders, repairs calendars and tidies up (D-056, D-079, D-092). Call it every 15 minutes with "Authorization: Bearer <CRON_SECRET>"
+// Sends booking reminders and emails that couldn't go out before, repairs calendars and tidies up (D-056, D-079, D-092, D-123). Call it every 15 minutes with "Authorization: Bearer <CRON_SECRET>"
 // (Supabase pg_cron + pg_net, or Vercel Cron, which sends that header itself). Safe to call often:
 // each booking is claimed before its reminder is sent.
 
@@ -32,6 +32,8 @@ async function run(request: Request) {
       return null
     }
   }
+  // First, so a confirmation comes before its reminder.
+  const unsent = await attempt('unsent emails', () => sendUnsentEmails(now))
   const reminders = await attempt('reminders', () => sendDueReminders(now))
   const reservations = await attempt('unpaid reservations', () => processUnpaidReservations(now))
   const expiredHolds = await attempt('expired holds', () => expireOldHolds(now))
@@ -40,7 +42,7 @@ async function run(request: Request) {
   const zoom = await attempt('Zoom changes', () => retryZoomChanges(now))
   const calendars = await attempt('calendar changes', () => retryCalendarChanges(now))
   await attempt('old limits', () => clearOldLimits())
-  return Response.json({ ok, reminders, reservations, expiredHolds, lapsedRequests, zoom, calendars }, { status: ok ? 200 : 500 })
+  return Response.json({ ok, unsent, reminders, reservations, expiredHolds, lapsedRequests, zoom, calendars }, { status: ok ? 200 : 500 })
 }
 
 export const GET = run

@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
+import { FREE_FEE_PERCENT } from '@/lib/billing/plans'
 import { ANSWER_DAYS } from '@/lib/booking/answers'
 import { MAX_PLACES, MIN_PLACES } from '@/lib/booking/group'
 import { MAX_LENGTHS } from '@/lib/booking/lengths'
@@ -171,8 +172,6 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const offered = (type: string) => type === defaults.locationType || (type === 'zoom' ? zoomAvailable : type === 'google_meet' ? meetAvailable : true)
   const rule = (key: keyof Rules) => ({ id: key, name: key, type: 'number', value: rules[key], onChange: (ev: React.ChangeEvent<HTMLInputElement>) => setRules((r) => ({ ...r, [key]: ev.target.value })), 'aria-invalid': !!e[key] || undefined, 'aria-describedby': `${key}-note` })
   const locked = Boolean(upgradeTo)
-  // On Free, what a price would be is only shown when there's one already.
-  const noPrice = locked && !defaults.price && !several
   const badge = locked && <Badge variant="accent">{upgradeTo}</Badge>
 
   // One length has its price under Price; several have theirs beside each length. Changing between them keeps it.
@@ -265,25 +264,19 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           </>}
         </Fold>
 
-        <Fold title="Price" badge={badge} summary={priceSummary(several ? lengths.map((l) => l.price) : [price], refundHours)} {...fold('price')}>
-          {noPrice ? (
-            <p className="text-sm">
-              <input type="hidden" name="refundCutoffHours" value={refundHours} />
-              It’s free to book. With {upgradeTo}, guests can pay by card when they book.
-            </p>
-          ) : <>
-            {several
-              ? <div className="grid gap-1.5"><p className="text-sm">Each length has its own price, which you set next to the lengths above. Guests pay by card {whenPaid}.</p>{e.priceCents && <FieldError>{e.priceCents}</FieldError>}</div>
-              : (
-                <Rule id="price" label="Price in US dollars" hint={<>Leave it blank if it’s free. Otherwise {group ? 'each guest pays' : 'guests pay'} by card {whenPaid}.</>} error={e.priceCents}>
-                  <Input id="price" name="price" inputMode="decimal" before="$" value={price} onChange={(ev) => setPrice(ev.target.value)} placeholder="Free" aria-invalid={!!e.priceCents || undefined} aria-describedby="price-note" />
-                </Rule>
-              )}
-            {priced ? <Rule id="refundCutoffHours" label="Full refund if they cancel at least" hint="Guests who cancel later aren’t refunded. If you cancel, they’re always refunded." error={e.refundCutoffHours}>
-              <Input id="refundCutoffHours" name="refundCutoffHours" type="number" min={0} max={720} after="hours before" value={refundHours} onChange={(ev) => setRefundHours(ev.target.value)} aria-invalid={!!e.refundCutoffHours || undefined} aria-describedby="refundCutoffHours-note" />
-            </Rule> : <input type="hidden" name="refundCutoffHours" value={refundHours} />}
-            {priced && !paymentsReady && <Alert variant="warning"><AlertDescription>Guests can’t book and pay until Stripe is connected and ready in Settings → Integrations.</AlertDescription></Alert>}
-          </>}
+        <Fold title="Price" summary={priceSummary(several ? lengths.map((l) => l.price) : [price], refundHours)} {...fold('price')}>
+          {several
+            ? <div className="grid gap-1.5"><p className="text-sm">Each length has its own price, which you set next to the lengths above. Guests pay by card {whenPaid}.</p>{e.priceCents && <FieldError>{e.priceCents}</FieldError>}</div>
+            : (
+              <Rule id="price" label="Price in US dollars" hint={<>Leave it blank if it’s free. Otherwise {group ? 'each guest pays' : 'guests pay'} by card {whenPaid}.</>} error={e.priceCents}>
+                <Input id="price" name="price" inputMode="decimal" before="$" value={price} onChange={(ev) => setPrice(ev.target.value)} placeholder="Free" aria-invalid={!!e.priceCents || undefined} aria-describedby="price-note" />
+              </Rule>
+            )}
+          {priced ? <Rule id="refundCutoffHours" label="Full refund if they cancel at least" hint="Guests who cancel later aren’t refunded. If you cancel, they’re always refunded." error={e.refundCutoffHours}>
+            <Input id="refundCutoffHours" name="refundCutoffHours" type="number" min={0} max={720} after="hours before" value={refundHours} onChange={(ev) => setRefundHours(ev.target.value)} aria-invalid={!!e.refundCutoffHours || undefined} aria-describedby="refundCutoffHours-note" />
+          </Rule> : <input type="hidden" name="refundCutoffHours" value={refundHours} />}
+          {priced && locked && <p className="text-sm">On Free, we keep {FREE_FEE_PERCENT}% of each payment. With {upgradeTo}, we keep nothing.</p>}
+          {priced && !paymentsReady && <Alert variant="warning"><AlertDescription>Guests can’t book and pay until Stripe is connected and ready in Settings → Integrations.</AlertDescription></Alert>}
         </Fold>
 
         <Fold title="Questions for guests" badge={badge} summary={questionsSummary(questions.length, note)} {...fold('questions')}>
@@ -330,7 +323,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
         </Fold>
       </Folds>
 
-      {locked && <Hint className="px-1">Several lengths, prices, your own questions and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
+      {locked && <Hint className="px-1">Several lengths, your own questions and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
 
       {/* Always in reach. It stops at the end of the form, above whatever comes next. */}
       <div className="from-background sticky bottom-14 z-10 -mb-3 md:bottom-0 bg-linear-to-t from-60% to-transparent pb-3">

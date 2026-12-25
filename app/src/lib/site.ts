@@ -3,4 +3,4 @@ export const CONTACT_EMAIL = 'khayet.paul@gmail.com'
 /** The address our emails come from. Nobody reads it: replies go to the host. */
 export const EMAIL_SENDER = 'no-reply@schedulefa.st'
 export const OPERATOR = 'Paul Khayet'
-export const POLICIES_UPDATED = 'December 24, 2026'
+export const POLICIES_UPDATED = 'December 25, 2026'

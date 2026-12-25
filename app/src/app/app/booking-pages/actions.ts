@@ -157,13 +157,13 @@ async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pag
 }
 
 /**
- * Plan limits (D-072). On the free plan: one active page, free calls only, no Zoom, no
+ * Plan limits (D-072). On the free plan: one active page, no Zoom, no
  * questions of your own (D-083), one length (D-100), no reminders (D-104). When editing, only a
  * change counts, so a page set up before a downgrade keeps working as it is.
  */
-async function planErrors(businessId: string, d: { priceCents: number | null; locationType: string; active: boolean; questions: BookingQuestion[]; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string): Promise<{ errors: FieldErrors; message?: string }> {
+async function planErrors(businessId: string, d: { locationType: string; active: boolean; questions: BookingQuestion[]; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string): Promise<{ errors: FieldErrors; message?: string }> {
   const { limits, personal } = await workspacePlan(businessId)
-  if (limits.paidCalls && limits.zoom && limits.bookingPages === null) return { errors: {} }
+  if (limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
     ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, questions: bookingPagesTable.questions, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
       .from(bookingPagesTable).where(and(eq(bookingPagesTable.id, pageId), eq(bookingPagesTable.businessId, businessId)))
@@ -171,7 +171,6 @@ async function planErrors(businessId: string, d: { priceCents: number | null; lo
   const errors: FieldErrors = {}
   const had = before ? lengthOptions(before) : []
   if (!limits.severalLengths && addsLengths(had, d.lengths)) errors.lengths = upgradeMessage('severalLengths', personal)
-  else if (!limits.paidCalls && d.priceCents !== null && !had.some((o) => o.priceCents === d.priceCents)) errors.priceCents = upgradeMessage('paidCalls', personal)
   if (!limits.zoom && d.locationType === 'zoom' && before?.locationType !== 'zoom') errors.locationType = upgradeMessage('zoom', personal)
   if (!limits.customQuestions && addsQuestions(parseQuestions(before?.questions ?? []), parseQuestions(d.questions))) errors.questions = upgradeMessage('customQuestions', personal)
   // Nothing is sent on the free plan, so a copy can keep what it had.
@@ -256,7 +255,7 @@ export async function duplicateBookingPage(id: string): Promise<BookingPageState
   ])
   if (!page || !slugs) return failed
   // A page set up before a downgrade keeps working, but can't be used to make more like it.
-  const limited = await planErrors(business.id, { priceCents: page.price_cents, locationType: page.location_type, active: false, questions: parseQuestions(page.questions), lengths: parseLengths(page.lengths) })
+  const limited = await planErrors(business.id, { locationType: page.location_type, active: false, questions: parseQuestions(page.questions), lengths: parseLengths(page.lengths) })
   const reason = Object.values(limited.errors)[0]
   if (reason) return { message: reason }
 

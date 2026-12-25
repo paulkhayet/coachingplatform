@@ -1,6 +1,7 @@
 import { boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { authUsers } from 'drizzle-orm/supabase'
+import type { EmailMessage } from '@/lib/booking/emails'
 
 // Every business-owned table carries business_id and is protected by row-level security
 // (see drizzle/*_rls.sql). The browser only ever talks to Postgres through those policies.
@@ -978,6 +979,31 @@ export const rateLimits = pgTable('rate_limits', {
   hits: integer('hits').notNull(),
   resetsAt: timestamp('resets_at', { withTimezone: true }).notNull(),
 })
+
+/**
+ * Emails about bookings that couldn't be sent, waiting for the 15-minute job to try again (D-123). Server only.
+ * `key` is the email's own key at Resend, so one that did get through isn't sent twice. `booking_state` is how the
+ * booking was when it was written (see bookingState): once that has changed, the email is out of date.
+ */
+export const unsentEmails = pgTable(
+  'unsent_emails',
+  {
+    key: text('key').primaryKey(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'cascade' }),
+    bookingId: uuid('booking_id')
+      .notNull()
+      .references(() => bookings.id, { onDelete: 'cascade' }),
+    bookingState: text('booking_state').notNull(),
+    recipient: text('recipient').notNull(),
+    replyTo: text('reply_to'),
+    message: jsonb('message').$type<EmailMessage>().notNull(),
+    nextTryAt: timestamp('next_try_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('unsent_emails_next_try_idx').on(t.nextTryAt), index('unsent_emails_booking_idx').on(t.bookingId), index('unsent_emails_business_idx').on(t.businessId)],
+)
 
 /** Sales enquiries from the public contact form (D-067), e.g. the Corporate plan. Server-only: no API access. */
 export const contactRequests = pgTable(

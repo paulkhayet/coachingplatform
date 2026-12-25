@@ -4,7 +4,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import type { Tone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { SubmitButton } from '@/components/submit-button'
-import { PRO, TEAM } from '@/lib/billing/plans'
+import { FREE_FEE_PERCENT, PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
@@ -62,14 +62,13 @@ export async function StripeCard({ returned, error }: { returned?: string; error
   const dashboardUrl = row?.livemode ? 'https://dashboard.stripe.com/' : 'https://dashboard.stripe.com/test/dashboard'
 
   const off = status === 'not_connected' || status === 'disconnected'
-  const locked = off && !plan.limits.paidCalls
-  const description = locked ? 'Guests pay by card when they book. The money goes straight to your own Stripe account, and we take no cut.'
-    : status === 'disconnected' ? `${business.name} disconnected its Stripe account, so paid bookings are off. Connect again to turn them back on.`
+  const paidName = plan.personal ? PRO.name : TEAM.name
+  const description = status === 'disconnected' ? `${business.name} disconnected its Stripe account, so paid bookings are off. Connect again to turn them back on.`
       : status === 'not_connected' ? `Connect a Stripe account so guests can pay ${business.name} for paid bookings.`
         : status === 'onboarding' ? 'Your Stripe account is created, but setup isn’t finished. Paid bookings turn on once it is.'
           : status === 'restricted' ? `Stripe hasn’t turned on payments yet${row?.requirements_due ? `: ${row.requirements_due} ${row.requirements_due === 1 ? 'item is' : 'items are'} still needed` : ', usually while it reviews your details'}.`
             : `Guests can pay ${business.name} through Stripe. Manage payouts, refunds and disputes in your Stripe Dashboard.`
-  const badge: { tone: Tone; text: string } | null = locked || status === 'not_connected' ? null
+  const badge: { tone: Tone; text: string } | null = status === 'not_connected' ? null
     : status === 'disconnected' ? { tone: 'neutral', text: 'Disconnected' }
       : status === 'onboarding' ? { tone: 'warning', text: 'Finish setting up' }
         : status === 'restricted' ? { tone: 'warning', text: 'Needs more information' }
@@ -82,16 +81,11 @@ export async function StripeCard({ returned, error }: { returned?: string; error
       {error && Object.hasOwn(errors, error) && <Alert variant="destructive"><AlertDescription>{errors[error]}</AlertDescription></Alert>}
       {!isStripeConfigured && <Alert variant="warning"><AlertDescription>Stripe isn’t set up on this server yet, so connecting is turned off.</AlertDescription></Alert>}
 
-      {locked && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-sm">
-          <p className="font-medium">Charging for bookings comes with {plan.personal ? PRO.name : TEAM.name}.</p>
-          {membership.role === 'owner' ? <Button asChild variant="outline" size="sm"><Link href={PLAN_PATH}>{plan.personal ? 'See Pro' : 'See Team'}</Link></Button> : <p className="text-muted-foreground">Ask the business owner to upgrade.</p>}
-        </div>
-      )}
-      {off && !locked && <>
+      {off && <>
         <Facts>{[
           `Guests pay ${business.name} directly. The money goes to your Stripe account, never through schedulefa.st.`,
-          'schedulefa.st takes no cut. You pay Stripe’s standard processing fees.',
+          plan.limits.feePercent ? `On Free, schedulefa.st keeps ${FREE_FEE_PERCENT}% of each payment. With ${paidName}, it keeps nothing.` : 'schedulefa.st takes no cut.',
+          'You pay Stripe’s standard processing fees.',
           'You handle payouts, refunds and disputes in your own Stripe Dashboard.',
           'Already use Stripe? Sign in with it during setup to reuse your details.',
         ]}</Facts>
@@ -113,6 +107,7 @@ export async function StripeCard({ returned, error }: { returned?: string; error
           {dashboard}
           <span className="text-muted-foreground font-mono text-xs break-all">{row.stripe_account_id}</span>
         </div>
+        {plan.limits.feePercent > 0 && <p className="text-muted-foreground text-sm">On Free, schedulefa.st keeps {plan.limits.feePercent}% of each payment. With {paidName}, it keeps nothing. <Link href={PLAN_PATH} className="text-primary hover:underline">See {paidName}</Link></p>}
       </>}
     </Connection>
   )

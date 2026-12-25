@@ -51,7 +51,7 @@ const options = (page: Row) => lengthOptions({ durationMinutes: page.duration_mi
 
 const locationIcons = { google_meet: Video, video_link: Video, zoom: Video, phone: Phone, in_person: MapPin } satisfies Record<Row['location_type'], unknown>
 
-function EventType({ page, host, publicPath, canEdit, showPrice }: { page: Row; host: string | null; publicPath: string; canEdit: boolean; showPrice: boolean }) {
+function EventType({ page, host, publicPath, canEdit }: { page: Row; host: string | null; publicPath: string; canEdit: boolean }) {
   const Icon = locationIcons[page.location_type]
   const price = priceText(options(page))
   return (
@@ -68,7 +68,7 @@ function EventType({ page, host, publicPath, canEdit, showPrice }: { page: Row; 
           <Dots>{[
             lengthText(options(page), 'min'),
             locationLabels[page.location_type],
-            canEdit && showPrice && price && `${price}${page.places ? ' a guest' : ''}`,
+            canEdit && price && `${price}${page.places ? ' a guest' : ''}`,
             page.places && `Up to ${page.places} guests at a time`,
           ]}</Dots>
           <Dots>{[
@@ -134,15 +134,15 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       ) : (
         <ul className="bg-card @container divide-y overflow-hidden rounded-xl border shadow-xs">
           {pages.map((page) => (
-            <EventType key={page.id} page={page} host={personal ? null : hostLabel(page)} showPrice={plan.limits.paidCalls || page.price_cents !== null} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} />
+            <EventType key={page.id} page={page} host={personal ? null : hostLabel(page)} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} />
           ))}
         </ul>
       )}
       {plan.plan === 'free' && (pages?.filter((p) => p.active).length ?? 0) >= 1 && (
         <UpgradeNotice title="That’s the free plan’s one active event type" owner={membership.role === 'owner'} personal={personal}>
           {personal
-            ? `Pro includes unlimited event types, reminder emails, your own questions and charging for bookings: ${formatCents(PRO.cents)}, once.`
-            : `Team includes unlimited event types, reminder emails, your own questions and charging for bookings: ${formatCents(TEAM.first.cents)} for the first person and ${formatCents(TEAM.extra.cents)} for each one after, once.`} You can still add more and keep them turned off.
+            ? `Pro includes unlimited event types, reminder emails and your own questions: ${formatCents(PRO.cents)}, once.`
+            : `Team includes unlimited event types, reminder emails and your own questions: ${formatCents(TEAM.first.cents)} for the first person and ${formatCents(TEAM.extra.cents)} for each one after, once.`} You can still add more and keep them turned off.
         </UpgradeNotice>
       )}
       {archived.length > 0 && (

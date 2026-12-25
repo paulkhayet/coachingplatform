@@ -49,11 +49,11 @@ export default async function TodayPage() {
   const today = zonedParts(now, tz)
   const endOfToday = zonedTime(today.year, today.month, today.day + 1, 0, tz)
   const inAWeek = zonedTime(today.year, today.month, today.day + 7, 0, tz)
-  // A personal account (D-077) has no team. Zoom and payments come with the paid plans (D-086).
+  // A personal account (D-077) has no team. Zoom comes with the paid plans (D-086).
   const personal = business.kind === 'personal'
   const isOwner = canManageTeam(membership.role) && !personal
   const { limits } = await workspacePlan(business.id)
-  const managesPayments = canManagePayments(membership) && limits.paidCalls
+  const managesPayments = canManagePayments(membership)
   const googleOpen = isGoogleCalendarConfigured && calendarAllowed(user.email)
 
   // Everything below is read through row-level security as the signed-in person. Coaching sessions count only

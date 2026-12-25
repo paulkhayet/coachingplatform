@@ -3,7 +3,7 @@ import { ArrowRight, CalendarClock, CalendarX2, Check, ChevronDown, Globe, Link2
 import { Mark } from '@/components/brand'
 import { SiteHeader, homeWidth } from '@/components/site-frame'
 import { Button } from '@/components/ui/button'
-import { PRO, TEAM, seatsCents } from '@/lib/billing/plans'
+import { FREE_FEE_PERCENT, PRO, TEAM, seatsCents } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
 import { cn } from '@/lib/utils'
 import { BookingPagePreview, BookingsPreview, ConfirmationPreview, EventTypesPreview } from './product-previews'
@@ -20,8 +20,8 @@ const steps = [
 ]
 
 // These lists have to match planLimits in lib/billing/plans.ts, which is what the app allows (D-083, D-086).
-const freeIncludes = ['1 active event type', 'Google Calendar and Google Meet', 'Confirmation emails to you and your guests', 'Guests can reschedule or cancel by themselves']
-const proIncludes = ['Unlimited event types', 'Charge for bookings with your own Stripe account. We take no cut', 'Reminder emails to guests, when you choose and in your own words', 'Let guests choose how long to book, with a price for each length', 'Your own questions on the booking form', 'Your own color on your booking pages and emails', 'No “Powered by schedulefa.st” on your pages or emails']
+const freeIncludes = ['1 active event type', 'Google Calendar and Google Meet', 'Confirmation emails to you and your guests', 'Guests can reschedule or cancel by themselves', `Charge for bookings with your own Stripe account. We keep ${FREE_FEE_PERCENT}%`]
+const proIncludes = ['Unlimited event types', `No ${FREE_FEE_PERCENT}% fee on what your guests pay you`, 'Reminder emails to guests, when you choose and in your own words', 'Let guests choose how long to book, with a price for each length', 'Your own questions on the booking form', 'Your own color on your booking pages and emails', 'No “Powered by schedulefa.st” on your pages or emails']
 const teamIncludes = ['A seat for each person you pay for', 'Event types that go to whoever’s free, or bring several people into one meeting', 'See when everyone on your team is free', 'Add more seats whenever you need them']
 
 /** Creates a business, not a personal page, once they’ve signed up. */
@@ -35,7 +35,7 @@ function faqs(price: string, extraPrice: string, googleOpen: boolean): [string, 
     ['Do my guests need an account?', 'No. They pick a time and type their name and email. Their confirmation has a private link for rescheduling or cancelling.'],
     ['How does it stop double bookings?', 'It only offers times inside your weekly hours when you’re free on every Google calendar you choose to check. It checks again at the moment someone books. We see when you’re busy, never what you’re doing.'],
     ['What if I don’t use Google Meet?', `Use your own Zoom, Teams or other meeting link, take the call by phone, or meet in person.${googleOpen ? '' : ' Google is still reviewing our app, so Google Calendar and Google Meet are opening to everyone gradually. Everything else works today.'}`],
-    ['Can I charge for bookings?', 'Yes, with Pro or Team. You connect your own Stripe account, and guests pay by card, in US dollars, when they book. The money goes straight to you. We take no cut, but Stripe charges its usual fees.'],
+    ['Can I charge for bookings?', `Yes, on every plan. You connect your own Stripe account, and guests pay by card, in US dollars, when they book. The money goes straight to you. On Free we keep ${FREE_FEE_PERCENT}% of each payment, and with Pro or Team we keep nothing. Stripe charges its usual fees either way.`],
     ['How does it work for a team?', `Create a business and invite people by email. The first person is ${price} and each one after is ${extraPrice}, paid once. If someone leaves, their seat goes to whoever comes next. An event type can go to whoever’s free, or bring several of you into one meeting at a time that suits everyone.`],
     ['Can I leave whenever I want?', 'Yes. You can download all your bookings as a spreadsheet and delete your account yourself, in Settings.'],
   ]

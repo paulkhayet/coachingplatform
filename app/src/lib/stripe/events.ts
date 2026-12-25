@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import { stripeAccounts, stripeEvents } from '@/db/schema'
 import { accountFields } from '@/lib/payments'
+import { stripe } from '@/lib/stripe/server'
 import { afterPaidCheckout, confirmPaidCheckout, expireCheckout } from '@/lib/booking/server'
 import { LICENSE_METADATA_KIND, endRefundedLicense, recordLicensePurchase } from '@/lib/billing/license'
 import { PACKAGE_METADATA_KIND, applyPackageCheckout, applyPackageInvoice, applyPackageRefund, applyPackageSubscription } from '@/lib/clients/card-payments'
@@ -104,10 +105,26 @@ async function applyEvent(tx: Tx, event: Stripe.Event): Promise<AfterCommit> {
       if (!event.account) return endRefundedLicense(event.data.object, tx)
       // A refund made in the business's Stripe Dashboard: note it on the package payment, if it was one.
       await applyPackageRefund(tx, event.data.object)
+      await returnFee(event.data.object)
       return
     }
     default:
       // Recorded but not acted on yet. Payment, refund and dispute events arrive with checkout (phase 2+).
       return
   }
+}
+
+/**
+ * Gives back our share of what a guest was refunded (D-124), whether the refund was made here or in the business's
+ * Stripe Dashboard. If this fails, Stripe sends the event again. The key comes from what was returned before, so two
+ * refunds at once can't return the same part twice.
+ */
+async function returnFee(charge: Stripe.Charge) {
+  if (!charge.application_fee) return
+  const id = typeof charge.application_fee === 'string' ? charge.application_fee : charge.application_fee.id
+  // Another app the business uses with Stripe may have taken this one, and then we can't see it.
+  const fee = await stripe().applicationFees.retrieve(id).catch((error: { code?: string }) => { if (error.code === 'resource_missing') return null; throw error })
+  if (!fee) return
+  const due = Math.round((fee.amount * charge.amount_refunded) / charge.amount) - fee.amount_refunded
+  if (due > 0) await stripe().applicationFees.createRefund(id, { amount: due }, { idempotencyKey: `fee-refund:${id}:${fee.amount_refunded}` })
 }

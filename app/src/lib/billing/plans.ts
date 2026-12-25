@@ -16,6 +16,12 @@ export const TEAM = {
   extra: { cents: 3900, lookupKey: 'schedulefast_team_extra_lifetime' },
 }
 
+/** What we keep of each payment guests make to an account on Free, in percent (D-124). Pro and Team keep it all. */
+export const FREE_FEE_PERCENT = 1
+
+/** Our share of one payment, in cents. Rounded down, so it's never more than the percentage we show. */
+export const feeCents = (cents: number, percent: number) => Math.floor((cents * percent) / 100)
+
 /** The most seats one purchase can be for (licenses_seats allows no more). */
 export const MAX_TEAM_SEATS = 500
 
@@ -41,7 +47,8 @@ export interface PlanLimits {
   people: number
   /** Active event types; null = unlimited. */
   bookingPages: number | null
-  paidCalls: boolean
+  /** What we keep of each payment from guests, in percent (D-124). Charging for bookings is on every plan. */
+  feePercent: number
   zoom: boolean
   /** Clients, packages and credits, client files. */
   clients: boolean
@@ -64,10 +71,10 @@ export interface PlanLimits {
  * coaching parts also need the workspace's coaching switch (D-077).
  */
 export function planLimits(plan: PlanId, seats = 1, coaching = true): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, paidCalls: false, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, severalLengths: false, hideBranding: false, brandColor: false }
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, severalLengths: false, hideBranding: false, brandColor: false }
   const team = plan === 'team'
   return {
-    people: team ? Math.max(1, seats) : 1, bookingPages: null, paidCalls: true, zoom: true, reminders: true, customQuestions: true, severalLengths: true, hideBranding: true, brandColor: true,
+    people: team ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, customQuestions: true, severalLengths: true, hideBranding: true, brandColor: true,
     clients: team && coaching, teamDashboard: team && coaching,
   }
 }
@@ -78,7 +85,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     ...(personal ? [] : [{ feature: 'People', free: 'Just you', paid: 'Everyone you have a seat for' }]),
     { feature: 'Event types', free: '1 active', paid: 'Unlimited' },
     ...(personal ? [] : [{ feature: 'Event types shared by several people', free: 'No', paid: 'Yes, guests get whoever is free' }]),
-    { feature: 'Charging for bookings, with your own Stripe', free: 'No', paid: 'Yes, and we take no cut' },
+    { feature: 'Charging for bookings, with your own Stripe', free: `Yes, and we keep ${FREE_FEE_PERCENT}%`, paid: 'Yes, and we keep nothing' },
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
     { feature: 'Your own questions for guests', free: 'No', paid: 'Yes' },
@@ -94,7 +101,6 @@ const BLOCKED = {
   customQuestions: ['Your own questions are part of {plan}.', 'Remove them to save,'],
   reminders: ['Reminder emails are part of {plan}.', 'Leave them as they were to save,'],
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
-  paidCalls: ['Charging for bookings is part of {plan}.', 'Remove the price to save,'],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
   brandColor: ['Your own color is part of {plan}.', ''],
   people: ['Adding people is part of {plan}.', ''],

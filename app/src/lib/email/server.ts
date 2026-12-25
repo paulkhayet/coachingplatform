@@ -1,6 +1,8 @@
 import 'server-only'
+import type { Booking } from '@/db/schema'
 import type { EmailMessage } from '@/lib/booking/emails'
 import { EMAIL_SENDER } from '@/lib/site'
+import { keepUnsent } from './unsent'
 
 // App emails through Resend's API (D-052, D-056), from the verified schedulefa.st domain.
 // Without RESEND_API_KEY (e.g. a fresh local setup) emails are skipped and logged instead.
@@ -39,8 +41,11 @@ export async function deliverEmail(to: string, message: EmailMessage, opts: { re
         signal: AbortSignal.timeout(10_000),
       })
       if (res.ok) return 'sent'
-      console.error(`Resend rejected an email (${res.status}): ${await res.text().catch(() => '')}`)
+      const answer = await res.text().catch(() => '')
+      console.error(`Resend rejected an email (${res.status}): ${answer}`)
       if (res.status === 429) {
+        // Our plan's limit for the day or month. A few seconds won't change that.
+        if (answer.includes('quota_exceeded')) return 'failed'
         repeatable = true
         const after = Number(res.headers.get('retry-after'))
         if (after > 0) wait = Math.min(after * 1000, 3000)
@@ -56,6 +61,12 @@ export async function deliverEmail(to: string, message: EmailMessage, opts: { re
   }
 }
 
-export async function sendEmail(...args: Parameters<typeof deliverEmail>): Promise<boolean> {
-  return (await deliverEmail(...args)) === 'sent'
+/**
+ * Sends one email, and says whether it went. Give the `booking` it's about, and one that can't be sent now is kept
+ * and tried again later (D-123), unless the booking has changed by then. Never throws.
+ */
+export async function sendEmail(to: string, message: EmailMessage, { booking, ...opts }: Parameters<typeof deliverEmail>[2] & { booking?: Booking } = {}): Promise<boolean> {
+  const delivery = await deliverEmail(to, message, opts)
+  if (delivery === 'failed' && apiKey && booking && opts.idempotencyKey) await keepUnsent(to, message, { key: opts.idempotencyKey, replyTo: opts.replyTo, booking })
+  return delivery === 'sent'
 }

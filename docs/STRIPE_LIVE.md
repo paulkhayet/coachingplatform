@@ -35,7 +35,7 @@ Our notes from 2026-11-06 say an identity document and a final confirmation were
 
 If Stripe asks what you sell, you can use this:
 
-> schedulefa.st is online scheduling software. People share a booking link and guests pick a time. We sell a one-time license: $49 for one person, or $49 plus $39 for each additional person for teams. Hosts can also connect their own Stripe account to charge their guests directly. We take no fee on those payments.
+> schedulefa.st is online scheduling software. People share a booking link and guests pick a time. We sell a one-time license: $49 for one person, or $49 plus $39 for each additional person for teams. Hosts can also connect their own Stripe account to charge their guests directly. On our free plan we take a 1% fee on those payments; with a paid license we take none.
 
 ## 2. Finish the Connect setup
 
@@ -45,7 +45,7 @@ This lets hosts charge for bookings. It was turned on in test mode on 2026-11-06
   - hosts have their own full Stripe accounts and use Stripe’s own dashboard
   - guests pay the host directly, and the host is the seller
   - Stripe collects hosts’ details on its own pages, and covers losses from hosts who can’t pay
-  - hosts pay Stripe’s fees, and we take none
+  - hosts pay Stripe’s fees. We add a 1% application fee for hosts on Free, and none for Pro or Team
 - [ ] Check that the name, icon and color there are schedulefa.st’s. Hosts see them while they connect.
 
 Selling Pro and Team doesn’t depend on this step. If step 1 is approved first, we can go live and let paid bookings follow.
@@ -93,7 +93,7 @@ In [Webhooks](https://dashboard.stripe.com/webhooks), click **Create an event de
   - `customer.subscription.updated`
   - `customer.subscription.deleted`
 
-The last five of the second list are only for coaching packages, which are hidden. Adding them now means nothing is missed if those come back.
+In the second list, `charge.refunded` is how a host on Free gets our 1% back when they refund a guest. The last four are only for coaching packages, which are hidden. Adding them now means nothing is missed if those come back.
 
 ### Make the live key
 

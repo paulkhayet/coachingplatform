@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { PRO, TEAM } from '@/lib/billing/plans'
+import { FREE_FEE_PERCENT, PRO, TEAM } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
 import { ACCOUNT_PATH } from '@/lib/settings-paths'
 import { CONTACT_EMAIL, OPERATOR, POLICIES_UPDATED } from '@/lib/site'
@@ -82,10 +82,14 @@ export default function TermsPage() {
 
       <h2>Payments from your guests</h2>
       <p>
-        If your account can take payments, guests pay you directly through your own Stripe account. Stripe’s terms, including the{' '}
+        If you charge for bookings, guests pay you directly through your own Stripe account. Stripe’s terms, including the{' '}
         <a href="https://stripe.com/connect-account/legal" target="_blank" rel="noreferrer">Stripe Connected Account Agreement</a>, apply to
-        those payments. schedulefa.st takes no fee on them; Stripe’s processing fees apply. You are responsible for refunds, disputes and
-        taxes on your own sales.
+        those payments, and so do its processing fees. You are responsible for refunds, disputes and taxes on your own sales.
+      </p>
+      <p>
+        On Free, schedulefa.st keeps {FREE_FEE_PERCENT}% of each payment, which Stripe takes out before the rest reaches you. With Pro or Team
+        we keep nothing. If you refund a guest, we return our share of what you refund. If you buy Pro or Team, or your account goes back to
+        Free, the change applies to payment pages opened after that.
       </p>
 
       <h2>Other services</h2>
