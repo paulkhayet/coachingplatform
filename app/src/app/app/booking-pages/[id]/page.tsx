@@ -74,7 +74,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
   const canEdit = canAssignHosts(membership.role) || p.host_membership_id === membership.id
   if (p.archived_at) {
     return (
-      <div className="grid max-w-2xl gap-6">
+      <div className="grid max-w-2xl grid-cols-1 gap-6">
         <PageHeader title={p.title} back={{ href: '/app/booking-pages', label: 'Event types' }} />
         <Card>
           <CardContent className="grid justify-items-start gap-3">
@@ -133,7 +133,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
   const personal = business.kind === 'personal'
 
   return (
-    <div className="grid max-w-2xl gap-6">
+    <div className="grid max-w-2xl grid-cols-1 gap-6">
       <PageHeader title={p.title} back={{ href: '/app/booking-pages', label: 'Event types' }} actions={
         <>
           <CopyButton text={`${siteUrl}${publicPath}`} />

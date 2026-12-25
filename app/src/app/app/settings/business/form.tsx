@@ -24,7 +24,7 @@ export function OpeningHoursForm({ initial, businessName }: { initial: WeeklyWin
   const [mode, setMode] = useState<'none' | 'some'>(initial ? 'some' : 'none')
   const { days, update, weekly } = useDays(initial ?? WEEKDAYS_9_TO_5)
   return (
-    <form action={action} onReset={keepChoices} className="grid gap-5">
+    <form action={action} onReset={keepChoices} className="grid grid-cols-1 gap-5">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
       <fieldset className="grid gap-2 text-sm">
         <Choice type="radio" name="mode" value="none" checked={mode === 'none'} onChange={() => setMode('none')}>No limit: each person’s own hours decide</Choice>
@@ -52,7 +52,7 @@ export function ReservationSettingsForm({ initial, save }: {
     startTransition(() => action(form))
   }
   return (
-    <form onSubmit={submit} className="grid gap-4">
+    <form onSubmit={submit} className="grid grid-cols-1 gap-4">
       <Choice name="advanceReservations" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}>Allow reservations before payment</Choice>
       <div className="grid max-w-lg gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
@@ -108,7 +108,7 @@ export function BusinessProfileForm({ initial, save, aboutHint = 'What you do, w
     startTransition(() => action(form))
   }
   return (
-    <form onSubmit={submit} className="grid gap-5">
+    <form onSubmit={submit} className="grid grid-cols-1 gap-5">
       <Field id="business-about" label="About" hint="Up to 600 characters.">
         <Textarea id="business-about" name="about" defaultValue={initial.about ?? ''} maxLength={600} rows={4} placeholder={aboutHint} />
       </Field>

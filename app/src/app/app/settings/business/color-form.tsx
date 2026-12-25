@@ -49,12 +49,12 @@ export function BrandColorForm({ initial, save }: {
     startTransition(() => action(form))
   }
   return (
-    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); submit(value) }}>
+    <form className="grid grid-cols-1 gap-4" onSubmit={(event) => { event.preventDefault(); submit(value) }}>
       <div className="grid gap-1.5">
         <Label htmlFor="brand-color">Color</Label>
         <div className="flex items-center gap-2">
           <input type="color" aria-label="Pick a color" value={color ?? OURS} onChange={(event) => setValue(event.target.value)}
-            className="border-input focus-visible:border-ring focus-visible:ring-ring/35 size-(--h-control) shrink-0 cursor-pointer rounded-md border bg-transparent p-1 shadow-xs outline-none focus-visible:ring-[3px]" />
+            className="border-input focus-ring size-(--h-control) shrink-0 cursor-pointer rounded-md border bg-transparent p-1 shadow-xs" />
           <Input id="brand-color" name="color" value={value} onChange={(event) => setValue(event.target.value)} placeholder={OURS} maxLength={9}
             autoComplete="off" autoCapitalize="none" spellCheck={false} className="w-32 font-mono" />
         </div>

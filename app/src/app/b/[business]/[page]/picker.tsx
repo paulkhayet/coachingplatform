@@ -145,7 +145,7 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
     <GuestFrame boxed={embedded} innerRef={panel} side={
       <>
         {info}
-        <div className={cn('grid gap-4', start && 'max-md:hidden')}>{details}</div>
+        <div className={cn('grid grid-cols-1 gap-4', start && 'max-md:hidden')}>{details}</div>
         {start && end && tz && !state.booked && (
           <div className="text-muted-foreground animate-in fade-in grid gap-1.5 text-sm duration-150 md:border-t md:pt-4">
             <span className="text-foreground flex items-start gap-2.5 font-medium">
@@ -173,7 +173,7 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
           <Button asChild size="lg" className="justify-self-center"><a href={state.payUrl} target="_blank">Pay {priceLabel} <ExternalLink /></a></Button>
         </div>
       ) : !chosen || !tz ? (
-        <div className="grid gap-5">
+        <div className="grid grid-cols-1 gap-5">
           <h2 className="text-lg font-semibold tracking-tight">Select a date & time</h2>
           {notice}
           {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
@@ -220,7 +220,7 @@ function LengthPicker({ lengths, value, onChange }: { lengths: LengthChoice[]; v
       <legend className="mb-2 text-sm font-medium">How long do you need?</legend>
       <div className={cn('grid gap-2 sm:flex sm:flex-wrap', lengths.length === 2 || lengths.length === 4 ? 'grid-cols-2' : 'grid-cols-3')}>
         {lengths.map((l) => (
-          <label key={l.minutes} className="has-checked:border-primary has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:ring-ring/35 hover:not-has-checked:bg-muted border-input flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-md border px-3 py-1.5 text-sm transition-colors has-focus-visible:ring-[3px] sm:px-5">
+          <label key={l.minutes} className="has-checked:border-primary has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:outline-ring has-focus-visible:outline-2 has-focus-visible:outline-offset-2 hover:not-has-checked:bg-muted border-input flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-md border px-3 py-1.5 text-sm transition-colors sm:px-5">
             <input type="radio" name="length-choice" value={l.minutes} checked={l.minutes === value} onChange={() => onChange(l.minutes)} className="sr-only" />
             <span className="font-semibold whitespace-nowrap">{l.minutes} min<span className="max-sm:sr-only">utes</span></span>
             {l.priceLabel && <span className="text-muted-foreground text-xs">{l.priceLabel}</span>}
@@ -316,7 +316,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
           <Textarea id="notes" name="notes" rows={3} maxLength={2000} defaultValue={val('notes')} />
         </Field>
       )}
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {asks && <p className="text-muted-foreground text-sm">The host confirms each booking.{priceLabel ? ` You’ll only pay the ${priceLabel} if they accept.` : ''}</p>}
         <Button type="submit" size="lg" className="sm:justify-self-start" disabled={pending}>
           {asks ? (pending ? 'Sending…' : 'Send request') : pending ? (priceLabel ? 'Opening payment…' : 'Booking…') : priceLabel ? `Continue to pay ${priceLabel}` : 'Confirm booking'}

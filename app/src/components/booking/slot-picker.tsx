@@ -39,7 +39,9 @@ export function SlotPicker({ starts, tz, day, onDay, onPick, left, empty = 'No o
   const days = useMemo(() => groupByDay(starts, tz), [starts, tz])
   const keys = useMemo(() => [...days.keys()].sort(), [days])
   const [month, setMonth] = useState<Date | undefined>(day ? keyToDate(day) : undefined)
-  const shownMonth = month ?? (keys[0] ? keyToDate(keys[0]) : new Date())
+  // The day it is in the time zone shown, which can differ from the device's.
+  const today = keyToDate([...groupByDay([new Date().toISOString()], tz).keys()][0]!)
+  const shownMonth = month ?? (keys[0] ? keyToDate(keys[0]) : today)
 
   // A day can vanish when the time zone or length changes; drop the choice if so.
   useEffect(() => {
@@ -53,13 +55,14 @@ export function SlotPicker({ starts, tz, day, onDay, onPick, left, empty = 'No o
   return (
     <div className="@container">
       <div className="grid gap-6 @xl:grid-cols-[minmax(0,1fr)_11rem] @xl:gap-8">
-        <div className="grid content-start gap-4">
+        <div className="grid grid-cols-1 content-start gap-4">
           <Calendar
             mode="single"
             // Full-size days where seven fit, and smaller ones in narrow spots.
             className="mx-auto w-full max-w-md p-0 [--cell-size:min(--spacing(11),calc(100cqw/7))]"
             classNames={{ root: 'w-full', today: '', weekday: 'text-muted-foreground flex-1 text-xs font-medium select-none', week: 'mt-1.5 flex w-full', day: 'group/day relative flex h-(--cell-size) w-full items-center justify-center p-0 text-center select-none' }}
             showOutsideDays={false}
+            today={today}
             month={shownMonth}
             onMonthChange={setMonth}
             startMonth={keys[0] ? keyToDate(keys[0]) : undefined}
@@ -87,7 +90,7 @@ export function SlotPicker({ starts, tz, day, onDay, onPick, left, empty = 'No o
                 {times.map((s) => (
                   <Button key={s} type="button" variant="outline" className="border-primary/35 text-primary hover:border-primary hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary h-11 w-full flex-col gap-0 px-1 font-semibold shadow-none" onClick={() => onPick(s)}>
                     {time.format(new Date(s))}
-                    {left && <span className="text-xs leading-tight font-normal opacity-80">{placesLeft(left[s] ?? 0)}</span>}
+                    {left && <span className="text-xs leading-tight font-normal">{placesLeft(left[s] ?? 0)}</span>}
                   </Button>
                 ))}
               </div>

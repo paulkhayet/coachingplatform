@@ -43,7 +43,7 @@ export async function BookingPageView({ pub, prefill, paymentCancelled = false, 
 
   // On the left through every step of booking.
   const info = (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       <div className="flex items-center gap-2.5">
         {personal
           ? <Avatar name={pub.business.name} src={await profilePhotoUrl(pub.photoPath)} className="size-9 text-sm" />
@@ -71,7 +71,7 @@ export async function BookingPageView({ pub, prefill, paymentCancelled = false, 
   return (
     <Suspense fallback={
       <GuestFrame boxed={embedded} side={<>{info}{details}</>}>
-        <div className="grid gap-5">
+        <div className="grid grid-cols-1 gap-5">
           <h2 className="text-lg font-semibold tracking-tight">Select a date & time</h2>
           {options.length > 1 && <div aria-hidden="true" className="grid animate-pulse gap-2"><Bar className="w-40" /><Bar className="h-11 w-72 rounded-md" /></div>}
           <SlotsLoading />

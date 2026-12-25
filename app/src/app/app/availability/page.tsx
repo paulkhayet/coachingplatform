@@ -113,7 +113,7 @@ export default async function AvailabilityPage() {
   })
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <PageHeader
         title="Availability"
         actions={<Button asChild variant="outline" size="sm"><Link href="/app/settings/integrations">{connection ? 'Calendar settings' : 'Connect your calendar'}</Link></Button>}
@@ -160,7 +160,7 @@ export default async function AvailabilityPage() {
             <CardTitle>Hours for one date</CardTitle>
             <CardDescription>Open up an evening, or work a shorter day. These replace your usual hours{openingHours ? `, within the hours ${business.name} is open` : ''}.</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4">
+          <CardContent className="grid grid-cols-1 gap-4">
             {dateHours.size > 0 && (
               <ul className="divide-y border-y text-sm">
                 {[...dateHours].map(([date, hours]) => (
@@ -177,7 +177,7 @@ export default async function AvailabilityPage() {
             <CardTitle>Time off</CardTitle>
             <CardDescription>Nobody can book you then, whatever your hours say.</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4">
+          <CardContent className="grid grid-cols-1 gap-4">
             {away.length > 0 && (
               <ul className="divide-y border-y text-sm">
                 {away.map((t) => {
@@ -222,7 +222,7 @@ export default async function AvailabilityPage() {
 function DateRow({ title, detail, action, name, value, removeLabel }: { title: string; detail: string | null; action: (fd: FormData) => Promise<void>; name: string; value: string; removeLabel: string }) {
   return (
     <li className="flex items-center gap-3 py-2.5">
-      <div className="grid min-w-0 flex-1 gap-0.5">
+      <div className="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
         <span className="font-medium">{title}</span>
         {detail && <span className="text-muted-foreground break-words">{detail}</span>}
       </div>

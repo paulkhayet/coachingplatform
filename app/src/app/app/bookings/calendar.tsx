@@ -34,9 +34,9 @@ const toneClass: Record<CalendarEvent['tone'], string> = {
 const dotClass: Record<CalendarEvent['tone'], string> = { call: 'bg-primary', coaching: 'bg-violet-500', unpaid: 'bg-amber-500', request: 'border border-amber-500' }
 const busyClass = 'bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)] border border-dashed border-muted-foreground/30'
 
-function EventChip({ event, className, style, children }: { event: CalendarEvent; className?: string; style?: React.CSSProperties; children: React.ReactNode }) {
+function EventChip({ event, timeZone, className, style, children }: { event: CalendarEvent; timeZone: string; className?: string; style?: React.CSSProperties; children: React.ReactNode }) {
   const cls = cn('block overflow-hidden rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-[11px] leading-tight transition-colors', toneClass[event.tone], className)
-  const title = `${event.title} · ${event.detail}`
+  const title = `${timeRange(event.start, event.end, timeZone)} · ${event.title} · ${event.detail}`
   return event.href
     ? <Link href={event.href} className={cls} style={style} title={title} aria-label={title}>{children}</Link>
     : <div className={cls} style={style} title={title}>{children}</div>
@@ -89,7 +89,7 @@ export function WeekView({ days, events, busy, timeZone, today, anchor, now }: {
                   </div>
                 ))}
                 {(eventDays.get(key) ?? []).map((s) => (
-                  <EventChip key={s.item.id + key} event={s.item} className="absolute z-10 shadow-xs [container-type:size]"
+                  <EventChip key={s.item.id + key} event={s.item} timeZone={timeZone} className="absolute z-10 shadow-xs [container-type:size]"
                     style={{ top: top(s.start), height: span(s.start, s.end), left: `calc(${(s.lane / s.lanes) * 100}% + 2px)`, width: `calc(${100 / s.lanes}% - 4px)` }}>
                     <span className="block truncate font-medium">{s.item.title}</span>
                     {/* Only where there's room for a second line. */}
@@ -140,10 +140,11 @@ export function MonthView({ days, month, events, busy, timeZone, today, dayHref 
                   {items.length > MAX + 1 && <span className="text-muted-foreground text-[10px] leading-none">+{items.length - MAX + 1}</span>}
                 </div>
               )}
-              <div className="hidden gap-0.5 sm:grid">
+              <div className="@container hidden gap-0.5 sm:grid">
                 {items.slice(0, MAX).map((s) => (
-                  <EventChip key={s.item.id} event={s.item} className="truncate whitespace-nowrap">
-                    <span className="tabular-nums">{time.format(s.item.start)} </span><span className="font-medium">{s.item.title}</span>
+                  <EventChip key={s.item.id} event={s.item} timeZone={timeZone} className="truncate whitespace-nowrap">
+                    {/* Narrow days only have room for the name. */}
+                    <span className="tabular-nums @max-[6.5rem]:hidden">{time.format(s.item.start)} </span><span className="font-medium">{s.item.title}</span>
                   </EventChip>
                 ))}
                 {items.length > MAX && <Link href={dayHref(d)} className="text-muted-foreground px-1 text-[11px] hover:underline">+{items.length - MAX} more</Link>}

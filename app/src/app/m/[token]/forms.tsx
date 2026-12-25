@@ -71,7 +71,7 @@ function RescheduleForm({ times, action }: { times: Promise<string[]>; action: C
   const problem = state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>
   if (!chosen) {
     return (
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         {problem}
         <TimeGrid starts={starts} tz={tz} onPick={setChosen} />
       </div>
@@ -96,7 +96,7 @@ function RescheduleForm({ times, action }: { times: Promise<string[]>; action: C
 export function PayForm({ action, price }: { action: Cancel; price: string }) {
   const [state, formAction, pending] = useActionState<ManageState>(action, {})
   return (
-    <form action={formAction} className="grid gap-3">
+    <form action={formAction} className="grid grid-cols-1 gap-3">
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <Button type="submit" size="lg" className="sm:justify-self-center" disabled={pending}>{pending ? 'Opening payment…' : `Pay ${price}`}</Button>
     </form>
@@ -106,7 +106,7 @@ export function PayForm({ action, price }: { action: Cancel; price: string }) {
 function CancelForm({ action, confirm = 'Yes, cancel it', onKeep }: { confirm?: string; action: Cancel; onKeep: () => void }) {
   const [state, formAction, pending] = useActionState<ManageState>(action, {})
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <form action={formAction} className="flex flex-wrap gap-2">
         <Button type="submit" variant="destructive" disabled={pending}>{pending ? 'One moment…' : confirm}</Button>

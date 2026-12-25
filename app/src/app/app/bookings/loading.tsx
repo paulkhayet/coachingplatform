@@ -10,7 +10,7 @@ export default function BookingsLoading() {
           <div className="flex gap-2"><Bar className="h-9 w-24 rounded-md" /><Bar className="h-9 w-14 rounded-md" /><Bar className="h-9 w-24 rounded-md" /></div>
           <Bar className="h-9 w-56 rounded-md" />
         </div>
-        {[2, 3].map((rows) => <div key={rows} className="grid gap-3"><Bar className="w-28" /><LoadingRows rows={rows} /></div>)}
+        {[2, 3].map((rows) => <div key={rows} className="grid grid-cols-1 gap-3"><Bar className="w-28" /><LoadingRows rows={rows} /></div>)}
       </Loading>
     </div>
   )

@@ -34,7 +34,7 @@ export default async function AccountPage() {
     ])),
   ]
   return (
-    <div className="grid max-w-3xl gap-5">
+    <div className="grid max-w-3xl grid-cols-1 gap-5">
       <Card className="py-0">
         <div className="divide-y">
           <ActionRow title="Password" action={<Button asChild variant="outline" size="sm"><Link href="/reset-password">Choose a new password</Link></Button>}>
@@ -51,7 +51,7 @@ export default async function AccountPage() {
           <CardTitle>Delete your account</CardTitle>
           <CardDescription>{blockers.length ? 'You can’t delete your account just yet.' : 'This can’t be undone. Download your bookings first if you want to keep them.'}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 text-sm">
+        <CardContent className="grid grid-cols-1 gap-4 text-sm">
           {blockers.length ? (
             <Alert variant="warning"><AlertDescription><ul className="grid gap-1.5">{blockers.map((b) => <li key={b}>{b}</li>)}</ul></AlertDescription></Alert>
           ) : (
@@ -61,7 +61,7 @@ export default async function AccountPage() {
                 <ul className="mt-1 grid list-disc gap-1 pl-5">{gone.map((line) => <li key={line}>{line}</li>)}</ul>
               </div>
               {signedInRecently(data?.claims.amr) ? <DeleteAccountForm email={user.email} /> : (
-                <form action={signOut} className="grid gap-3">
+                <form action={signOut} className="grid grid-cols-1 gap-3">
                   <input type="hidden" name="next" value={ACCOUNT_PATH} />
                   <p>To make sure it’s you, sign in again first. You’ll come straight back here.</p>
                   <SubmitButton variant="outline" className="justify-self-start" pendingLabel="Signing out…">Sign in again</SubmitButton>

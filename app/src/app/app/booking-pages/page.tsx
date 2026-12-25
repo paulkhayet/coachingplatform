@@ -55,7 +55,7 @@ function EventType({ page, host, publicPath, canEdit, showPrice }: { page: Row; 
   const Icon = locationIcons[page.location_type]
   const price = priceText(options(page))
   return (
-    <li className="has-[h2_a:focus-visible]:ring-ring hover:bg-muted/60 relative flex items-start gap-x-3.5 px-4 py-4 transition-colors has-[h2_a:focus-visible]:ring-2 has-[h2_a:focus-visible]:ring-inset sm:px-5 @2xl:items-center">
+    <li className="has-[h2_a:focus-visible]:ring-ring hover:bg-muted/60 relative flex items-start gap-x-3.5 px-4 py-4 transition-colors has-[h2_a:focus-visible]:ring-2 has-[h2_a:focus-visible]:ring-inset first:rounded-t-xl last:rounded-b-xl sm:px-5 @2xl:items-center">
       <span aria-hidden="true" className={cn('grid size-10 shrink-0 place-items-center rounded-lg', page.active ? 'bg-accent text-primary' : 'bg-muted text-muted-foreground')}><Icon className="size-4.5" /></span>
       <div className="grid min-w-0 flex-1 gap-x-6 gap-y-3 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-center">
         <div className="grid min-w-0 gap-0.5">
@@ -120,7 +120,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <PageHeader title="Event types" actions={<Button asChild><Link href="/app/booking-pages/new"><Plus /> New event type</Link></Button>}>
         {manager && !personal ? 'What people can book with you or your team. Each one has its own link.' : 'What people can book with you. Each one has its own link.'}
       </PageHeader>

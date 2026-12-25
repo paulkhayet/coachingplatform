@@ -10,7 +10,7 @@ import { deleteMyAccount } from './actions'
 export function DeleteAccountForm({ email }: { email: string }) {
   const [state, action, pending] = useActionState(deleteMyAccount, {})
   return (
-    <form action={action} className="grid gap-3">
+    <form action={action} className="grid grid-cols-1 gap-3">
       <div className="grid gap-1.5">
         <Label htmlFor="confirm">Type <span className="font-semibold">{email}</span> to confirm</Label>
         <Input id="confirm" name="confirm" autoComplete="off" autoCapitalize="none" spellCheck={false} className="max-w-sm" required />

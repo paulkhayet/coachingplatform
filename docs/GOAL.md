@@ -36,7 +36,8 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
   - Done 2026-12-24 (D-118). Every email shares one design made like the booking pages: who it’s from, what happened, the date as a small calendar leaf in the host’s color, the facts, then one button. Pictures of 18 kinds of email at 640 and 375 px, light and dark, plus phone width with dark forced on and with the logo blocked. They were looked at in a browser, not in real mail apps, and none were sent.
 - [x] 10. **Waiting, empty and going wrong.** Pages show their shape while they load. Empty lists say what to do next. Errors and "not found" pages look like ours. (None of the 59 pages has a loading state.)
   - Done 2026-12-25 (D-119). Every page in the app shows its title and outline as soon as it’s pressed: about 20 ms in a production build on this Mac, where nothing changed for a second or more before. Tabs, search and guest links show they’re working. Booking pages show who and what first, and the open times follow. Error and “not found” pages share one look, in the app, outside it and inside embeds, and empty lists say what to do next. Tried on dev: moving between pages, booking inside an embed, moving a booking, and links that lead nowhere (still 404).
-- [ ] 11. **Last look.** Every screen in light and dark at 375, 768 and 1280 px, with no data, a lot of data, very long names and the host's own color. Working by keyboard with a visible focus, and text contrast of at least 4.5 to 1.
+- [x] 11. **Last look.** Every screen in light and dark at 375, 768 and 1280 px, with no data, a lot of data, very long names and the host's own color. Working by keyboard with a visible focus, and text contrast of at least 4.5 to 1.
+  - Done 2026-12-25 (D-120). Every main screen pictured at 375, 768 and 1280 px in light and dark, including an account with nothing in it and one with 24 event types, 160 bookings and very long names. A script measured the contrast of every word and looked for text past the edge, buttons without a name and page errors, and then the pictures were looked at. Fixed: long names pushing pages wider than the screen, event lengths losing their number on a tablet, month view showing times but no names on a tablet, a faint outline when using the keyboard, and hard-to-read text on red buttons in dark mode and on places left in a group event. Tried by keyboard alone on dev: booking a time (with a mistake first), menus, and folding sections.
 
 ## Rules
 
@@ -89,6 +90,7 @@ At the very end, put the before and after pictures side by side on one page and 
 - **“Reschedule or cancel” is a quiet button in emails,** as it is on the booking page. Buttons in the host’s color are kept for something that needs doing, such as paying or answering a request.
 - **A business’s logo sits on a white plate in dark mode,** because we can’t tell whether a logo is dark.
 - **Coaching pages use Today’s outline while they load,** rather than one each.
+- **In month view, narrow days show who, not when.** The time is in the booking and when you point at it.
 
 ## Noticed
 

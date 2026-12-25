@@ -59,14 +59,14 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   const price = booking.priceCents ? formatCents(booking.priceCents) : undefined
 
   const time = <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
-  const back = <Link href={bookingPath(view.business.slug)} className="text-muted-foreground hover:text-foreground justify-self-center text-sm hover:underline">{view.business.name}</Link>
+  const back = <Link href={bookingPath(view.business.slug)} className="text-muted-foreground hover:text-foreground justify-self-center text-center text-sm break-words hover:underline">{view.business.name}</Link>
 
   // Not a booking yet (D-105): the host hasn't answered, or they've accepted and it isn't paid for.
   if (booking.needsApproval && (booking.status === 'requested' || booking.status === 'pending_payment' || booking.status === 'expired')) {
     const open = booking.status !== 'expired' && booking.holdExpiresAt! > now
     const accepted = booking.approvedAt !== null
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-1 gap-6">
         <GuestCard>
           {!open ? <StatusHeader icon={CalendarX2} title="This isn’t booked">{booking.title} · {company}</StatusHeader>
             : accepted ? <StatusHeader icon={CircleCheck} tone="success" title="Your request was accepted">{booking.title} · {company}</StatusHeader>
@@ -97,7 +97,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   const cancelled = booking.status === 'cancelled'
   const refunded = booking.paymentStatus === 'refunded' || refund === 'failed'
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <GuestCard>
         {session_id && booking.status === 'confirmed' && paid && <Alert variant="success"><AlertDescription>Payment received. You’re booked, and we’ve emailed you the details.</AlertDescription></Alert>}
         {done === 'cancelled' && (neverBooked || refunded) && (

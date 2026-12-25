@@ -24,7 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const dashboard = !coaching ? null : canUseDashboard(membership.role) ? 'full' as const : plan.limits.teamDashboard && membership.coaches ? 'intake' as const : null
   // Someone with just their personal account has nothing to switch between: show their link instead.
   const identity = personal && workspaces.length === 1 ? (
-    <a href={bookingPath(business.slug)} target="_blank" rel="noreferrer" className="hover:bg-sidebar-accent focus-visible:ring-ring/35 flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-1.5 transition-colors outline-none focus-visible:ring-[3px]" aria-label="Open your booking page">
+    <a href={bookingPath(business.slug)} target="_blank" rel="noreferrer" className="hover:bg-sidebar-accent flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-1.5 transition-colors focus-ring" aria-label="Open your booking page">
       <Avatar name={business.name} src={photo} className="size-8" />
       <span className="grid min-w-0 flex-1 leading-tight">
         <span className="truncate text-sm font-semibold">{business.name}</span>

@@ -1,6 +1,8 @@
 // Any IANA time zone works for hosts and guests (D-077). Browsers and Postgres disagree on which names are
 // current (Asia/Calcutta or Asia/Kolkata), so a zone is checked by whether it can be used, not against a list.
 
+import { plainTime } from './booking/when'
+
 export const US_TIME_ZONES = [
   { value: 'America/New_York', label: 'Eastern Time' },
   { value: 'America/Chicago', label: 'Central Time' },
@@ -27,7 +29,8 @@ export const timeZoneCity = (zone: string) => zone.split('/').at(-1)!.replaceAll
 
 /** "GMT-5", "GMT+5:30"; plain "GMT" for UTC. */
 export function timeZoneOffset(zone: string, at = new Date()) {
-  return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? ''
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value
+  return name ? plainTime(name) : ''
 }
 
 /** How a zone is named in the app: "Eastern Time" for the familiar US ones, "Madrid time" for the rest. */

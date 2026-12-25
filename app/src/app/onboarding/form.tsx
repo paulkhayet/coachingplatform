@@ -40,7 +40,7 @@ export function PersonalAccountForm({ name: startName, suggested, savedZone }: {
   const slugError = live ? live.problem : submittedError
 
   return (
-    <form action={action} className="grid gap-5" noValidate>
+    <form action={action} className="grid grid-cols-1 gap-5" noValidate>
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <TextField id="name" label="Your name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Alex Rivera" autoFocus={!startName} error={state.errors?.name} hint="Shown to the people who book with you." />
       <Field id="slug" label="Your link">
@@ -66,7 +66,7 @@ export function BusinessForm() {
   const shownSlug = slugEdited ? slug : slugify(name)
 
   return (
-    <form action={action} className="grid gap-5" noValidate>
+    <form action={action} className="grid grid-cols-1 gap-5" noValidate>
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <TextField id="name" label="Business name" autoComplete="organization" value={name} onChange={(e) => setName(e.target.value)} placeholder="Willow Studio" autoFocus error={state.errors?.name} />
       <TextField id="slug" label="Your booking link" before="schedulefa.st/" autoComplete="off" autoCapitalize="none" spellCheck={false} value={shownSlug} placeholder="willow-studio" error={state.errors?.slug} hint="You can change it later in Settings."

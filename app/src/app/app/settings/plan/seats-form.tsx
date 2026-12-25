@@ -30,7 +30,7 @@ export function SeatsForm({ have, people, buy }: {
   const extra = adding - (have ? 0 : 1)
   const total = formatCents(seatsCents(have, size))
   return (
-    <form action={buy} className="grid gap-4">
+    <form action={buy} className="grid grid-cols-1 gap-4">
       <div className="grid gap-1.5">
         <label htmlFor={id} className="text-sm font-medium">{have ? 'New team size' : 'Team size'}, counting you</label>
         <div className="flex items-center gap-2">

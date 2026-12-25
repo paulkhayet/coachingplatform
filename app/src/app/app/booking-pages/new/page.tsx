@@ -26,7 +26,7 @@ export default async function NewBookingPage() {
   // You host by default if you take calls; otherwise the first person who does.
   const hostChoice = manager ? { options, mode: 'one' as const, hostId: options.some((o) => o.id === membership.id) ? membership.id : (options[0]?.id ?? ''), pool: [], businessName: business.name } : undefined
   return (
-    <div className="grid max-w-2xl gap-6">
+    <div className="grid max-w-2xl grid-cols-1 gap-6">
       <PageHeader title="New event type" back={{ href: '/app/booking-pages', label: 'Event types' }}>
         {manager ? 'Choose who hosts. Guests can book times inside their availability.' : personal ? 'Guests can book times inside your availability.' : 'You’ll be the host. Guests can book times inside your availability.'}
       </PageHeader>

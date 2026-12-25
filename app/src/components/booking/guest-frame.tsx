@@ -12,7 +12,7 @@ export function GuestFrame({ side, children, boxed = false, innerRef }: {
 }) {
   return (
     <div className={cn('text-card-foreground grid md:grid-cols-[19rem_minmax(0,1fr)]', boxed ? 'bg-card overflow-hidden rounded-xl border' : 'sm:bg-card sm:overflow-hidden sm:rounded-2xl sm:border sm:shadow-sm')}>
-      <div className={cn('grid min-w-0 content-start gap-4 border-b md:border-r md:border-b-0', boxed ? 'p-5 sm:p-7' : 'pb-5 sm:p-7')}>{side}</div>
+      <div className={cn('grid min-w-0 grid-cols-1 content-start gap-4 border-b md:border-r md:border-b-0', boxed ? 'p-5 sm:p-7' : 'pb-5 sm:p-7')}>{side}</div>
       <div ref={innerRef} className={cn('min-w-0 scroll-mt-2', boxed ? 'p-5 sm:p-7' : 'pt-5 sm:p-7')}>{children}</div>
     </div>
   )
@@ -49,7 +49,7 @@ export function StatusHeader({ icon: Icon, spin = false, tone = 'plain', title, 
 
 /** The facts of a booking, one under the other. */
 export function Details({ children }: { children: React.ReactNode }) {
-  return <div className="grid gap-4 border-y py-5">{children}</div>
+  return <div className="grid grid-cols-1 gap-4 border-y py-5">{children}</div>
 }
 
 /** One fact, with its picture lined up under the date. */

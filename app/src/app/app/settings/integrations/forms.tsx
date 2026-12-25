@@ -11,7 +11,7 @@ import { saveCalendarChoices, type IntegrationState } from './actions'
 export function CalendarChoicesForm({ calendars, busy, destination, personal = false }: { personal?: boolean; calendars: { id: string; name: string; primary: boolean; owned: boolean }[]; busy: string[]; destination: string }) {
   const [state, action, pending] = useActionState<IntegrationState, FormData>(saveCalendarChoices, {})
   return (
-    <form action={action} onReset={keepChoices} className="grid gap-5">
+    <form action={action} onReset={keepChoices} className="grid grid-cols-1 gap-5">
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-sm font-medium">Check these calendars for conflicts{personal ? '' : ' (for all your businesses)'}</legend>
         {calendars.map((c) => (

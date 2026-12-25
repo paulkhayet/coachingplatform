@@ -15,7 +15,7 @@ export function CancelForm({ action, guestName, refund, group, hosts, hint }: { 
   const [open, setOpen] = useState(false)
   if (!open) return <ActionRow title="Cancel it" action={<Button type="button" variant="outline" size="sm" className="text-destructive" onClick={() => setOpen(true)}>{group === undefined ? 'Cancel this booking' : 'Cancel the whole session'}</Button>}>{hint}</ActionRow>
   return (
-    <form action={formAction} className="grid gap-4 px-5 py-5">
+    <form action={formAction} className="grid grid-cols-1 gap-4 px-5 py-5">
       <h2 className="font-semibold">{group === undefined ? 'Cancel this booking?' : 'Cancel the whole session?'}</h2>
       <p className="-mt-2 text-sm">
         {group === undefined

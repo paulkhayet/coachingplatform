@@ -47,7 +47,7 @@ export function LeaveBusiness({ businessName }: { businessName: string }) {
   const [state, action, pending] = useActionState<TeamState>(leaveBusiness, {})
   const [confirming, setConfirming] = useState(false)
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       {confirming ? (
         <form action={action} className="grid gap-2">
@@ -84,8 +84,8 @@ export function InviteForm({ businessName }: { businessName: string }) {
   // A successful invite clears the form for the next one.
   const v = state.ok ? {} : (state.values ?? {})
   return (
-    <form action={action} className="grid gap-5" key={state.ok ? state.url : 'form'}>
-      {state.ok && <div className="grid gap-3"><FormMessage state={state} />{state.url && <InviteLink url={state.url} emailed={state.emailed} />}</div>}
+    <form action={action} className="grid grid-cols-1 gap-5" key={state.ok ? state.url : 'form'}>
+      {state.ok && <div className="grid grid-cols-1 gap-3"><FormMessage state={state} />{state.url && <InviteLink url={state.url} emailed={state.emailed} />}</div>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField id="invite-email" name="email" label="Email" type="email" autoComplete="off" required defaultValue={v.email} placeholder="name@example.com" />
         <TextField id="invite-title" name="title" label="Title" optional maxLength={60} defaultValue={v.title} placeholder="Account manager" />

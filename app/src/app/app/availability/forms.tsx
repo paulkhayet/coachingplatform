@@ -99,7 +99,7 @@ export function WeeklyHoursForm({ initial, timezone }: { initial: WeeklyWindow[]
   const [state, action, pending] = useActionState<AvailabilityState, FormData>(saveAvailability, {})
   const { days, update, weekly } = useDays(initial)
   return (
-    <form action={action} onReset={keepChoices} className="grid gap-5">
+    <form action={action} onReset={keepChoices} className="grid grid-cols-1 gap-5">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
       <DayRows days={days} update={update} />
       <div className="border-t pt-5">
@@ -120,7 +120,7 @@ export function BusinessOfferForm({ businessName, offered, personal, calendars, 
   const [mode, setMode] = useState<'all' | 'some'>(offered ? 'some' : 'all')
   const { days, update, weekly } = useDays(offered ?? personal)
   return (
-    <form action={action} onReset={keepChoices} className="grid gap-5">
+    <form action={action} onReset={keepChoices} className="grid grid-cols-1 gap-5">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
       <fieldset className="grid gap-2.5">
         <legend className="sr-only">Hours for {businessName}</legend>
@@ -160,7 +160,7 @@ export function DateHoursForm({ timezone, weekly, saved, min }: { timezone: stri
     setRows(usual.length ? usual.map(toRow) : [{ start: '09:00', end: '12:00' }])
   }
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} className="grid grid-cols-1 gap-4">
       <input type="hidden" name="timezone" value={timezone} />
       <input type="hidden" name="hours" value={JSON.stringify(rows.map(fromRow))} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -207,7 +207,7 @@ export function TimeOffForm({ timezone }: { timezone: string }) {
   const [note, setNote] = useState('')
   if (!open) return <Button type="button" variant="outline" className="justify-self-start" onClick={() => setOpen(true)}><Plus /> Add time off</Button>
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} className="grid grid-cols-1 gap-4">
       <input type="hidden" name="timezone" value={timezone} />
       <div className="grid gap-1.5">
         <Label htmlFor="start">From</Label>

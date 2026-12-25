@@ -154,7 +154,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const firstName = b.guest_name.split(' ')[0]
 
   return (
-    <div className="grid max-w-2xl gap-6">
+    <div className="grid max-w-2xl grid-cols-1 gap-6">
       <PageHeader
         title={b.places ? b.title : `${b.title} with ${b.guest_name}`}
         back={{ href: elsewhere ? `${back}${back.includes('?') ? '&' : '?'}view=mine` : back, label: 'Bookings' }}
@@ -194,7 +194,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       {ranOut && <Alert variant="info"><AlertDescription>{neverBooked ? 'Nobody answered this request in time, so it isn’t booked.' : `${firstName} didn’t pay in time, so this isn’t booked.`} The time is free again.</AlertDescription></Alert>}
 
       <Card>
-        <CardContent className="grid gap-5">
+        <CardContent className="grid grid-cols-1 gap-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <WhenRow start={start} end={end} timeZone={b.business.timezone}>
               {guestTime && <p className="text-muted-foreground text-sm">{guestTime} for {firstName}</p>}
@@ -265,7 +265,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
           <div className="divide-y">
             {canMove && (moving && times
               ? (
-                <div className="grid gap-4 px-5 py-5">
+                <div className="grid grid-cols-1 gap-4 px-5 py-5">
                   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                     <h2 className="font-semibold whitespace-nowrap">Pick a new time</h2>
                     <Button asChild variant="ghost" size="sm" className="-mr-3"><Link href={`/app/bookings/${b.id}`} scroll={false}>Keep this one</Link></Button>

@@ -250,7 +250,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   // shows without scrolling; other views size to their content.
   const fillWindow = display === 'week'
   return (
-    <div className={cn('grid gap-6', fillWindow && 'md:flex md:h-[calc(100svh-4rem)] md:min-h-[34rem] md:flex-col')}>
+    <div className={cn('grid grid-cols-1 gap-6', fillWindow && 'md:flex md:h-[calc(100svh-4rem)] md:min-h-[34rem] md:flex-col')}>
       {/* It books into the account that’s open. */}
       <PageHeader title="Bookings" actions={!mine && <Button asChild><Link href="/app/bookings/new"><Plus aria-hidden="true" /> Book for a guest</Link></Button>}>
         {mine ? 'Everything booked with you, across your accounts.' : personal ? 'What people have booked with you.' : `Bookings${coaching ? ' and coaching sessions' : ''} for ${business.name}.`} Times are {zone}.
@@ -302,7 +302,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       </div>
 
       {range ? (
-        <div className={cn('grid gap-3', fillWindow && 'md:flex md:min-h-0 md:flex-1 md:flex-col')}>
+        <div className={cn('grid grid-cols-1 gap-3', fillWindow && 'md:flex md:min-h-0 md:flex-1 md:flex-col')}>
           {calendarError && <Alert variant="destructive"><AlertDescription>Couldn’t load bookings for this {display}. Refresh to try again.</AlertDescription></Alert>}
           {googleError && <Alert variant="warning"><AlertDescription>Couldn’t read your Google Calendar right now, so busy times aren’t shown.</AlertDescription></Alert>}
           {display === 'week'
@@ -367,7 +367,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           {searching ? pageNumber === 1 && <>Nobody whose name or email matches “{typed}” has booked. Try just part of it.</> : pageNumber === 1 && (mine && tab === 'upcoming' ? 'When someone books you through any of your accounts, it shows up here.' : TABS[tab].next)}
         </Empty>
       ) : (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           {searching && <p className="text-muted-foreground text-sm">Upcoming, past and cancelled bookings matching “{typed}”, latest first.</p>}
           <BookingDays boxed bookings={items} timeZone={timeZone} now={nowDate} />
         </div>

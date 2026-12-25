@@ -57,7 +57,7 @@ export default async function BusinessSettingsPage() {
   if (business.kind === 'personal') {
     // D-077: a personal account has no business settings, just the page guests see.
     return (
-      <div className="grid max-w-3xl gap-5">
+      <div className="grid max-w-3xl grid-cols-1 gap-5">
         <Card>
           <CardHeader>
             <CardTitle>Your link</CardTitle>
@@ -77,7 +77,7 @@ export default async function BusinessSettingsPage() {
     )
   }
   return (
-    <div className="grid max-w-3xl gap-5">
+    <div className="grid max-w-3xl grid-cols-1 gap-5">
       <Card>
         <CardHeader>
           <CardTitle>{owner ? 'Business' : business.name}</CardTitle>

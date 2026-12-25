@@ -33,7 +33,7 @@ export function SettingsNav({ owner, manager, personal, coaching }: { owner: boo
         const active = path === section.href
         return (
           <Link key={section.href} href={section.href} aria-current={active ? 'page' : undefined}
-            className={cn('focus-visible:ring-ring/35 flex h-9 shrink-0 items-center gap-2.5 rounded-md px-3 text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset lg:h-8 lg:px-2',
+            className={cn('flex h-9 shrink-0 items-center gap-2.5 rounded-md px-3 text-sm whitespace-nowrap transition-colors lg:h-8 lg:px-2 focus-ring-inset',
               active ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:text-foreground lg:hover:bg-muted')}>
             <Icon className="size-4 max-lg:hidden" aria-hidden="true" />
             {(personal && section.personalLabel) || section.label}

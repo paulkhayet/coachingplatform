@@ -17,7 +17,7 @@ export function AddBookingForm({ starts, tz, askPhone, action }: { starts: strin
   const at = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(chosen))
   const { errors, values } = state
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} className="grid grid-cols-1 gap-4">
       <ChosenTime title={at} onChange={() => setChosen(null)}>{timeZoneLabel(tz)}</ChosenTime>
       <TextField id="guest-name" name="name" required autoComplete="off" label="Guest’s name" maxLength={120} defaultValue={values?.name} error={errors?.name} />
       <TextField id="guest-email" name="email" required autoComplete="off" type="email" label="Guest’s email" defaultValue={values?.email} error={errors?.email} />

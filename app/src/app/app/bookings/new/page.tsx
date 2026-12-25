@@ -53,7 +53,7 @@ export default async function AddBookingPage({ searchParams }: { searchParams: P
   }
 
   return (
-    <div className="grid max-w-2xl gap-6">
+    <div className="grid max-w-2xl grid-cols-1 gap-6">
       <PageHeader title="Book for a guest" back={{ href: '/app/bookings', label: 'Bookings' }}>For someone who asked you directly, like on the phone. We’ll email them the confirmation, with a link to change or cancel it.</PageHeader>
       {types.length === 0 ? (
         <Card>
@@ -65,7 +65,7 @@ export default async function AddBookingPage({ searchParams }: { searchParams: P
         </Card>
       ) : (
         <Card>
-          <CardContent className="grid gap-5">
+          <CardContent className="grid grid-cols-1 gap-5">
             {types.length > 1 && <Choices label="Event type" choices={types.map((t) => ({ label: t.title, href: href({ type: t.id, length: undefined, host: undefined }), current: t.id === type?.id }))} />}
             {type && !page && <Alert variant="warning"><AlertDescription>Nobody can host this event type right now. Check who hosts it in <Link href={`/app/booking-pages/${type.id}`} className="underline">its settings</Link>.</AlertDescription></Alert>}
             {type && page && times && <>

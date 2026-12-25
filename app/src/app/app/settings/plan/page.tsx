@@ -48,7 +48,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const day = (date: Date) => new Intl.DateTimeFormat('en-US', { timeZone: business.timezone, month: 'long', day: 'numeric', year: 'numeric' }).format(date)
 
   return (
-    <div className="grid max-w-3xl gap-5">
+    <div className="grid max-w-3xl grid-cols-1 gap-5">
       {params.error && Object.hasOwn(errors, params.error) && <Alert variant="warning"><AlertDescription>{errors[params.error]}</AlertDescription></Alert>}
       {params.bought && (free
         ? <Alert variant="info"><AlertDescription>We’re still waiting for Stripe to confirm your payment. Refresh this page in a minute.</AlertDescription></Alert>
@@ -85,7 +85,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
           <CardTitle>{free ? paidName : 'What you have'}</CardTitle>
           {free && <CardDescription>Pay one time and keep it. It isn’t a subscription.</CardDescription>}
         </CardHeader>
-        <CardContent className="grid gap-6">
+        <CardContent className="grid grid-cols-1 gap-6">
           {free && <>
             <p className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-3xl font-semibold tracking-tight tabular-nums">{formatCents(personal ? PRO.cents : TEAM.first.cents)}</span>

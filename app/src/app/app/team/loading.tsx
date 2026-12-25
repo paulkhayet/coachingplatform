@@ -6,7 +6,7 @@ export default function TeamLoading() {
     <div className="grid grid-cols-1 gap-6">
       <PageHeader title="Team"><Bar className="my-0.5 w-80 animate-pulse" /></PageHeader>
       <Loading what="Loading your team…">
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3">
           <Bar className="w-24" />
           <div className="bg-card divide-y rounded-xl border shadow-xs">
             {['w-28', 'w-24', 'w-32'].map((w) => (

@@ -25,7 +25,7 @@ export function ContactForm({ plan }: { plan: string }) {
   const e = state.errors ?? {}
   const v = state.values ?? {}
   return (
-    <form action={action} className="grid gap-5" noValidate>
+    <form action={action} className="grid grid-cols-1 gap-5" noValidate>
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <input type="hidden" name="plan" value={plan} />
       {/* Hidden from people; bots that fill every field are ignored. */}

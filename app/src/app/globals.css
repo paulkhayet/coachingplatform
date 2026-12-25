@@ -35,6 +35,7 @@
   --accent: oklch(0.96 0.02 270);
   --accent-foreground: oklch(0.42 0.17 268);
   --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(1 0 0);
   --border: oklch(0.922 0.004 265);
   --input: oklch(0.885 0.006 265);
   --control: oklch(0.68 0.012 265);
@@ -65,6 +66,7 @@
   --accent: oklch(0.28 0.04 270);
   --accent-foreground: oklch(0.85 0.08 270);
   --destructive: oklch(0.7 0.19 22);
+  --destructive-foreground: oklch(0.17 0.02 22);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 16%);
   --control: oklch(1 0 0 / 38%);
@@ -101,6 +103,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -114,10 +117,22 @@
 }
 
 @layer base {
-  * { @apply border-border outline-ring/50; }
+  * { @apply border-border outline-ring; }
+  :where(a, button, summary):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 0.25rem; }
   body { @apply bg-background text-foreground antialiased; font-feature-settings: "ss01"; }
   * { scrollbar-width: thin; }
   button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
+}
+
+/* Where the keyboard is: a solid line with a gap, so it also shows around a filled button. The inset one is for
+   things that touch the edge of what they're in. */
+@utility focus-ring {
+  outline: none;
+  &:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+}
+@utility focus-ring-inset {
+  outline: none;
+  &:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 }
 
 /* Checkboxes, radio buttons, switches and dropdowns, drawn here so they look the same in every browser (D-110).
@@ -129,8 +144,8 @@
     display: inline-grid;
     cursor: pointer;
     outline: none;
-    transition: background-color 120ms, border-color 120ms, box-shadow 120ms;
-    &:focus-visible { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 35%, transparent); }
+    transition: background-color 120ms, border-color 120ms;
+    &:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
     &:disabled { cursor: not-allowed; }
   }
   .check {

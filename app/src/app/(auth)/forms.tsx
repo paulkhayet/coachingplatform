@@ -57,7 +57,7 @@ export function SignInForm({ next, notice, done }: { next?: string; notice?: str
       {notice && <Alert variant="destructive"><AlertDescription>{notice}</AlertDescription></Alert>}
       {done && <Alert variant="success"><AlertDescription>{done}</AlertDescription></Alert>}
       <GoogleSignIn next={next ?? ''} />
-      <form action={mode === 'password' ? action : linkAction} className="grid gap-4" noValidate>
+      <form action={mode === 'password' ? action : linkAction} className="grid grid-cols-1 gap-4" noValidate>
         {shown.message && <Alert variant="destructive"><AlertDescription>{shown.message}</AlertDescription></Alert>}
         <input type="hidden" name="next" value={next ?? ''} />
         <TextField id="email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={shown.errors?.email} />
@@ -89,7 +89,7 @@ export function SignUpForm({ next, invite }: { next?: string; invite?: { busines
   return (
     <SiteCard title="Create your account" description={invite ? (invite.description ?? `Then you’ll join ${invite.businessName}. Free for you.`) : 'Then pick your booking link and share it. Free to start.'}>
       <GoogleSignIn next={next ?? '/onboarding'} />
-      <form action={action} className="grid gap-4" noValidate>
+      <form action={action} className="grid grid-cols-1 gap-4" noValidate>
         {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
         <input type="hidden" name="next" value={next ?? ''} />
         <TextField id="fullName" label="Full name" autoComplete="name" defaultValue={state.values?.fullName} error={state.errors?.fullName} />
@@ -110,7 +110,7 @@ export function ForgotPasswordForm({ email, notice }: { email?: string; notice?:
   const [state, action, pending] = useActionState<FormState, FormData>(requestPasswordReset, {})
   return (
     <SiteCard title="Reset your password" description="We’ll email you a link to choose a new one.">
-      <form action={action} className="grid gap-4" noValidate>
+      <form action={action} className="grid grid-cols-1 gap-4" noValidate>
         {(state.message ?? notice) && <Alert variant="destructive"><AlertDescription>{state.message ?? notice}</AlertDescription></Alert>}
         <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? email} error={state.errors?.email} />
         <Button type="submit" disabled={pending}>{pending ? 'Sending…' : 'Email me a link'}</Button>
@@ -125,7 +125,7 @@ export function NewPasswordForm({ email }: { email: string }) {
   return (
     <SiteCard title={state.ok ? 'Password saved' : 'Choose a new password'} description={state.ok ? 'Use it next time you sign in. You’re now signed out on your other devices.' : `For ${email}`}>
       {state.ok ? <Button asChild className="w-full"><Link href="/app">Continue</Link></Button> : (
-        <form action={action} className="grid gap-4" noValidate>
+        <form action={action} className="grid grid-cols-1 gap-4" noValidate>
           {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
           {/* Lets password managers file the new password under the right account. */}
           <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />

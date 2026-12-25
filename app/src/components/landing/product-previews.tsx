@@ -51,8 +51,8 @@ export function BookingPagePreview() {
   return (
     <Frame url={`${LINK}/30min`} label="A schedulefa.st booking page: what the meeting is, a month with the free days highlighted, a time zone picker, and the chosen day’s free times.">
       <div className="grid @4xl:grid-cols-[18rem_minmax(0,1fr)]">
-        <div className="grid content-start gap-4 border-b p-5 @2xl:p-7 @4xl:border-r @4xl:border-b-0">
-          <div className="grid gap-3">
+        <div className="grid grid-cols-1 content-start gap-4 border-b p-5 @2xl:p-7 @4xl:border-r @4xl:border-b-0">
+          <div className="grid grid-cols-1 gap-3">
             <div className="flex items-center gap-2.5"><Avatar name={HOST} className="size-9 text-sm" /><span className="text-muted-foreground text-sm font-medium">{HOST}</span></div>
             <p className="text-2xl leading-tight font-semibold tracking-tight">30-minute meeting</p>
           </div>
@@ -62,10 +62,10 @@ export function BookingPagePreview() {
           </div>
           <p className="text-sm @max-md:hidden">A quick call about anything. Pick whatever time suits you.</p>
         </div>
-        <div className="grid gap-5 p-5 @2xl:p-7">
+        <div className="grid grid-cols-1 gap-5 p-5 @2xl:p-7">
           <p className="text-lg font-semibold tracking-tight">Select a date & time</p>
           <div className="grid gap-6 @2xl:grid-cols-[minmax(0,1fr)_11rem] @2xl:gap-8">
-            <div className="grid content-start gap-4">
+            <div className="grid grid-cols-1 content-start gap-4">
               <div className="mx-auto w-full max-w-md text-center text-sm">
                 <div className="flex h-9 items-center justify-between px-3"><ChevronLeft className="text-muted-foreground/50 size-4" /><span className="font-medium">{format(1, { month: 'long', year: 'numeric' })}</span><ChevronRight className="size-4" /></div>
                 <div className="mt-3 grid grid-cols-7 gap-y-1.5">
@@ -82,7 +82,7 @@ export function BookingPagePreview() {
                 <span className="border-input flex h-9 items-center gap-2 rounded-md border px-3 shadow-xs"><Globe className="text-muted-foreground size-4" /> Pacific Time <span className="text-muted-foreground">(10:30 AM)</span><ChevronDown className="text-muted-foreground ml-auto size-4" /></span>
               </div>
             </div>
-            <div className="grid content-start gap-3">
+            <div className="grid grid-cols-1 content-start gap-3">
               <p className="flex items-center text-sm font-medium @2xl:min-h-11">{format(tuesday, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
               <div className="grid grid-cols-3 gap-2 @2xl:grid-cols-1">
                 {times.map((t) => <span key={t} className="border-primary/35 text-primary flex h-11 items-center justify-center rounded-md border text-sm font-semibold">{t}</span>)}
@@ -151,7 +151,7 @@ export function BookingsPreview() {
   const { tuesday, format } = sampleMonth()
   return (
     <Frame url="schedulefa.st/app/bookings" label="The schedulefa.st Bookings screen: who’s coming each day, when, what they told you, and a button to join each call.">
-      <div className="grid gap-5 py-5">
+      <div className="grid grid-cols-1 gap-5 py-5">
         <p className="px-5 text-lg font-semibold tracking-tight">Bookings</p>
         {[0, 2].map((after) => (
           <div key={after} className="grid gap-2">

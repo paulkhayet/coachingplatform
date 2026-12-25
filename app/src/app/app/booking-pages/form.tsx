@@ -188,16 +188,16 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   }
 
   return (
-    <form ref={form} action={formAction} onReset={keepChoices} onChange={() => setChanged(true)} onSubmit={() => setChanged(false)} className="grid gap-5" noValidate>
+    <form ref={form} action={formAction} onReset={keepChoices} onChange={() => setChanged(true)} onSubmit={() => setChanged(false)} className="grid grid-cols-1 gap-5" noValidate>
       <Card>
-        <CardContent className="grid gap-5">
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <CardContent className="@container grid grid-cols-1 gap-5">
+          <div className="grid grid-cols-1 gap-5 @xl:grid-cols-2">
             <TextField id="title" label="Name" value={title} onChange={(ev) => setTitle(ev.target.value)} placeholder="30-minute meeting" error={e.title} autoFocus={!defaults.title} />
             <TextField id="slug" label="Link" before={<span className="inline-block max-w-40 truncate align-bottom max-sm:max-w-44">{bookingPath(businessSlug)}/</span>} value={shownSlug} placeholder="30min" autoCapitalize="none" spellCheck={false} error={e.slug}
               hint={defaults.slug && shownSlug !== defaults.slug ? 'Your old link will keep working. It’ll go to this one.' : undefined}
               onChange={(ev) => { setSlugEdited(true); setSlug(ev.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')) }} />
           </div>
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 @xl:grid-cols-2">
             <LengthPicker minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={changeLengths} onSeveral={group || locked ? undefined : offerSeveral} errors={e} />
             <div className="grid min-w-0 content-start gap-2">
               <Field id="locationType" label="Where" error={e.locationType}>

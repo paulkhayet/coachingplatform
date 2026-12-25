@@ -7,7 +7,7 @@ export function SetupNotice() {
         <CardTitle>Connect Supabase to get started</CardTitle>
         <CardDescription>The app needs a Supabase project before anyone can sign in.</CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-3 text-sm">
+      <CardContent className="grid grid-cols-1 gap-3 text-sm">
         <ol className="text-muted-foreground grid list-decimal gap-2 pl-5">
           <li>Create a project at supabase.com.</li>
           <li>Copy <code className="bg-muted rounded px-1">app/.env.example</code> to <code className="bg-muted rounded px-1">app/.env.local</code> and fill in the project URL, publishable key and database URL.</li>

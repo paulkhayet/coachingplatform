@@ -1,4 +1,5 @@
 import type { BookingPageInput } from './schemas'
+import { plainTime } from './when'
 
 // How a booking's meeting details read to people (D-078). Zoom and Google Meet bookings get their own link;
 // when one couldn't be made, guests and hosts are told what happens instead of seeing nothing.
@@ -44,5 +45,5 @@ export function guestMeetingDetail(b: { locationType: LocationType; locationDeta
 /** A deadline, e.g. "Friday, December 26 at 3:00 PM PST". */
 export function byText(at: Date, timeZone: string) {
   const day = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric' }).format(at)
-  return `${day} at ${new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(at)}`
+  return `${day} at ${plainTime(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(at))}`
 }

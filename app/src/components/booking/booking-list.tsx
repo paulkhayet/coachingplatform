@@ -60,7 +60,7 @@ export function BookingDays({ bookings, timeZone, now, boxed = false }: { bookin
               {items.map((b) => {
                 const happening = !b.off && b.start <= now && now < b.end
                 return (
-                  <li key={b.id} className={cn('has-[a:focus-visible]:ring-ring hover:bg-muted/60 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-inset relative flex items-center gap-3 py-3 transition-colors', boxed ? 'px-4' : 'px-5')}>
+                  <li key={b.id} className={cn('has-[a:focus-visible]:ring-ring hover:bg-muted/60 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-inset relative flex items-center gap-3 py-3 transition-colors', boxed ? 'px-4 first:rounded-t-xl last:rounded-b-xl' : 'px-5')}>
                     <div className="grid min-w-0 flex-1 gap-x-4 gap-y-0.5 @xl:grid-cols-[9.25rem_minmax(0,1fr)]">
                       <p className={cn('text-sm tabular-nums @max-xl:text-muted-foreground', b.off && 'text-muted-foreground line-through')}>{timeRange(b.start, b.end, timeZone)}</p>
                       <div className="grid min-w-0 gap-0.5">

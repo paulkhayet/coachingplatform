@@ -128,7 +128,7 @@ export default async function TodayPage() {
   const openPage = <Button asChild variant="ghost" size="sm"><a href={bookingPath(business.slug)} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       {/* The link's own card comes after the bookings on a phone, so it's up here too. */}
       <PageHeader title={`${greeting(tz)}, ${user.fullName.split(' ')[0]}`} actions={<div className="flex gap-1 lg:hidden"><CopyButton text={bookingLink} label="Copy your link" />{openPage}</div>}>
         {new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: tz }).format(now)}{personal ? '' : ` · ${business.name}`}
@@ -140,11 +140,11 @@ export default async function TodayPage() {
             <CardTitle>{personal ? 'Finish setting up' : `Get ${business.name} ready`}</CardTitle>
             <CardDescription>{doneCount} of {steps.length} done</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4">
+          <CardContent className="grid grid-cols-1 gap-4">
             <div className="bg-muted h-1.5 overflow-hidden rounded-full" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneCount} aria-label="Setup progress">
               <div className="bg-primary h-full rounded-full" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
             </div>
-            <ul className="grid gap-4">
+            <ul className="grid grid-cols-1 gap-4">
               {steps.map((s) => (
                 <li key={s.label} className="flex items-center gap-3">
                   {s.done ? <CircleCheck className="text-success size-5 shrink-0" aria-label="Done" /> : <Circle className="text-muted-foreground/60 size-5 shrink-0" aria-label="Not done" />}
@@ -161,7 +161,7 @@ export default async function TodayPage() {
       )}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
-        <div className="grid min-w-0 gap-6">
+        <div className="grid min-w-0 grid-cols-1 gap-6">
           {waiting.length > 0 && (
             <Card>
               <CardHeader>
@@ -183,7 +183,7 @@ export default async function TodayPage() {
                 </CardDescription>
               )}
             </CardHeader>
-            <CardContent className="grid gap-4">
+            <CardContent className="grid grid-cols-1 gap-4">
               {upcoming.length === 0
                 ? <div className="grid justify-items-center gap-3 py-8 text-center text-sm">
                   <span aria-hidden="true" className="bg-muted text-muted-foreground grid size-11 place-items-center rounded-full"><CalendarCheck className="size-5" /></span>
@@ -197,16 +197,16 @@ export default async function TodayPage() {
           </Card>
         </div>
 
-        <div className="grid min-w-0 gap-6">
+        <div className="grid min-w-0 grid-cols-1 gap-6">
           <Card>
             <CardHeader>
               <CardTitle>Your link</CardTitle>
               <CardDescription className="break-all">{bookingLink.replace(/^https?:\/\/(www\.)?/, '')}</CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-4">
+            <CardContent className="grid grid-cols-1 gap-4">
               <div className="flex gap-1"><CopyButton text={bookingLink} />{openPage}</div>
               {livePages.length > 0 && (
-                <div className="grid gap-1 border-t pt-4">
+                <div className="grid grid-cols-1 gap-1 border-t pt-4">
                   <h3 className="text-muted-foreground text-xs">Or share one event type</h3>
                   <ul>
                     {livePages.slice(0, 5).map((p) => (
@@ -226,7 +226,7 @@ export default async function TodayPage() {
             <Card>
               <CardHeader><CardTitle>When you’re ready</CardTitle></CardHeader>
               <CardContent>
-                <ul className="grid gap-4">
+                <ul className="grid grid-cols-1 gap-4">
                   {extras.map((s) => (
                     <li key={s.label} className="grid gap-1 text-sm">
                       <Link href={s.href} className="text-primary justify-self-start font-medium hover:underline">{s.label}</Link>

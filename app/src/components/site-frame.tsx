@@ -12,7 +12,7 @@ export function SiteHeader({ href = '/', className, children }: { href?: string;
   return (
     <header className={className}>
       <div className={cn(siteWidth, 'flex h-16 items-center justify-between gap-3')}>
-        <Link href={href} aria-label="schedulefa.st home" className="focus-visible:ring-ring/35 rounded-md outline-none focus-visible:ring-[3px]"><Logo className="text-lg [&_svg]:size-6.5" /></Link>
+        <Link href={href} aria-label="schedulefa.st home" className="rounded-md focus-ring"><Logo className="text-lg [&_svg]:size-6.5" /></Link>
         {children}
       </div>
     </header>

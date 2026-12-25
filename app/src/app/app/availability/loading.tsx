@@ -7,7 +7,7 @@ export default function AvailabilityLoading() {
       <PageHeader title="Availability">When people can book you.</PageHeader>
       <Loading what="Loading your hours…">
         <LoadingCard>
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             {Array.from({ length: 7 }, (_, i) => (
               <div key={i} className="flex items-center gap-4"><Bar className="h-5 w-9 shrink-0 rounded-full" /><Bar className="w-20 shrink-0" /><Bar className="h-9 min-w-0 flex-1 rounded-md sm:max-w-56" /></div>
             ))}

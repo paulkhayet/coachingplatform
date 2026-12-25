@@ -11,7 +11,7 @@ export type Problem = { error: Error & { digest?: string }; retry: () => void }
 export function WentWrong({ error, retry, children }: Problem & { children: React.ReactNode }) {
   useEffect(() => { console.error(error) }, [error])
   return (
-    <div role="alert" className="grid gap-6 text-sm">
+    <div role="alert" className="grid grid-cols-1 gap-6 text-sm">
       <StatusHeader icon={TriangleAlert} title="Something went wrong">{children}</StatusHeader>
       <Button className="justify-self-center" onClick={() => retry()}>Try again</Button>
       {error.digest && <p className="text-muted-foreground text-center text-xs">Reference: {error.digest}</p>}

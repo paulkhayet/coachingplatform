@@ -19,7 +19,7 @@ export function MoveForm({ starts, tz, guestName, guestZone, action }: { starts:
   const at = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(chosen))
   const theirs = guestZone && at(guestZone) !== at(tz) ? at(guestZone) : null
   return (
-    <form action={formAction} className="grid gap-4">
+    <form action={formAction} className="grid grid-cols-1 gap-4">
       <ChosenTime title={at(tz)} onChange={() => setChosen(null)}>{timeZoneLabel(tz)}{theirs && <span className="block">{theirs} for {guestName}</span>}</ChosenTime>
       <div className="grid gap-1.5">
         <Label htmlFor="move-note">Message to {guestName} <Optional /></Label>

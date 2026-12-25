@@ -13,7 +13,7 @@ export default async function IntegrationsPage({ searchParams }: {
   const [{ user, business }, { calendar, zoom, returned, error }] = await Promise.all([requireWorkspace(), searchParams])
   const offersZoom = (await zoomForHost(user.id)).available
   return (
-    <div className="grid max-w-3xl gap-5">
+    <div className="grid max-w-3xl grid-cols-1 gap-5">
       <CalendarCard userId={user.id} email={user.email} outcome={calendar} personal={business.kind === 'personal'} />
       {(offersZoom || zoom) && <ZoomCard userId={user.id} outcome={zoom} />}
       <StripeCard returned={returned} error={error} />

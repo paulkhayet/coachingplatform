@@ -44,7 +44,7 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
         </div>
         {about && <p className="text-sm break-words whitespace-pre-line">{about}</p>}
         {(websiteUrl || contactEmail) && (
-          <div className="text-muted-foreground grid justify-items-start gap-2 text-sm">
+          <div className="text-muted-foreground grid grid-cols-1 justify-items-start gap-2 text-sm">
             {websiteUrl && (
               <a href={websiteUrl} target="_blank" rel="noreferrer" className="hover:text-foreground flex max-w-full items-center gap-2.5 hover:underline">
                 <Globe aria-hidden="true" className="size-4 shrink-0" /> <span className="truncate">{websiteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
@@ -82,7 +82,7 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
 function Row({ href, title, text, children }: { href: string; title: string; text?: string | null; children?: React.ReactNode }) {
   return (
     <li className="group/row relative not-first:before:absolute not-first:before:inset-x-3 not-first:before:top-0 not-first:before:border-t not-first:before:border-border">
-      <Link href={href} className="group hover:bg-muted/70 focus-visible:ring-ring/35 my-1 flex items-center gap-4 rounded-lg px-3 py-4 transition-colors outline-none focus-visible:ring-[3px]">
+      <Link href={href} className="group hover:bg-muted/70 my-1 flex items-center gap-4 rounded-lg px-3 py-4 transition-colors focus-ring">
         <span className="grid min-w-0 flex-1 gap-1">
           <span className="font-semibold break-words">{title}</span>
           {children && <span className="text-muted-foreground flex items-start gap-2 text-sm"><Clock aria-hidden="true" className="mt-0.75 size-3.5 shrink-0" /> <span>{children}</span></span>}

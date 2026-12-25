@@ -20,7 +20,7 @@ export function AnswerRequest({ accept, decline, guestName, price, wide = false 
   const [open, setOpen] = useState(false)
   if (open) {
     return (
-      <form action={declineAction} className="grid gap-3">
+      <form action={declineAction} className="grid grid-cols-1 gap-3">
         <div className="grid gap-1.5">
           <Label htmlFor="decline-note">Message to {guestName} <span className="text-muted-foreground font-normal">(optional)</span></Label>
           <NoteField id="decline-note" defaultValue={declined.note} placeholder="I can’t do this time. Could you pick another day?" />
@@ -34,7 +34,7 @@ export function AnswerRequest({ accept, decline, guestName, price, wide = false 
     )
   }
   return (
-    <form action={acceptAction} className="grid gap-3">
+    <form action={acceptAction} className="grid grid-cols-1 gap-3">
       {price && <p className="text-sm">If you accept, {guestName} is asked to pay {price}. It’s booked once they do.</p>}
       {accepted.message && <Alert variant="destructive"><AlertDescription>{accepted.message}</AlertDescription></Alert>}
       <div className={wide ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-2'}>

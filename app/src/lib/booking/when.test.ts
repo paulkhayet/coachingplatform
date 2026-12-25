@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { awayText, timeRange } from './when'
+import { awayText, plainTime, timeRange } from './when'
 
 const at = (iso: string) => new Date(iso)
+
+describe('plainTime', () => {
+  it('writes a time the same way in every browser', () => {
+    expect(plainTime('3:00\u202fPM GMT+0')).toBe('3:00 PM GMT')
+    expect(plainTime('GMT')).toBe('GMT')
+    expect(plainTime('GMT-0')).toBe('GMT')
+  })
+  it('leaves other zones alone', () => {
+    for (const zone of ['GMT+1', 'GMT-3', 'GMT+0:30', 'GMT+05', 'PST']) expect(plainTime(zone)).toBe(zone)
+  })
+})
 
 describe('timeRange', () => {
   it('says AM or PM once when both ends share it', () => {

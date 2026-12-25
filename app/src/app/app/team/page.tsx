@@ -54,11 +54,11 @@ export default async function TeamPage() {
   const held = (invites ?? []).filter((i) => new Date(i.expires_at) > new Date()).length
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <PageHeader title="Team">
         Everyone with access to {business.name}.{isOwner ? ' Anyone you invite who already uses schedulefa.st keeps one account for everything.' : ''}
       </PageHeader>
-      <section className="grid gap-2" aria-labelledby="people">
+      <section className="grid grid-cols-1 gap-2" aria-labelledby="people">
         <h2 id="people" className="text-sm font-semibold">{members?.length ?? 0} {members?.length === 1 ? 'member' : 'members'}{held > 0 && <span className="text-muted-foreground font-normal">, {held} invited</span>}</h2>
         <ul className="bg-card divide-y rounded-xl border shadow-xs">
           {(members ?? []).map((m) => {
@@ -151,7 +151,7 @@ async function TeamFreeTimes({ coaches, businessName, timezone }: { coaches: { i
   const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric' })
   const dayName = (d: Date) => (dayKey.format(d) === dayKey.format(now) ? 'Today' : dayFmt.format(d))
   return (
-    <section className="grid gap-2" aria-labelledby="free-times">
+    <section className="grid grid-cols-1 gap-2" aria-labelledby="free-times">
       <div className="grid gap-0.5">
         <h2 id="free-times" className="text-sm font-semibold">Free times this week</h2>
         <p className="text-muted-foreground text-sm text-pretty">When each person can take {businessName} calls, in your business time zone. What makes someone busy stays private.</p>
@@ -171,7 +171,7 @@ async function TeamFreeTimes({ coaches, businessName, timezone }: { coaches: { i
           }
           return (
             <Fold key={c.id} title={c.name} summary={`Next free ${dayName(free[0].start).replace('Today', 'today')}, ${timeRange(free[0].start, free[0].end, timezone)}`}>
-              <dl className="grid gap-3 text-sm sm:gap-2">
+              <dl className="grid grid-cols-1 gap-3 text-sm sm:gap-2">
                 {[...byDay].map(([day, times]) => (
                   <div key={day} className="grid gap-x-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
                     <dt>{day}</dt>

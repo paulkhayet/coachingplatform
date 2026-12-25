@@ -47,7 +47,7 @@ const section = 'scroll-mt-16 py-16 sm:py-24'
 /** What a part of the page is about, its headline and a line or two, side by side where there's room. */
 function Heading({ kicker, title, children, centered = false }: { kicker: string; title: string; children: React.ReactNode; centered?: boolean }) {
   return (
-    <div className={cn('grid gap-4', centered ? 'justify-items-center text-center' : 'lg:grid-cols-2 lg:items-end lg:gap-12')}>
+    <div className={cn('grid grid-cols-1 gap-4', centered ? 'justify-items-center text-center' : 'lg:grid-cols-2 lg:items-end lg:gap-12')}>
       <div className="grid gap-2">
         <p className="text-primary text-sm font-medium">{kicker}</p>
         <h2 className="max-w-[16ch] text-3xl leading-[1.1] font-semibold tracking-tight text-balance sm:text-4xl">{title}</h2>
@@ -74,7 +74,7 @@ function Points({ items }: { items: { icon: Icon; title: string; text: string }[
 function Plan({ icon: Icon, name, about, price, unit, note, button, href, includes, items, featured = false }: { icon: Icon; name: string; about: string; price: string; unit?: string; note: string; button: string; href: string; includes: string; items: string[]; featured?: boolean }) {
   return (
     <article className={cn('bg-card grid grid-cols-1 content-start gap-6 rounded-2xl border p-6 shadow-xs sm:max-lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:max-lg:gap-8 sm:p-7 lg:row-span-2 lg:grid-rows-subgrid', featured && 'border-primary ring-primary/15 ring-4')}>
-      <div className="grid content-start gap-5 lg:grid-rows-[auto_1fr_auto]">
+      <div className="grid grid-cols-1 content-start gap-5 lg:grid-rows-[auto_1fr_auto]">
         <div className="grid gap-2">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <Icon className="text-primary size-5" aria-hidden="true" />
@@ -89,7 +89,7 @@ function Plan({ icon: Icon, name, about, price, unit, note, button, href, includ
         </div>
         <Button asChild size="lg" variant={featured ? 'default' : 'outline'}><Link href={href}>{button}</Link></Button>
       </div>
-      <div className="grid content-start gap-3 text-sm max-sm:border-t max-sm:pt-6 lg:border-t lg:pt-6">
+      <div className="grid grid-cols-1 content-start gap-3 text-sm max-sm:border-t max-sm:pt-6 lg:border-t lg:pt-6">
         <p className="font-medium">{includes}</p>
         <ul className="grid gap-2.5">{items.map((item) => <li key={item} className="flex gap-2.5"><Check aria-hidden="true" className="text-primary mt-0.5 size-4 shrink-0" /><span className="text-muted-foreground min-w-0">{item}</span></li>)}</ul>
       </div>
@@ -153,7 +153,7 @@ export function LandingPage() {
             <ol className="mt-12 grid gap-14 sm:mt-16 sm:gap-20">
               {steps.map(({ title, text, picture }, i) => (
                 <li key={title} className="grid items-center gap-7 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-10 lg:gap-16">
-                  <div className="grid content-start gap-3">
+                  <div className="grid grid-cols-1 content-start gap-3">
                     <span aria-hidden="true" className="bg-primary text-primary-foreground grid size-7 place-items-center rounded-full text-sm font-semibold">{i + 1}</span>
                     <h3 className="text-xl font-semibold tracking-tight text-balance">{title}</h3>
                     <p className="text-muted-foreground leading-relaxed text-pretty">{text}</p>
@@ -198,7 +198,7 @@ export function LandingPage() {
             <div className="divide-y border-y">
               {faqs(price, extraPrice, process.env.GOOGLE_CALENDAR_OPEN === 'true').map(([q, a]) => (
                 <details key={q} className="group">
-                  <summary className="hover:text-primary focus-visible:ring-ring/35 flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-4 font-medium outline-none focus-visible:ring-[3px] [&::-webkit-details-marker]:hidden">
+                  <summary className="hover:text-primary flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-4 font-medium [&::-webkit-details-marker]:hidden focus-ring">
                     {q}<ChevronDown aria-hidden="true" className="text-muted-foreground size-4 shrink-0 transition-transform duration-150 group-open:rotate-180" />
                   </summary>
                   <p className="text-muted-foreground max-w-2xl pb-5 leading-relaxed text-pretty">{a}</p>

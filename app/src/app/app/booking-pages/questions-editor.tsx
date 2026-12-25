@@ -10,7 +10,7 @@ import type { BookingQuestion } from '@/db/schema'
 export function QuestionsEditor({ questions, onChange, locked = false }: { questions: BookingQuestion[]; onChange: (q: BookingQuestion[]) => void; locked?: boolean }) {
   const update = (i: number, patch: Partial<BookingQuestion>) => onChange(questions.map((q, j) => (j === i ? { ...q, ...patch } : q)))
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       {questions.map((q, i) => {
         const choice = q.type === 'single' || q.type === 'multiple'
         return (

@@ -23,7 +23,7 @@ export function Fold({ title, badge, summary, wrong = false, open, startOpen, on
 }) {
   return (
     <details open={open ?? startOpen} onToggle={onOpenChange && ((e) => onOpenChange(e.currentTarget.open))} className="group/fold">
-      <summary className="hover:bg-muted/50 focus-visible:ring-ring/35 flex cursor-pointer list-none items-center gap-4 px-5 py-3.5 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+      <summary className="hover:bg-muted/50 flex cursor-pointer list-none items-center gap-4 px-5 py-3.5 text-sm transition-colors [&::-webkit-details-marker]:hidden focus-ring-inset">
         <span className={cn('grid min-w-0 flex-1 gap-x-4 gap-y-0.5', summary && 'sm:grid-cols-[11rem_minmax(0,1fr)]')}>
           <span className="font-medium">{title}</span>
           {wrong
@@ -33,7 +33,7 @@ export function Fold({ title, badge, summary, wrong = false, open, startOpen, on
         {badge}
         <ChevronDown aria-hidden="true" className="text-muted-foreground size-4 shrink-0 transition-transform duration-150 group-open/fold:rotate-180" />
       </summary>
-      <div className="grid gap-5 px-5 pt-2 pb-6">{children}</div>
+      <div className="grid grid-cols-1 gap-5 px-5 pt-2 pb-6">{children}</div>
     </details>
   )
 }

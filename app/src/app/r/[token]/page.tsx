@@ -40,7 +40,7 @@ export default async function RequestPage({ params }: { params: Promise<{ token:
   const first = b.guestName.split(' ')[0]
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <GuestCard>
         <StatusHeader icon={waiting ? Clock : booked ? CircleCheck : CalendarX2} tone={waiting ? 'waiting' : booked ? 'success' : 'plain'} title={state ? state.title : `${b.guestName} asked to book ${b.title}`}>
           {state ? state.text : `Accept or decline by ${byText(b.holdExpiresAt!, business.timezone)}. We’re holding the time until then.`}

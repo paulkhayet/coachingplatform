@@ -36,7 +36,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
   const { booking } = view
 
   const home = bookingPath(business)
-  const back = <Link href={home} className="text-muted-foreground hover:text-foreground justify-self-center text-sm hover:underline">Back to {view.business.name}</Link>
+  const back = <Link href={home} className="text-muted-foreground hover:text-foreground justify-self-center text-center text-sm break-words hover:underline">Back to {view.business.name}</Link>
   const what = `${booking.title} with ${view.hostName}${view.hostName === view.business.name ? '' : ` (${view.business.name})`}.`
 
   if (booking.status === 'pending_payment' && !booking.needsApproval) {
@@ -79,7 +79,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
     const accepted = booking.status === 'pending_payment'
     const price = booking.priceCents ? formatCents(booking.priceCents) : undefined
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-1 gap-6">
         <GuestCard>
           <StatusHeader icon={accepted ? CircleCheck : Clock} tone={accepted ? 'success' : 'waiting'} title={accepted ? 'Your request was accepted' : 'Request sent'}>
             {what} {accepted ? `Pay ${price} to confirm it.` : `We’ve emailed the details to ${booking.guestEmail}.`}
@@ -97,7 +97,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
   const paid = booking.paymentStatus === 'paid' && booking.priceCents ? `${formatCents(booking.priceCents)} paid by card.` : booking.paymentStatus === 'refunded' ? 'Refunded in full.' : null
   const note = paid && <DetailRow icon={CreditCard}><p>{paid}</p></DetailRow>
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <GuestCard>
         {cancelled
           ? <StatusHeader icon={CalendarX2} title="This booking was cancelled">{booking.title} with {view.business.name} was cancelled.</StatusHeader>

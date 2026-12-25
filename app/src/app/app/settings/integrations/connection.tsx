@@ -20,7 +20,7 @@ export function Connection({ id, icon: Icon, name, status, description, children
           <CardDescription>{description}</CardDescription>
         </div>
       </CardHeader>
-      {children && <CardContent className="grid gap-5 sm:pl-[4.75rem]">{children}</CardContent>}
+      {children && <CardContent className="grid grid-cols-1 gap-5 sm:pl-[4.75rem]">{children}</CardContent>}
     </Card>
   )
 }
