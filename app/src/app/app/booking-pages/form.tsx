@@ -26,6 +26,7 @@ import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
 import { daysText, guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary, type Rules } from '@/lib/booking/summaries'
 import { keepChoices } from '@/lib/forms'
 import { PLAN_PATH } from '@/lib/settings-paths'
+import { cn } from '@/lib/utils'
 import type { FieldErrors } from '@/lib/validation'
 import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { DayRows, useDays } from '../availability/forms'
@@ -118,7 +119,7 @@ function Rule({ id, label, hint, error, children }: { id: string; label: React.R
   )
 }
 
-export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string }) {
+export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo, status, full }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full: boolean }) {
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
   const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders'>) => state.values?.[k] ?? String(defaults[k])
   const [title, setTitle] = useState(defaults.title)
@@ -139,7 +140,6 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [questions, setQuestions] = useState<BookingQuestion[]>(defaults.questions)
   const [note, setNote] = useState(defaults.askNotes)
   const [reminders, setReminders] = useState<number[]>(defaults.reminders)
-  const [active, setActive] = useState(defaults.active)
   const [changed, setChanged] = useState(false)
 
   const e = state.errors ?? {}
@@ -172,6 +172,8 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const offered = (type: string) => type === defaults.locationType || (type === 'zoom' ? zoomAvailable : type === 'google_meet' ? meetAvailable : true)
   const rule = (key: keyof Rules) => ({ id: key, name: key, type: 'number', value: rules[key], onChange: (ev: React.ChangeEvent<HTMLInputElement>) => setRules((r) => ({ ...r, [key]: ev.target.value })), 'aria-invalid': !!e[key] || undefined, 'aria-describedby': `${key}-note` })
   const locked = Boolean(upgradeTo)
+  // Pressing the main button makes it bookable, unless it already is or can't be (D-129).
+  const turnsOn = status !== 'on' && !full && !state.full
   const badge = locked && <Badge variant="accent">{upgradeTo}</Badge>
 
   // One length has its price under Price; several have theirs beside each length. Changing between them keeps it.
@@ -330,12 +332,23 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
         <div className="bg-card grid gap-3 rounded-xl border p-3 pl-4 shadow-lg shadow-black/8 sm:pl-5 dark:shadow-black/40">
           {state.message && <Alert variant="destructive" className="-ml-2"><AlertDescription>{state.message}</AlertDescription></Alert>}
           <div className="flex items-center justify-between gap-4">
-            <Choice type="switch" name="active" checked={active} onChange={(ev) => setActive(ev.target.checked)}>Guests can book it</Choice>
-            <div className="flex items-center gap-4">
+            <p className="flex items-baseline gap-2 text-sm">
+              <span aria-hidden="true" className={cn('size-2 shrink-0 -translate-y-px rounded-full', status === 'on' || (status === 'new' && turnsOn) ? 'bg-success' : 'bg-warning')} />
+              {status === 'on' ? 'Guests can book it'
+                : status === 'new' && turnsOn ? 'Guests can book it once it’s created'
+                // There are two buttons beside it, which leaves a phone little room.
+                : status === 'off' && turnsOn ? <><span className="sm:hidden">Off</span><span className="max-sm:hidden">Guests can’t book it yet</span></>
+                : 'Guests can’t book it yet'}
+            </p>
+            <div className="flex shrink-0 items-center gap-4">
               {!pending && (mistakes.length > 0
                 ? <p role="alert" className="text-destructive text-sm max-sm:sr-only">Fix what’s marked in red</p>
                 : saved && !changed && <FormMessage state={{ ok: true, message: 'Saved' }} />)}
-              <Button type="submit" disabled={pending}>{pending ? 'Saving…' : submitLabel}</Button>
+              {/* The main one comes first in the page, so the Enter key presses it. */}
+              <div className="flex flex-row-reverse items-center gap-2">
+                <Button type="submit" name="active" value={turnsOn ? 'on' : ''} disabled={pending}>{pending ? 'Saving…' : status === 'off' && turnsOn ? 'Save and turn on' : submitLabel}</Button>
+                {status === 'off' && turnsOn && <Button type="submit" variant="outline" disabled={pending}>Save<span className="sr-only"> and leave it off</span></Button>}
+              </div>
             </div>
           </div>
         </div>

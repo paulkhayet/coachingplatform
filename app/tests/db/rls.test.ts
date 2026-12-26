@@ -16,11 +16,11 @@ import { encryptSecret } from '@/lib/crypto'
 import { calendarApi, withoutGoogleCalendar } from '@/lib/google/server'
 import { LIMITS, allow, clearOldLimits } from '@/lib/rate-limit'
 import { checkDeletion, deleteAccount } from '@/lib/account/server'
-import { checkBookingPageLimit, checkCanInvite, readPlan, workspacePlan } from '@/lib/billing/server'
+import { checkBookingPageLimit, checkCanInvite, pagesInTheWay, readPlan, workspacePlan } from '@/lib/billing/server'
 import { refreshLicenses } from '@/lib/billing/license'
 import { processStripeEvent } from '@/lib/stripe/events'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { brandColorOf, afterBookingMoved, afterConfirmed, cancelBooking, expireOldHolds, findPublicPage, listPublicPages, rescheduleBooking, sendDueReminders, switchReadyMadeToMeet } from '@/lib/booking/server'
+import { brandColorOf, afterBookingMoved, afterConfirmed, cancelBooking, expireOldHolds, findPublicPage, listPublicPages, rescheduleBooking, sendDueReminders, switchReadyMadeToMeet, turnedOffPage } from '@/lib/booking/server'
 import { MAX_INQUIRIES_PER_BUSINESS_PER_HOUR, addInquiry, addInquiryNote, assignInquiry, convertInquiry, moveInquiry, recordFirstCallOutcome, reserveFirstCall, setNextAction, submitInquiry } from '@/lib/intake/server'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
@@ -359,6 +359,23 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     })
     afterAll(async () => {
       await sql`DELETE FROM public.businesses WHERE created_by = ${nora}`
+    })
+
+    it('names what fills the free plan, and tells only the people who work there that a link is off (D-129)', async () => {
+      const [on] = await sql<{ id: string; title: string; slug: string }[]>`SELECT id, title, slug FROM public.booking_pages WHERE business_id = ${account}`
+      expect(await pagesInTheWay(account)).toEqual([on.title])
+      // Saving the one that's on is fine: it isn't in its own way.
+      expect(await pagesInTheWay(account, on.id)).toBeNull()
+      expect(await turnedOffPage('nora-quist', on.slug, nora)).toBeNull()
+      await sql`UPDATE public.booking_pages SET active = false WHERE id = ${on.id}`
+      try {
+        expect(await pagesInTheWay(account)).toBeNull()
+        expect(await turnedOffPage('nora-quist', on.slug, nora)).toEqual({ id: on.id, title: on.title, businessId: account })
+        expect(await turnedOffPage('nora-quist', on.slug, outsider)).toBeNull()
+        expect(await turnedOffPage('nora-quist', 'never-was', nora)).toBeNull()
+      } finally {
+        await sql`UPDATE public.booking_pages SET active = true WHERE id = ${on.id}`
+      }
     })
 
     it('turns Pro on once, however often Stripe tells us, and only for a real purchase', async () => {

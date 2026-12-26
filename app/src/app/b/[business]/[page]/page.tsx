@@ -4,7 +4,9 @@ import { workspacePlan } from '@/lib/billing/server'
 import { forwardOldLink } from '@/lib/booking/forward'
 import { prefillFrom } from '@/lib/booking/prefill'
 import { eventPreview } from '@/lib/booking/preview'
-import { findPublicPage, releaseHold } from '@/lib/booking/server'
+import { findPublicPage, releaseHold, turnedOffPage } from '@/lib/booking/server'
+import { getUser } from '@/lib/workspace'
+import { TurnedOff } from './turned-off'
 import { BookingPageView } from './view'
 
 // Times change as people book, so never cache this page.
@@ -22,6 +24,9 @@ export default async function PublicBookingPage({ params, searchParams }: { para
   const pub = await findPublicPage(business, page)
   if (!pub) {
     await forwardOldLink(business, page, query)
+    const user = await getUser()
+    const off = user && await turnedOffPage(business, page, user.id)
+    if (off) return <TurnedOff page={off} />
     notFound()
   }
   // Back from Stripe without paying: free the held time straight away.

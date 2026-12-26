@@ -7,7 +7,7 @@ import { ChevronRight, ExternalLink, Link2, MapPin, Phone, Plus, Video } from 'l
 import { Dots } from '@/components/booking/booking-list'
 import { CopyButton } from '@/components/copy-button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
+import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { Fold, Folds } from '@/components/ui/fold'
@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
 import { canAssignHosts } from '@/lib/roles'
 import { coachOptions, sharedHosts } from './hosts'
-import { PageMenu, RestoreButton } from './page-actions'
+import { PageMenu, RestoreButton, TurnOnButton } from './page-actions'
 
 export const metadata: Metadata = { title: 'Event types' }
 
@@ -51,7 +51,7 @@ const options = (page: Row) => lengthOptions({ durationMinutes: page.duration_mi
 
 const locationIcons = { google_meet: Video, video_link: Video, zoom: Video, phone: Phone, in_person: MapPin } satisfies Record<Row['location_type'], unknown>
 
-function EventType({ page, host, publicPath, canEdit }: { page: Row; host: string | null; publicPath: string; canEdit: boolean }) {
+function EventType({ page, host, publicPath, canEdit, othersOn }: { page: Row; host: string | null; publicPath: string; canEdit: boolean; /** How many are on. When that changes, so may the reason this one couldn’t be. */ othersOn: number }) {
   const Icon = locationIcons[page.location_type]
   const price = priceText(options(page))
   return (
@@ -63,7 +63,7 @@ function EventType({ page, host, publicPath, canEdit }: { page: Row; host: strin
             <h2 className="min-w-0 text-sm font-semibold break-words">
               <Link href={`/app/booking-pages/${page.id}`} aria-label={`${canEdit ? 'Edit' : 'View details'}: ${page.title}`} className="outline-none after:absolute after:inset-0">{page.title}</Link>
             </h2>
-            {!page.active && <Badge variant="outline">Off</Badge>}
+            {!page.active && <StatusBadge tone="warning">Off, so guests can’t book it</StatusBadge>}
           </div>
           <Dots>{[
             lengthText(options(page), 'min'),
@@ -77,6 +77,7 @@ function EventType({ page, host, publicPath, canEdit }: { page: Row; host: strin
             page.hours !== null && describeHours(parseWeeklyHours(page.hours)),
           ]}</Dots>
         </div>
+        {!page.active && canEdit && <div className="relative z-1 flex max-w-64 flex-wrap items-center gap-1.5 justify-self-start"><TurnOnButton key={othersOn} id={page.id} title={page.title} /></div>}
         {page.active && (
           <div className="relative z-1 -ml-0.5 flex items-center gap-1 justify-self-start">
             <CopyButton text={`${siteUrl}${publicPath}`} describe={`Copy the link to ${page.title}`} />
@@ -84,7 +85,7 @@ function EventType({ page, host, publicPath, canEdit }: { page: Row; host: strin
           </div>
         )}
       </div>
-      {canEdit && <div className="relative z-1 -mr-2 flex max-w-44 shrink-0 flex-wrap justify-end text-right"><PageMenu id={page.id} title={page.title} /></div>}
+      {canEdit && <div className="relative z-1 -mr-2 flex max-w-44 shrink-0 flex-wrap justify-end text-right"><PageMenu id={page.id} title={page.title} on={page.active} /></div>}
       <ChevronRight className="text-muted-foreground/70 size-4 shrink-0 @max-2xl:mt-2" aria-hidden="true" />
     </li>
   )
@@ -107,6 +108,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
     searchParams,
   ])
   const pages = all?.filter((p) => !p.archived_at)
+  const on = pages?.filter((p) => p.active).length ?? 0
   const archived = (all ?? []).filter((p) => p.archived_at).sort((a, b) => b.archived_at!.localeCompare(a.archived_at!))
   const canEdit = (p: Row) => manager || p.host_membership_id === membership.id
   const putAway = archived.find((p) => p.id === justArchived)
@@ -134,11 +136,11 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       ) : (
         <ul className="bg-card @container divide-y overflow-hidden rounded-xl border shadow-xs">
           {pages.map((page) => (
-            <EventType key={page.id} page={page} host={personal ? null : hostLabel(page)} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} />
+            <EventType key={page.id} page={page} host={personal ? null : hostLabel(page)} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} othersOn={on} />
           ))}
         </ul>
       )}
-      {plan.plan === 'free' && (pages?.filter((p) => p.active).length ?? 0) >= 1 && (
+      {plan.plan === 'free' && on >= 1 && (
         <UpgradeNotice title="That’s the free plan’s one active event type" owner={membership.role === 'owner'} personal={personal}>
           {personal
             ? `Pro includes unlimited event types, reminder emails and your own questions: ${formatCents(PRO.cents)}, once.`

@@ -1,10 +1,10 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Archive, ArchiveRestore, Copy, LoaderCircle, MoreHorizontal } from 'lucide-react'
+import { Archive, ArchiveRestore, CirclePause, Copy, LoaderCircle, MoreHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { archiveBookingPage, duplicateBookingPage, restoreBookingPage } from './actions'
+import { archiveBookingPage, duplicateBookingPage, restoreBookingPage, turnOffBookingPage, turnOnBookingPage } from './actions'
 
 type Action = (id: string) => Promise<{ message?: string }>
 
@@ -22,8 +22,8 @@ function useAction(id: string) {
 
 const Problem = ({ children }: { children: string | null }) => <p role="alert" className="text-destructive basis-full text-xs empty:hidden">{children}</p>
 
-/** Duplicate and archive, behind a "More" button (D-082). */
-export function PageMenu({ id, title }: { id: string; title: string }) {
+/** Duplicate, turn off and archive, behind a "More" button (D-082). */
+export function PageMenu({ id, title, on }: { id: string; title: string; on: boolean }) {
   const { message, pending, run } = useAction(id)
   return (
     <>
@@ -33,9 +33,21 @@ export function PageMenu({ id, title }: { id: string; title: string }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => run(duplicateBookingPage)}><Copy /> Duplicate</DropdownMenuItem>
+          {on && <DropdownMenuItem onSelect={() => run(turnOffBookingPage)}><CirclePause /> Turn off</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => run(archiveBookingPage)}><Archive /> Archive</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Problem>{message}</Problem>
+    </>
+  )
+}
+
+/** For an event type that's off, where the button to copy its link would be (D-129). */
+export function TurnOnButton({ id, title }: { id: string; title: string }) {
+  const { message, pending, run } = useAction(id)
+  return (
+    <>
+      <Button variant="outline" size="sm" disabled={pending} onClick={() => run(turnOnBookingPage)} aria-label={`Turn on ${title}`}>{pending ? 'Turning on…' : 'Turn on'}</Button>
       <Problem>{message}</Problem>
     </>
   )

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireWorkspace } from '@/lib/workspace'
 import { NEW_PAGE } from '../defaults'
@@ -10,14 +10,15 @@ import { meetForHost } from '@/lib/google/server'
 import { zoomForHost } from '@/lib/zoom/server'
 import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
-import { workspacePlan } from '@/lib/billing/server'
+import { pagesInTheWay, workspacePlan } from '@/lib/billing/server'
 import { coachOptions, usualHours } from '../hosts'
+import { LimitText } from '../limit-text'
 
 export const metadata: Metadata = { title: 'New event type' }
 
 export default async function NewBookingPage() {
   const { user, business, membership } = await requireWorkspace()
-  const [meet, zoom, plan] = await Promise.all([meetForHost(user), zoomForHost(user.id), workspacePlan(business.id)])
+  const [meet, zoom, plan, inTheWay] = await Promise.all([meetForHost(user), zoomForHost(user.id), workspacePlan(business.id), pagesInTheWay(business.id)])
   const paymentsReady = Boolean(await paymentAccount(business.id))
   const personal = business.kind === 'personal'
   // A personal account has one host: its owner.
@@ -30,7 +31,13 @@ export default async function NewBookingPage() {
       <PageHeader title="New event type" back={{ href: '/app/booking-pages', label: 'Event types' }}>
         {manager ? 'Choose who hosts. Guests can book times inside their availability.' : personal ? 'Guests can book times inside your availability.' : 'You’ll be the host. Guests can book times inside your availability.'}
       </PageHeader>
-      <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel={<span>Create<span className="max-sm:sr-only"> event type</span></span>} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      {inTheWay && (
+        <Alert variant="warning">
+          <AlertTitle>Guests won’t be able to book this one yet</AlertTitle>
+          <AlertDescription><p><LimitText titles={inTheWay} plan={personal ? PRO.name : TEAM.name} owner={membership.role === 'owner'} /> You can still create it now, turned off.</p></AlertDescription>
+        </Alert>
+      )}
+      <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel={<span>Create<span className="max-sm:sr-only"> event type</span></span>} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} status="new" full={Boolean(inTheWay)} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
     </div>
   )
 }

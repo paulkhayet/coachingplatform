@@ -31,6 +31,8 @@ import { and, eq } from 'drizzle-orm'
 export interface BookingPageState {
   errors?: FieldErrors
   message?: string
+  /** The plan can't take another active one, so it can only be saved turned off (D-129). */
+  full?: boolean
   values?: Record<string, string>
 }
 
@@ -51,6 +53,7 @@ const extraSchema = z.object({
 
 function read(formData: FormData) {
   const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'places', 'hours', 'reminders', 'reminderNote', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
+  // The button that was pressed says so: “Create event type”, or “Save and turn on” (D-129).
   const active = formData.get('active') === 'on'
   const askNotes = formData.get('askNotes') === 'on'
   // A group event has one length, and everyone books their own place.
@@ -58,7 +61,7 @@ function read(formData: FormData) {
   if (group) raw.lengths = '[]'
   const allowOthers = !group && formData.get('allowOthers') === 'on'
   const needsApproval = !group && formData.get('needsApproval') === 'on'
-  const values = { ...raw, groupEvent: group ? 'on' : '', active: active ? 'on' : '', askNotes: askNotes ? 'on' : '', allowOthers: allowOthers ? 'on' : '', needsApproval: needsApproval ? 'on' : '' }
+  const values = { ...raw, groupEvent: group ? 'on' : '', askNotes: askNotes ? 'on' : '', allowOthers: allowOthers ? 'on' : '', needsApproval: needsApproval ? 'on' : '' }
   // Guests choosing from several lengths (D-100): the first one stands in for the event type's length and price.
   const lengths = readLengths(raw.lengths)
   const several = Array.isArray(lengths) && lengths.length > 0
@@ -121,7 +124,6 @@ function columns(d: z.infer<typeof bookingPageSchema> & z.infer<typeof extraSche
     buffer_before_minutes: d.bufferBeforeMinutes,
     buffer_after_minutes: d.bufferAfterMinutes,
     max_per_day: d.maxPerDay,
-    active: d.active,
   }
 }
 
@@ -192,12 +194,12 @@ export async function createBookingPage(_prev: BookingPageState, formData: FormD
   if (hosts.error) errors.host = hosts.error
   if (!parsed || hosts.error) return { errors, values: raw }
   const limited = await planErrors(business.id, parsed)
-  if (limited.message || Object.keys(limited.errors).length) return { errors: limited.errors, message: limited.message, values: raw }
+  if (limited.message || Object.keys(limited.errors).length) return { errors: limited.errors, message: limited.message, full: Boolean(limited.message), values: raw }
   const host = hosts.host ?? { id: membership.id, pool: [], everyone: false }
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('booking_pages')
-    .insert({ ...columns(parsed), business_id: business.id, host_membership_id: host.id, needs_everyone: host.everyone })
+    .insert({ ...columns(parsed), active: parsed.active, business_id: business.id, host_membership_id: host.id, needs_everyone: host.everyone })
     .select('id')
     .single<{ id: string }>()
   if (error || !data) return dbError(error?.code, raw)
@@ -207,7 +209,7 @@ export async function createBookingPage(_prev: BookingPageState, formData: FormD
     redirect(`/app/booking-pages/${data.id}?hosts=failed`)
   }
   revalidatePath('/app/booking-pages')
-  redirect(`/app/booking-pages/${data.id}?saved=1`)
+  redirect(`/app/booking-pages/${data.id}?${parsed.active ? 'live' : 'saved'}=1`)
 }
 
 export async function updateBookingPage(id: string, _prev: BookingPageState, formData: FormData): Promise<BookingPageState> {
@@ -218,11 +220,12 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
   if (hosts.error) errors.host = hosts.error
   if (!parsed || hosts.error) return { errors, values: raw }
   const limited = await planErrors(business.id, parsed, id)
-  if (limited.message || Object.keys(limited.errors).length) return { errors: limited.errors, message: limited.message, values: raw }
+  if (limited.message || Object.keys(limited.errors).length) return { errors: limited.errors, message: limited.message, full: Boolean(limited.message), values: raw }
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('booking_pages')
-    .update({ ...columns(parsed), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone } : {}), updated_at: new Date().toISOString() })
+    // Saving never turns one off, even from a tab that was open before someone turned it on.
+    .update({ ...columns(parsed), ...(parsed.active ? { active: true } : {}), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone } : {}), updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('business_id', business.id)
     .is('archived_at', null)
@@ -233,13 +236,45 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
   if (hosts.host && !(await saveHosts(supabase, id, business.id, hosts.host.pool))) return { message: 'Saved, but we couldn’t update the group of hosts. Try again.', values: raw }
   revalidatePath('/app/booking-pages')
   revalidatePath(`/app/booking-pages/${id}`)
-  redirect(`/app/booking-pages/${id}?saved=1`)
+  redirect(`/app/booking-pages/${id}?${parsed.active ? 'live' : 'saved'}=1`)
 }
 
-// ── Duplicate and archive (D-082) ────────────────────────────────────────────────────────────────────
+// ── Turn on and off (D-129) ──────────────────────────────────────────────────────────────────────────
 
 const notAllowed = { message: 'Only its host, an owner or an administrator can change this.' }
 const failed = { message: 'That didn’t work. Try again in a moment.' }
+
+export async function turnOnBookingPage(id: string): Promise<BookingPageState> {
+  return setActive(id, true)
+}
+
+export async function turnOffBookingPage(id: string): Promise<BookingPageState> {
+  return setActive(id, false)
+}
+
+async function setActive(id: string, active: boolean): Promise<BookingPageState> {
+  const { business } = await requireWorkspace()
+  if (!z.uuid().safeParse(id).success) return notAllowed
+  const supabase = await createClient()
+  if (active) {
+    const full = await checkBookingPageLimit(business.id, id)
+    if (full) return { message: full }
+    // On, but with nobody to host it, its link still wouldn't work.
+    const { data: page } = await supabase.from('booking_pages').select('host_membership_id').eq('id', id).eq('business_id', business.id).maybeSingle<{ host_membership_id: string | null }>()
+    if (!page) return notAllowed
+    const { data: host } = page.host_membership_id ? await supabase.from('memberships').select('id').eq('id', page.host_membership_id).eq('status', 'active').maybeSingle() : { data: null }
+    if (!host && !(await sharedHosts(business.id)).get(id)?.length) return { message: 'Open it and choose who hosts it first.' }
+  }
+  // `updated_at` stays as it was. The form starts again when that changes, and would lose what's been typed.
+  const { data, error } = await supabase.from('booking_pages').update({ active }).eq('id', id).eq('business_id', business.id).is('archived_at', null).select('id')
+  if (error) return failed
+  if (!data?.length) return notAllowed
+  revalidatePath('/app/booking-pages')
+  revalidatePath(`/app/booking-pages/${id}`)
+  return {}
+}
+
+// ── Duplicate and archive (D-082) ────────────────────────────────────────────────────────────────────
 
 const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'needs_approval', 'places', 'hours', 'reminders', 'reminder_note'] as const
 

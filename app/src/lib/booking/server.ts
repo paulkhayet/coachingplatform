@@ -158,6 +158,19 @@ export async function movedLink(businessSlug: string, pageSlug?: string): Promis
   return { business: business.slug, page: page.slug }
 }
 
+/**
+ * An event type that's turned off, for someone who works there and opened its link (D-129). They should hear why
+ * it doesn't work. Anyone else is told there's no such page.
+ */
+export async function turnedOffPage(businessSlug: string, pageSlug: string, userId: string) {
+  if (!SLUG_PATTERN.test(businessSlug)) return null
+  const [row] = await adminDb().select({ id: bookingPages.id, title: bookingPages.title, businessId: businesses.id }).from(bookingPages)
+    .innerJoin(businesses, eq(businesses.id, bookingPages.businessId))
+    .innerJoin(memberships, and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId), eq(memberships.status, 'active')))
+    .where(and(eq(businesses.slug, businessSlug), eq(bookingPages.slug, pageSlug), eq(bookingPages.active, false))).limit(1)
+  return row ?? null
+}
+
 /** Whose public pages these are, for the frame around them. */
 export async function businessIdForSlug(slug: string) {
   if (!SLUG_PATTERN.test(slug)) return null

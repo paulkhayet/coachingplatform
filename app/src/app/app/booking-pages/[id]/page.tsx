@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ExternalLink } from 'lucide-react'
 import { CopyButton } from '@/components/copy-button'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
@@ -24,9 +24,10 @@ import { parseQuestions } from '@/lib/booking/questions'
 import { DEFAULT_REMINDERS } from '@/lib/booking/reminders'
 import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
-import { workspacePlan } from '@/lib/billing/server'
+import { pagesInTheWay, workspacePlan } from '@/lib/billing/server'
 import { parseWeeklyHours } from '@/lib/slots'
 import { coachOptions, sharedHosts, usualHours } from '../hosts'
+import { LimitText } from '../limit-text'
 
 export const metadata: Metadata = { title: 'Edit event type' }
 
@@ -64,9 +65,9 @@ type Row = {
 /** A price as it's typed, e.g. "45" or "45.50". */
 const dollars = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(cents % 100 ? 2 : 0))
 
-export default async function EditBookingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; hosts?: string; copied?: string; restored?: string }> }) {
+export default async function EditBookingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; live?: string; hosts?: string; copied?: string; restored?: string }> }) {
   const { user, business, membership } = await requireWorkspace()
-  const [{ id }, { saved, hosts, copied, restored }] = await Promise.all([params, searchParams])
+  const [{ id }, { saved, live, hosts, copied, restored }] = await Promise.all([params, searchParams])
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound()
   const supabase = await createClient()
   const { data: p } = await supabase.from('booking_pages').select('*').eq('id', id).eq('business_id', business.id).maybeSingle<Row>()
@@ -98,7 +99,6 @@ export default async function EditBookingPage({ params, searchParams }: { params
     bufferBeforeMinutes: p.buffer_before_minutes,
     bufferAfterMinutes: p.buffer_after_minutes,
     maxPerDay: String(p.max_per_day ?? ''),
-    active: p.active,
     price: dollars(p.price_cents),
     lengths: parseLengths(p.lengths).map((o) => ({ minutes: String(o.minutes), price: dollars(o.priceCents) })),
     refundCutoffHours: p.refund_cutoff_hours,
@@ -123,10 +123,11 @@ export default async function EditBookingPage({ params, searchParams }: { params
   // Zoom pages need every host to have Zoom connected, or their bookings get no link.
   const missingZoom = p.location_type === 'zoom' ? matters(await withoutZoom(pageHostIds)) : []
   // Google Meet links come from the host's Google Calendar.
-  const [meet, zoom, plan, missingGoogle] = await Promise.all([
+  const [meet, zoom, plan, inTheWay, missingGoogle] = await Promise.all([
     meetForHost(user),
     zoomForHost(user.id),
     workspacePlan(business.id),
+    p.active ? null : pagesInTheWay(business.id, p.id),
     p.location_type === 'google_meet' ? withoutGoogleCalendar(pageHostIds).then(matters) : [],
   ])
   const publicPath = bookingPath(business.slug, p.slug)
@@ -136,15 +137,29 @@ export default async function EditBookingPage({ params, searchParams }: { params
     <div className="grid max-w-2xl grid-cols-1 gap-6">
       <PageHeader title={p.title} back={{ href: '/app/booking-pages', label: 'Event types' }} actions={
         <>
-          <CopyButton text={`${siteUrl}${publicPath}`} />
+          {/* No link to hand out while it doesn't work (D-129). */}
+          {p.active && <CopyButton text={`${siteUrl}${publicPath}`} />}
           {p.active && <Button asChild variant="outline" size="sm"><a href={publicPath} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>}
-          {canEdit && <PageMenu id={p.id} title={p.title} />}
+          {canEdit && <PageMenu id={p.id} title={p.title} on={p.active} />}
         </>
       }>
-        <span className="break-all">schedulefa.st{publicPath}</span>
+        {p.active && <span className="break-all">schedulefa.st{publicPath}</span>}
       </PageHeader>
-      {copied && <Alert variant="success"><AlertDescription>Here’s your copy. It’s turned off, so change what you need, then turn it on and save.</AlertDescription></Alert>}
-      {restored && <Alert variant="success"><AlertDescription>Restored. It’s still turned off. Turn it on and save when you’re ready for bookings.</AlertDescription></Alert>}
+      {live && p.active && <Alert variant="success"><AlertDescription>Guests can book this now. Copy its link and share it.</AlertDescription></Alert>}
+      {!p.active && (
+        <Alert variant="warning">
+          <AlertTitle>{copied ? 'This is your copy. Guests can’t book it yet' : restored ? 'Restored. Guests can’t book it yet' : 'Guests can’t book this yet'}</AlertTitle>
+          <AlertDescription>
+            <p>
+              {hosts === 'failed' && 'It was created, but its group of hosts couldn’t be saved, so choose them again. '}
+              It’s turned off, so its link doesn’t work.{' '}
+              {!canEdit ? 'Its host, an owner or an administrator can turn it on.'
+                : inTheWay ? <LimitText titles={inTheWay} plan={personal ? PRO.name : TEAM.name} owner={membership.role === 'owner'} />
+                : 'When it’s ready, choose “Save and turn on” at the bottom.'}
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
       {missingZoom.length > 0 && <Alert variant="warning"><AlertDescription>{missingZoom.join(', ')} {missingZoom.length === 1 ? 'hasn’t' : 'haven’t'} connected Zoom, so their bookings on this page won’t get a meeting link. They can connect it in Settings → Integrations.</AlertDescription></Alert>}
       {missingGoogle.length > 0 && (
         <Alert variant="warning"><AlertDescription>
@@ -153,9 +168,8 @@ export default async function EditBookingPage({ params, searchParams }: { params
             : `${missingGoogle.join(', ')} ${missingGoogle.length === 1 ? 'hasn’t' : 'haven’t'} connected Google Calendar, so their bookings on this page won’t get a Google Meet link. They can connect it in Settings → Integrations.`}
         </AlertDescription></Alert>
       )}
-      {hosts === 'failed' && <Alert variant="destructive"><AlertDescription>The event type was created but its group of hosts couldn’t be saved, so it’s turned off. Choose them again and save.</AlertDescription></Alert>}
       {/* Starts again after each save, with nothing left over from a mistake before it. */}
-      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaults} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Save changes" saved={Boolean(saved)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaults} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} status={p.active ? 'on' : 'off'} full={Boolean(inTheWay)} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
       {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} />}
     </div>
   )

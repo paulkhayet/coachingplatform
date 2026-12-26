@@ -67,13 +67,19 @@ export async function checkFeature(businessId: string, feature: 'zoom' | 'client
 
 /** Whether one more active booking page fits the plan (excluding `exceptPageId`, the page being saved). */
 export async function checkBookingPageLimit(businessId: string, exceptPageId?: string): Promise<string | null> {
-  const { limits, personal } = await workspacePlan(businessId)
+  const full = await pagesInTheWay(businessId, exceptPageId)
+  return full ? upgradeMessage('bookingPages', (await workspacePlan(businessId)).personal) : null
+}
+
+/** The names of the active pages that use up the plan (D-129), or null while there's room for one more. */
+export async function pagesInTheWay(businessId: string, exceptPageId?: string): Promise<string[] | null> {
+  const { limits } = await workspacePlan(businessId)
   if (limits.bookingPages === null) return null
-  const [r] = await adminDb().select({ n: count() }).from(bookingPages)
+  const rows = await adminDb().select({ title: bookingPages.title }).from(bookingPages)
     .where(and(eq(bookingPages.businessId, businessId), eq(bookingPages.active, true),
-      exceptPageId ? sql`${bookingPages.id} <> ${exceptPageId}` : undefined))
-  if ((r?.n ?? 0) < limits.bookingPages) return null
-  return upgradeMessage('bookingPages', personal)
+      exceptPageId ? ne(bookingPages.id, exceptPageId) : undefined))
+    .orderBy(bookingPages.createdAt)
+  return rows.length < limits.bookingPages ? null : rows.map((r) => r.title)
 }
 
 /**

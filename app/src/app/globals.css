@@ -135,10 +135,10 @@
   &:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 }
 
-/* Checkboxes, radio buttons, switches and dropdowns, drawn here so they look the same in every browser (D-110).
+/* Checkboxes, radio buttons and dropdowns, drawn here so they look the same in every browser (D-110).
    They're still the browser's own controls underneath. */
 @layer components {
-  .check, .switch {
+  .check {
     appearance: none;
     flex-shrink: 0;
     display: inline-grid;
@@ -147,8 +147,6 @@
     transition: background-color 120ms, border-color 120ms;
     &:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
     &:disabled { cursor: not-allowed; }
-  }
-  .check {
     place-content: center;
     width: 1rem;
     height: 1rem;
@@ -173,26 +171,6 @@
     border-radius: 50%;
     &::before { width: 0.375rem; height: 0.375rem; border-radius: 50%; clip-path: none; }
   }
-  .switch {
-    align-content: center;
-    width: 2.125rem;
-    height: 1.25rem;
-    padding: 0.125rem;
-    border-radius: 1rem;
-    background-color: var(--control);
-    &::before {
-      content: '';
-      width: 1rem;
-      height: 1rem;
-      border-radius: 50%;
-      background-color: white;
-      box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-      transition: transform 140ms ease-out;
-    }
-    &:checked { background-color: var(--primary); }
-    &:checked::before { transform: translateX(0.875rem); }
-  }
-
   .select {
     appearance: none;
     cursor: pointer;
