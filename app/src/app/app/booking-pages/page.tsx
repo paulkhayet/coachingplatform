@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
 import { canAssignHosts } from '@/lib/roles'
 import { coachOptions, sharedHosts } from './hosts'
+import { SwappedOff } from './limit-text'
 import { PageMenu, RestoreButton, TurnOnButton } from './page-actions'
 
 export const metadata: Metadata = { title: 'Event types' }
@@ -51,11 +52,11 @@ const options = (page: Row) => lengthOptions({ durationMinutes: page.duration_mi
 
 const locationIcons = { google_meet: Video, video_link: Video, zoom: Video, phone: Phone, in_person: MapPin } satisfies Record<Row['location_type'], unknown>
 
-function EventType({ page, host, publicPath, canEdit, othersOn }: { page: Row; host: string | null; publicPath: string; canEdit: boolean; /** How many are on. When that changes, so may the reason this one couldn’t be. */ othersOn: number }) {
+function EventType({ page, host, publicPath, canEdit, othersOn, justOff }: { page: Row; host: string | null; publicPath: string; canEdit: boolean; /** How many are on. When that changes, so may the reason this one couldn’t be. */ othersOn: number; /** Turning another one on has just turned it off (D-130). */ justOff: boolean }) {
   const Icon = locationIcons[page.location_type]
   const price = priceText(options(page))
   return (
-    <li className="has-[h2_a:focus-visible]:ring-ring hover:bg-muted/60 relative flex items-start gap-x-3.5 px-4 py-4 transition-colors has-[h2_a:focus-visible]:ring-2 has-[h2_a:focus-visible]:ring-inset first:rounded-t-xl last:rounded-b-xl sm:px-5 @2xl:items-center">
+    <li className={cn('has-[h2_a:focus-visible]:ring-ring relative flex items-start gap-x-3.5 px-4 py-4 transition-colors has-[h2_a:focus-visible]:ring-2 has-[h2_a:focus-visible]:ring-inset first:rounded-t-xl last:rounded-b-xl sm:px-5 @2xl:items-center', justOff ? 'bg-warning/12' : 'hover:bg-muted/60')}>
       <span aria-hidden="true" className={cn('grid size-10 shrink-0 place-items-center rounded-lg', page.active ? 'bg-accent text-primary' : 'bg-muted text-muted-foreground')}><Icon className="size-4.5" /></span>
       <div className="grid min-w-0 flex-1 gap-x-6 gap-y-3 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-center">
         <div className="grid min-w-0 gap-0.5">
@@ -63,7 +64,7 @@ function EventType({ page, host, publicPath, canEdit, othersOn }: { page: Row; h
             <h2 className="min-w-0 text-sm font-semibold break-words">
               <Link href={`/app/booking-pages/${page.id}`} aria-label={`${canEdit ? 'Edit' : 'View details'}: ${page.title}`} className="outline-none after:absolute after:inset-0">{page.title}</Link>
             </h2>
-            {!page.active && <StatusBadge tone="warning">Off, so guests can’t book it</StatusBadge>}
+            {!page.active && <StatusBadge tone="warning">{justOff ? 'Just turned off' : 'Off'}, so guests can’t book it</StatusBadge>}
           </div>
           <Dots>{[
             lengthText(options(page), 'min'),
@@ -91,13 +92,13 @@ function EventType({ page, host, publicPath, canEdit, othersOn }: { page: Row; h
   )
 }
 
-export default async function BookingPagesPage({ searchParams }: { searchParams: Promise<{ archived?: string }> }) {
+export default async function BookingPagesPage({ searchParams }: { searchParams: Promise<{ archived?: string; swapped?: string }> }) {
   const { business, membership } = await requireWorkspace()
   const personal = business.kind === 'personal'
   const plan = await workspacePlan(business.id)
   const manager = canAssignHosts(membership.role)
   const supabase = await createClient()
-  const [{ data: all, error }, coaches, shared, { archived: justArchived }] = await Promise.all([
+  const [{ data: all, error }, coaches, shared, { archived: justArchived, swapped }] = await Promise.all([
     supabase.from('booking_pages')
       .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval')
       .eq('business_id', business.id)
@@ -108,7 +109,10 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
     searchParams,
   ])
   const pages = all?.filter((p) => !p.archived_at)
-  const on = pages?.filter((p) => p.active).length ?? 0
+  const activePages = pages?.filter((p) => p.active) ?? []
+  const on = activePages.length
+  // Turning one on has just turned this one off (D-130).
+  const justOff = on === 1 ? pages?.find((p) => p.id === swapped && !p.active) : undefined
   const archived = (all ?? []).filter((p) => p.archived_at).sort((a, b) => b.archived_at!.localeCompare(a.archived_at!))
   const canEdit = (p: Row) => manager || p.host_membership_id === membership.id
   const putAway = archived.find((p) => p.id === justArchived)
@@ -126,6 +130,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       <PageHeader title="Event types" actions={<Button asChild><Link href="/app/booking-pages/new"><Plus /> New event type</Link></Button>}>
         {manager && !personal ? 'What people can book with you or your team. Each one has its own link.' : 'What people can book with you. Each one has its own link.'}
       </PageHeader>
+      {justOff && <SwappedOff off={justOff.title} on={activePages[0].title} />}
       {putAway && <Alert variant="success"><AlertDescription>“{putAway.title}” is archived, and its link no longer takes bookings. Bookings you already have aren’t affected.</AlertDescription></Alert>}
       {error ? (
         <Alert variant="destructive"><AlertDescription>Couldn’t load your event types. Refresh the page to try again.</AlertDescription></Alert>
@@ -136,7 +141,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       ) : (
         <ul className="bg-card @container divide-y overflow-hidden rounded-xl border shadow-xs">
           {pages.map((page) => (
-            <EventType key={page.id} page={page} host={personal ? null : hostLabel(page)} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} othersOn={on} />
+            <EventType key={page.id} page={page} host={personal ? null : hostLabel(page)} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} othersOn={on} justOff={page.id === justOff?.id} />
           ))}
         </ul>
       )}
@@ -144,7 +149,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
         <UpgradeNotice title="That’s the free plan’s one active event type" owner={membership.role === 'owner'} personal={personal}>
           {personal
             ? `Pro includes unlimited event types, reminder emails and your own questions: ${formatCents(PRO.cents)}, once.`
-            : `Team includes unlimited event types, reminder emails and your own questions: ${formatCents(TEAM.first.cents)} for the first person and ${formatCents(TEAM.extra.cents)} for each one after, once.`} You can still add more and keep them turned off.
+            : `Team includes unlimited event types, reminder emails and your own questions: ${formatCents(TEAM.first.cents)} for the first person and ${formatCents(TEAM.extra.cents)} for each one after, once.`} You can still add more{on === 1 ? '. Turning one on turns the other off.' : ' and keep them turned off.'}
         </UpgradeNotice>
       )}
       {archived.length > 0 && (

@@ -344,10 +344,10 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
               {!pending && (mistakes.length > 0
                 ? <p role="alert" className="text-destructive text-sm max-sm:sr-only">Fix what’s marked in red</p>
                 : saved && !changed && <FormMessage state={{ ok: true, message: 'Saved' }} />)}
-              {/* The main one comes first in the page, so the Enter key presses it. */}
-              <div className="flex flex-row-reverse items-center gap-2">
-                <Button type="submit" name="active" value={turnsOn ? 'on' : ''} disabled={pending}>{pending ? 'Saving…' : status === 'off' && turnsOn ? 'Save and turn on' : submitLabel}</Button>
+              {/* The Enter key presses the first one, so it never turns anything on, or another one off (D-130). */}
+              <div className="flex items-center gap-2">
                 {status === 'off' && turnsOn && <Button type="submit" variant="outline" disabled={pending}>Save<span className="sr-only"> and leave it off</span></Button>}
+                <Button type="submit" name="active" value={turnsOn ? 'on' : ''} disabled={pending}>{pending ? 'Saving…' : status === 'off' && turnsOn ? 'Save and turn on' : submitLabel}</Button>
               </div>
             </div>
           </div>

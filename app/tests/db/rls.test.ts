@@ -16,7 +16,8 @@ import { encryptSecret } from '@/lib/crypto'
 import { calendarApi, withoutGoogleCalendar } from '@/lib/google/server'
 import { LIMITS, allow, clearOldLimits } from '@/lib/rate-limit'
 import { checkDeletion, deleteAccount } from '@/lib/account/server'
-import { checkBookingPageLimit, checkCanInvite, pagesInTheWay, readPlan, workspacePlan } from '@/lib/billing/server'
+import { checkBookingPageLimit, checkCanInvite, pagesInTheWay, readPlan, swapActivePages, workspacePlan } from '@/lib/billing/server'
+import { swapsWith } from '@/app/app/booking-pages/hosts'
 import { refreshLicenses } from '@/lib/billing/license'
 import { processStripeEvent } from '@/lib/stripe/events'
 import type { EmailMessage } from '@/lib/booking/emails'
@@ -363,7 +364,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
 
     it('names what fills the free plan, and tells only the people who work there that a link is off (D-129)', async () => {
       const [on] = await sql<{ id: string; title: string; slug: string }[]>`SELECT id, title, slug FROM public.booking_pages WHERE business_id = ${account}`
-      expect(await pagesInTheWay(account)).toEqual([on.title])
+      expect(await pagesInTheWay(account)).toEqual([{ id: on.id, title: on.title, hostMembershipId: host }])
       // Saving the one that's on is fine: it isn't in its own way.
       expect(await pagesInTheWay(account, on.id)).toBeNull()
       expect(await turnedOffPage('nora-quist', on.slug, nora)).toBeNull()
@@ -375,6 +376,34 @@ describe.skipIf(!DB_URL)('row-level security', () => {
         expect(await turnedOffPage('nora-quist', 'never-was', nora)).toBeNull()
       } finally {
         await sql`UPDATE public.booking_pages SET active = true WHERE id = ${on.id}`
+      }
+    })
+
+    it('turns one on and the other off together, or changes nothing (D-130)', async () => {
+      const [first] = await sql<{ id: string; title: string }[]>`SELECT id, title FROM public.booking_pages WHERE business_id = ${account}`
+      const [second] = await sql<{ id: string }[]>`INSERT INTO public.booking_pages (business_id, host_membership_id, title, slug, duration_minutes, location_type, active) VALUES (${account}, ${host}, 'Second', 'second', 30, 'phone', false) RETURNING id`
+      const on = async () => (await sql<{ id: string }[]>`SELECT id FROM public.booking_pages WHERE business_id = ${account} AND active`).map((r) => r.id)
+      try {
+        expect(await swapActivePages(account, second.id, first.id)).toBe(true)
+        expect(await on()).toEqual([second.id])
+        // An archived one can't be turned on, so the other has to stay on.
+        await sql`UPDATE public.booking_pages SET archived_at = now() WHERE id = ${first.id}`
+        expect(await swapActivePages(account, first.id, second.id)).toBe(false)
+        expect(await on()).toEqual([second.id])
+        // Nor can one be reached through another business.
+        expect(await swapActivePages(willow, second.id, first.id)).toBe(false)
+
+        // Only the person who can change the other one can have it turned off for them.
+        const other = { id: second.id, title: 'Second', hostMembershipId: host }
+        const as = (role: 'owner' | 'coach', id: string) => ({ id, role, coaches: true, financial: false, title: null })
+        expect(swapsWith([other], as('owner', 'someone'))).toEqual(other)
+        expect(swapsWith([other], as('coach', host))).toEqual(other)
+        expect(swapsWith([other], as('coach', 'someone'))).toBeNull()
+        expect(swapsWith([other, other], as('owner', host))).toBeNull()
+        expect(swapsWith(null, as('owner', host))).toBeNull()
+      } finally {
+        await sql`DELETE FROM public.booking_pages WHERE id = ${second.id}`
+        await sql`UPDATE public.booking_pages SET archived_at = null, active = true WHERE id = ${first.id}`
       }
     })
 

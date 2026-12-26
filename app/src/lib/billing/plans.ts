@@ -97,7 +97,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
 
 /** What's in the way on the free plan, and what to do about it apart from paying. */
 const BLOCKED = {
-  bookingPages: ['The free plan includes one active event type.', 'Turn the other one off,'],
+  bookingPages: ['The free plan includes one active event type.', 'Turn any others off,'],
   customQuestions: ['Your own questions are part of {plan}.', 'Remove them to save,'],
   reminders: ['Reminder emails are part of {plan}.', 'Leave them as they were to save,'],
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],

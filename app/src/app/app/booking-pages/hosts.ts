@@ -1,5 +1,8 @@
 import 'server-only'
 import { createClient } from '@/lib/supabase/server'
+import type { ActivePage } from '@/lib/billing/server'
+import { canAssignHosts } from '@/lib/roles'
+import type { Workspace } from '@/lib/workspace'
 import { DEFAULT_WEEKLY_HOURS, parseWeeklyHours } from '@/lib/slots'
 
 export interface CoachOption {
@@ -24,6 +27,15 @@ export async function sharedHosts(businessId: string): Promise<Map<string, strin
   const map = new Map<string, string[]>()
   for (const r of data ?? []) map.set(r.booking_page_id, [...(map.get(r.booking_page_id) ?? []), r.membership_id])
   return map
+}
+
+/**
+ * On Free (D-130): the one event type that goes off when another goes on. Null when it isn't that simple, because
+ * several are on or it isn't theirs to change.
+ */
+export function swapsWith(inTheWay: ActivePage[] | null, membership: Workspace['membership']): ActivePage | null {
+  if (inTheWay?.length !== 1) return null
+  return canAssignHosts(membership.role) || inTheWay[0].hostMembershipId === membership.id ? inTheWay[0] : null
 }
 
 /** The signed-in person's usual hours for this business: where an event type's own hours start from (D-103). */

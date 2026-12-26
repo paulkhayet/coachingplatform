@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
-import { requireWorkspace } from '@/lib/workspace'
+import { requireWorkspace, type Workspace } from '@/lib/workspace'
 import { weeklyHoursSchema } from '@/lib/slots'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { makesOwnLink } from '@/lib/booking/meeting'
@@ -16,13 +16,13 @@ import { MAX_PLACES, MIN_PLACES } from '@/lib/booking/group'
 import { MAX_REMINDER_NOTE, remindersSchema, remindersToSave } from '@/lib/booking/reminders'
 import { parseDollars } from '@/lib/booking/policy'
 import { canAssignHosts } from '@/lib/roles'
-import { coachOptions, sharedHosts } from './hosts'
+import { coachOptions, sharedHosts, swapsWith } from './hosts'
 import { isGoogleCalendarConfigured } from '@/lib/google/server'
 import { isZoomConfigured } from '@/lib/zoom/server'
 import { adminDb } from '@/db/server'
 import { bookingPages as bookingPagesTable, type BookingQuestion } from '@/db/schema'
 import { upgradeMessage } from '@/lib/billing/plans'
-import { checkBookingPageLimit, workspacePlan } from '@/lib/billing/server'
+import { pagesInTheWay, swapActivePages, workspacePlan, type ActivePage } from '@/lib/billing/server'
 import { and, eq } from 'drizzle-orm'
 
 // Booking pages are written with the signed-in user's Supabase client, so row-level security decides
@@ -161,9 +161,10 @@ async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pag
 /**
  * Plan limits (D-072). On the free plan: one active page, no Zoom, no
  * questions of your own (D-083), one length (D-100), no reminders (D-104). When editing, only a
- * change counts, so a page set up before a downgrade keeps working as it is.
+ * change counts, so a page set up before a downgrade keeps working as it is. Turning on one that exists
+ * already can turn another off (`swap`, D-130); a new one is made turned off instead.
  */
-async function planErrors(businessId: string, d: { locationType: string; active: boolean; questions: BookingQuestion[]; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string): Promise<{ errors: FieldErrors; message?: string }> {
+async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; questions: BookingQuestion[]; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
   const { limits, personal } = await workspacePlan(businessId)
   if (limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
@@ -177,8 +178,9 @@ async function planErrors(businessId: string, d: { locationType: string; active:
   if (!limits.customQuestions && addsQuestions(parseQuestions(before?.questions ?? []), parseQuestions(d.questions))) errors.questions = upgradeMessage('customQuestions', personal)
   // Nothing is sent on the free plan, so a copy can keep what it had.
   if (!limits.reminders && d.reminders && (remindersToSave(d.reminders)?.join() !== before?.reminders?.join() || d.reminderNote !== (before?.reminderNote ?? ''))) errors.reminders = upgradeMessage('reminders', personal)
-  const message = d.active && !before?.active ? await checkBookingPageLimit(businessId, pageId) ?? undefined : undefined
-  return { errors, message }
+  const inTheWay = d.active && !before?.active ? await pagesInTheWay(businessId, pageId) : null
+  const swap = before ? swapsWith(inTheWay, membership) : null
+  return { errors, message: inTheWay && !swap ? upgradeMessage('bookingPages', personal) : undefined, swap }
 }
 
 function dbError(code: string | undefined, raw: Record<string, string>): BookingPageState {
@@ -187,13 +189,14 @@ function dbError(code: string | undefined, raw: Record<string, string>): Booking
 }
 
 export async function createBookingPage(_prev: BookingPageState, formData: FormData): Promise<BookingPageState> {
-  const { membership, business } = await requireWorkspace()
+  const workspace = await requireWorkspace()
+  const { membership, business } = workspace
   const { values: base, errors, data: parsed } = read(formData)
   const hosts = await readHosts(formData, canAssignHosts(membership.role), business.id)
   const raw = { ...base, ...hosts.values }
   if (hosts.error) errors.host = hosts.error
   if (!parsed || hosts.error) return { errors, values: raw }
-  const limited = await planErrors(business.id, parsed)
+  const limited = await planErrors(workspace, parsed)
   if (limited.message || Object.keys(limited.errors).length) return { errors: limited.errors, message: limited.message, full: Boolean(limited.message), values: raw }
   const host = hosts.host ?? { id: membership.id, pool: [], everyone: false }
   const supabase = await createClient()
@@ -213,19 +216,20 @@ export async function createBookingPage(_prev: BookingPageState, formData: FormD
 }
 
 export async function updateBookingPage(id: string, _prev: BookingPageState, formData: FormData): Promise<BookingPageState> {
-  const { membership, business } = await requireWorkspace()
+  const workspace = await requireWorkspace()
+  const { membership, business } = workspace
   const { values: base, errors, data: parsed } = read(formData)
   const hosts = await readHosts(formData, canAssignHosts(membership.role), business.id)
   const raw = { ...base, ...hosts.values }
   if (hosts.error) errors.host = hosts.error
   if (!parsed || hosts.error) return { errors, values: raw }
-  const limited = await planErrors(business.id, parsed, id)
+  const limited = await planErrors(workspace, parsed, id)
   if (limited.message || Object.keys(limited.errors).length) return { errors: limited.errors, message: limited.message, full: Boolean(limited.message), values: raw }
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('booking_pages')
     // Saving never turns one off, even from a tab that was open before someone turned it on.
-    .update({ ...columns(parsed), ...(parsed.active ? { active: true } : {}), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone } : {}), updated_at: new Date().toISOString() })
+    .update({ ...columns(parsed), ...(parsed.active && !limited.swap ? { active: true } : {}), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone } : {}), updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('business_id', business.id)
     .is('archived_at', null)
@@ -234,9 +238,10 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
   if (!data?.length) return { message: 'Only its host, an owner or an administrator can change this, and not while it’s archived.', values: raw }
   // Existing bookings stay with the coach they were made with.
   if (hosts.host && !(await saveHosts(supabase, id, business.id, hosts.host.pool))) return { message: 'Saved, but we couldn’t update the group of hosts. Try again.', values: raw }
+  if (limited.swap && !(await swapActivePages(business.id, id, limited.swap.id))) return { message: 'Saved, but we couldn’t turn it on. Try again.', values: raw }
   revalidatePath('/app/booking-pages')
   revalidatePath(`/app/booking-pages/${id}`)
-  redirect(`/app/booking-pages/${id}?${parsed.active ? 'live' : 'saved'}=1`)
+  redirect(`/app/booking-pages/${id}?${parsed.active ? 'live' : 'saved'}=1${limited.swap ? `&off=${limited.swap.id}` : ''}`)
 }
 
 // ── Turn on and off (D-129) ──────────────────────────────────────────────────────────────────────────
@@ -253,17 +258,25 @@ export async function turnOffBookingPage(id: string): Promise<BookingPageState> 
 }
 
 async function setActive(id: string, active: boolean): Promise<BookingPageState> {
-  const { business } = await requireWorkspace()
+  const { business, membership } = await requireWorkspace()
   if (!z.uuid().safeParse(id).success) return notAllowed
   const supabase = await createClient()
+  let swap: ActivePage | null = null
   if (active) {
-    const full = await checkBookingPageLimit(business.id, id)
-    if (full) return { message: full }
+    const { data: page } = await supabase.from('booking_pages').select('host_membership_id, active').eq('id', id).eq('business_id', business.id).maybeSingle<{ host_membership_id: string | null; active: boolean }>()
+    if (!page || !(canAssignHosts(membership.role) || page.host_membership_id === membership.id)) return notAllowed
+    const inTheWay = page.active ? null : await pagesInTheWay(business.id, id)
+    swap = swapsWith(inTheWay, membership)
+    if (inTheWay && !swap) return { message: upgradeMessage('bookingPages', business.kind === 'personal') }
     // On, but with nobody to host it, its link still wouldn't work.
-    const { data: page } = await supabase.from('booking_pages').select('host_membership_id').eq('id', id).eq('business_id', business.id).maybeSingle<{ host_membership_id: string | null }>()
-    if (!page) return notAllowed
     const { data: host } = page.host_membership_id ? await supabase.from('memberships').select('id').eq('id', page.host_membership_id).eq('status', 'active').maybeSingle() : { data: null }
     if (!host && !(await sharedHosts(business.id)).get(id)?.length) return { message: 'Open it and choose who hosts it first.' }
+  }
+  if (swap) {
+    if (!(await swapActivePages(business.id, id, swap.id))) return failed
+    revalidatePath('/app/booking-pages', 'layout')
+    // Says which one went off, and marks it in the list.
+    redirect(`/app/booking-pages?swapped=${swap.id}`)
   }
   // `updated_at` stays as it was. The form starts again when that changes, and would lose what's been typed.
   const { data, error } = await supabase.from('booking_pages').update({ active }).eq('id', id).eq('business_id', business.id).is('archived_at', null).select('id')
@@ -280,7 +293,8 @@ const COPIED = ['host_membership_id', 'needs_everyone', 'title', 'slug', 'descri
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {
-  const { business } = await requireWorkspace()
+  const workspace = await requireWorkspace()
+  const { business } = workspace
   if (!z.uuid().safeParse(id).success) return notAllowed
   const supabase = await createClient()
   const [{ data: page }, { data: slugs }, shared] = await Promise.all([
@@ -290,7 +304,7 @@ export async function duplicateBookingPage(id: string): Promise<BookingPageState
   ])
   if (!page || !slugs) return failed
   // A page set up before a downgrade keeps working, but can't be used to make more like it.
-  const limited = await planErrors(business.id, { locationType: page.location_type, active: false, questions: parseQuestions(page.questions), lengths: parseLengths(page.lengths) })
+  const limited = await planErrors(workspace, { locationType: page.location_type, active: false, questions: parseQuestions(page.questions), lengths: parseLengths(page.lengths) })
   const reason = Object.values(limited.errors)[0]
   if (reason) return { message: reason }
 

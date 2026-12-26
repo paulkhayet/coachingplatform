@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { cache } from 'react'
-import { and, count, desc, eq, gt, isNull, ne, or, sql } from 'drizzle-orm'
+import { TransactionRollbackError, and, count, desc, eq, gt, isNull, ne, or, sql } from 'drizzle-orm'
 import type { PgColumn } from 'drizzle-orm/pg-core'
 import { adminDb, type AdminDb } from '@/db/server'
 import { bookingPages, businesses, invitations, licenses, memberships, workspaceBillingCustomers, workspaceSubscriptions } from '@/db/schema'
@@ -71,15 +71,35 @@ export async function checkBookingPageLimit(businessId: string, exceptPageId?: s
   return full ? upgradeMessage('bookingPages', (await workspacePlan(businessId)).personal) : null
 }
 
-/** The names of the active pages that use up the plan (D-129), or null while there's room for one more. */
-export async function pagesInTheWay(businessId: string, exceptPageId?: string): Promise<string[] | null> {
+export type ActivePage = { id: string; title: string; hostMembershipId: string | null }
+
+/** The active pages that use up the plan (D-129), oldest first, or null while there's room for one more. */
+export async function pagesInTheWay(businessId: string, exceptPageId?: string): Promise<ActivePage[] | null> {
   const { limits } = await workspacePlan(businessId)
   if (limits.bookingPages === null) return null
-  const rows = await adminDb().select({ title: bookingPages.title }).from(bookingPages)
+  const rows = await adminDb().select({ id: bookingPages.id, title: bookingPages.title, hostMembershipId: bookingPages.hostMembershipId }).from(bookingPages)
     .where(and(eq(bookingPages.businessId, businessId), eq(bookingPages.active, true),
       exceptPageId ? ne(bookingPages.id, exceptPageId) : undefined))
     .orderBy(bookingPages.createdAt)
-  return rows.length < limits.bookingPages ? null : rows.map((r) => r.title)
+  return rows.length < limits.bookingPages ? null : rows
+}
+
+/**
+ * Turns one page on and the other off together (D-130), so there's never a moment with both on, or a failure that
+ * leaves neither. False, with nothing changed, if the first can't be turned on. The caller checks who's asking.
+ */
+export async function swapActivePages(businessId: string, on: string, off: string): Promise<boolean> {
+  return adminDb().transaction(async (tx) => {
+    // `updated_at` stays as it was: a form that's open starts again when it changes, and loses what's been typed.
+    const rows = await tx.update(bookingPages).set({ active: sql`${bookingPages.id} = ${on}` })
+      .where(and(eq(bookingPages.businessId, businessId), or(eq(bookingPages.id, on), eq(bookingPages.id, off)), isNull(bookingPages.archivedAt)))
+      .returning({ id: bookingPages.id })
+    if (!rows.some((r) => r.id === on)) tx.rollback()
+    return true
+  }).catch((error) => {
+    if (error instanceof TransactionRollbackError) return false
+    throw error
+  })
 }
 
 /**

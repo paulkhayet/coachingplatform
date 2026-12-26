@@ -26,8 +26,8 @@ import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { pagesInTheWay, workspacePlan } from '@/lib/billing/server'
 import { parseWeeklyHours } from '@/lib/slots'
-import { coachOptions, sharedHosts, usualHours } from '../hosts'
-import { LimitText } from '../limit-text'
+import { coachOptions, sharedHosts, swapsWith, usualHours } from '../hosts'
+import { LimitText, SwappedOff } from '../limit-text'
 
 export const metadata: Metadata = { title: 'Edit event type' }
 
@@ -65,9 +65,9 @@ type Row = {
 /** A price as it's typed, e.g. "45" or "45.50". */
 const dollars = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(cents % 100 ? 2 : 0))
 
-export default async function EditBookingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; live?: string; hosts?: string; copied?: string; restored?: string }> }) {
+export default async function EditBookingPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; live?: string; off?: string; hosts?: string; copied?: string; restored?: string }> }) {
   const { user, business, membership } = await requireWorkspace()
-  const [{ id }, { saved, live, hosts, copied, restored }] = await Promise.all([params, searchParams])
+  const [{ id }, { saved, live, off, hosts, copied, restored }] = await Promise.all([params, searchParams])
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound()
   const supabase = await createClient()
   const { data: p } = await supabase.from('booking_pages').select('*').eq('id', id).eq('business_id', business.id).maybeSingle<Row>()
@@ -130,6 +130,10 @@ export default async function EditBookingPage({ params, searchParams }: { params
     p.active ? null : pagesInTheWay(business.id, p.id),
     p.location_type === 'google_meet' ? withoutGoogleCalendar(pageHostIds).then(matters) : [],
   ])
+  const canTurnOn = !inTheWay || Boolean(swapsWith(inTheWay, membership))
+  const { data: swapped } = live && p.active && off && /^[0-9a-f-]{36}$/.test(off)
+    ? await supabase.from('booking_pages').select('title').eq('id', off).eq('business_id', business.id).eq('active', false).maybeSingle<{ title: string }>()
+    : { data: null }
   const publicPath = bookingPath(business.slug, p.slug)
   const personal = business.kind === 'personal'
 
@@ -146,6 +150,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
         {p.active && <span className="break-all">schedulefa.st{publicPath}</span>}
       </PageHeader>
       {live && p.active && <Alert variant="success"><AlertDescription>Guests can book this now. Copy its link and share it.</AlertDescription></Alert>}
+      {swapped && <SwappedOff off={swapped.title} on={p.title} />}
       {!p.active && (
         <Alert variant="warning">
           <AlertTitle>{copied ? 'This is your copy. Guests can’t book it yet' : restored ? 'Restored. Guests can’t book it yet' : 'Guests can’t book this yet'}</AlertTitle>
@@ -153,9 +158,8 @@ export default async function EditBookingPage({ params, searchParams }: { params
             <p>
               {hosts === 'failed' && 'It was created, but its group of hosts couldn’t be saved, so choose them again. '}
               It’s turned off, so its link doesn’t work.{' '}
-              {!canEdit ? 'Its host, an owner or an administrator can turn it on.'
-                : inTheWay ? <LimitText titles={inTheWay} plan={personal ? PRO.name : TEAM.name} owner={membership.role === 'owner'} />
-                : 'When it’s ready, choose “Save and turn on” at the bottom.'}
+              {canEdit ? canTurnOn && 'When it’s ready, choose “Save and turn on” at the bottom. ' : 'Its host, an owner or an administrator can turn it on.'}
+              {canEdit && inTheWay && <LimitText titles={inTheWay.map((o) => o.title)} swaps={canTurnOn} plan={personal ? PRO.name : TEAM.name} owner={membership.role === 'owner'} />}
             </p>
           </AlertDescription>
         </Alert>
@@ -169,7 +173,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
         </AlertDescription></Alert>
       )}
       {/* Starts again after each save, with nothing left over from a mistake before it. */}
-      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaults} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} status={p.active ? 'on' : 'off'} full={Boolean(inTheWay)} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaults} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} status={p.active ? 'on' : 'off'} full={!canTurnOn} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
       {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} />}
     </div>
   )
