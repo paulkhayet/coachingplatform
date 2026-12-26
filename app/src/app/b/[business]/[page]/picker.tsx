@@ -18,8 +18,7 @@ import { SlotsLoading, useGuestTimezone } from '@/components/booking/time-grid'
 import { MAX_OTHERS } from '@/lib/booking/others'
 import type { Prefill } from '@/lib/booking/prefill'
 import { timeRange } from '@/lib/booking/when'
-import { timeZoneLabel } from '@/lib/time-zones'
-import { US_TIME_ZONES } from '@/lib/validation'
+import { guestZoneLabel, timeZoneLabel, US_TIME_ZONES, WORLD_ZONES } from '@/lib/time-zones'
 import { cn } from '@/lib/utils'
 import type { BookingQuestion } from '@/db/schema'
 import type { GuestBookingState } from './actions'
@@ -27,24 +26,6 @@ import type { GuestBookingState } from './actions'
 // The public booking flow (Calendly-style): the call's details stay on the left; on the right a month
 // calendar (days with open times highlighted) and a time zone picker, then that day's times beside it,
 // then the guest's details form in place of the calendar once a time is chosen.
-
-const WORLD_ZONES = [
-  { value: 'America/Halifax', label: 'Atlantic Time' },
-  { value: 'America/Mexico_City', label: 'Mexico City' },
-  { value: 'America/Sao_Paulo', label: 'Brasília' },
-  { value: 'Europe/London', label: 'UK & Ireland' },
-  { value: 'Europe/Paris', label: 'Central Europe' },
-  { value: 'Europe/Athens', label: 'Eastern Europe' },
-  { value: 'Asia/Dubai', label: 'Gulf' },
-  { value: 'Asia/Kolkata', label: 'India' },
-  { value: 'Asia/Singapore', label: 'Singapore & China' },
-  { value: 'Asia/Tokyo', label: 'Japan & Korea' },
-  { value: 'Australia/Sydney', label: 'Sydney' },
-  { value: 'Pacific/Auckland', label: 'New Zealand' },
-  { value: 'UTC', label: 'UTC' },
-]
-
-const zoneLabel = (tz: string) => WORLD_ZONES.find((z) => z.value === tz)?.label ?? timeZoneLabel(tz)
 
 function TimeZonePicker({ value, onChange, detected }: { value: string; onChange: (tz: string) => void; detected: string }) {
   const [now, setNow] = useState(() => new Date())
@@ -152,7 +133,7 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
               <CalendarDays aria-hidden="true" className="text-primary mt-0.5 size-4 shrink-0" />
               <span>{new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric' }).format(start)}<br />{timeRange(start, end, tz)}</span>
             </span>
-            <span className="flex items-center gap-2.5"><Globe aria-hidden="true" className="size-4 shrink-0" /> {zoneLabel(tz)}</span>
+            <span className="flex items-center gap-2.5"><Globe aria-hidden="true" className="size-4 shrink-0" /> {guestZoneLabel(tz)}</span>
           </div>
         )}
       </>

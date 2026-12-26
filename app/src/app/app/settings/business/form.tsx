@@ -22,7 +22,7 @@ const WEEKDAYS_9_TO_5: WeeklyWindow[] = [1, 2, 3, 4, 5].map((day) => ({ day, sta
 export function OpeningHoursForm({ initial, businessName }: { initial: WeeklyWindow[] | null; businessName: string }) {
   const [state, action, pending] = useActionState<OpeningHoursState, FormData>(saveOpeningHours, {})
   const [mode, setMode] = useState<'none' | 'some'>(initial ? 'some' : 'none')
-  const { days, update, weekly } = useDays(initial ?? WEEKDAYS_9_TO_5)
+  const { days, update, toggle, weekly } = useDays(initial ?? WEEKDAYS_9_TO_5)
   return (
     <form action={action} onReset={keepChoices} className="grid grid-cols-1 gap-5">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
@@ -30,7 +30,7 @@ export function OpeningHoursForm({ initial, businessName }: { initial: WeeklyWin
         <Choice type="radio" name="mode" value="none" checked={mode === 'none'} onChange={() => setMode('none')}>No limit: each person’s own hours decide</Choice>
         <Choice type="radio" name="mode" value="some" checked={mode === 'some'} onChange={() => setMode('some')}>{businessName} is only open at these times</Choice>
       </fieldset>
-      {mode === 'some' && <DayRows days={days} update={update} offLabel="Closed" />}
+      {mode === 'some' && <DayRows days={days} update={update} toggle={toggle} offLabel="Closed" />}
       <SaveRow state={state} pending={pending} />
     </form>
   )

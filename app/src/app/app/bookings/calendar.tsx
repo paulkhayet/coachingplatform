@@ -3,9 +3,10 @@ import { cn } from '@/lib/utils'
 import { layoutByDay, sameDay, toKey, visibleHours, weekday, type CalDate } from '@/lib/calendar-view'
 import type { Interval } from '@/lib/slots'
 import { timeRange } from '@/lib/booking/when'
+import { MonthSpot, WeekSpots } from './book-spot'
 import { ScrollToDay } from './scroll-to-day'
 
-// Week and month views of the Bookings page. Server-rendered; every control is a link.
+// Week and month views of the Bookings page. Server-rendered; every control is a link, and empty spots book a guest (D-127).
 
 export interface CalendarEvent extends Interval {
   id: string
@@ -42,8 +43,8 @@ function EventChip({ event, timeZone, className, style, children }: { event: Cal
     : <div className={cls} style={style} title={title}>{children}</div>
 }
 
-export function WeekView({ days, events, busy, timeZone, today, anchor, now }: {
-  days: CalDate[]; events: CalendarEvent[]; busy: Interval[]; timeZone: string; today: CalDate; /** The day to open on where they don’t all fit. */ anchor: CalDate; now: Date
+export function WeekView({ days, events, busy, timeZone, today, anchor, now, canBook }: {
+  days: CalDate[]; events: CalendarEvent[]; busy: Interval[]; timeZone: string; today: CalDate; /** The day to open on where they don’t all fit. */ anchor: CalDate; now: Date; /** Empty spots book a guest. */ canBook: boolean
 }) {
   const eventDays = layoutByDay(events, days, timeZone)
   const busyDays = layoutByDay(busy, days, timeZone)
@@ -82,6 +83,7 @@ export function WeekView({ days, events, busy, timeZone, today, anchor, now }: {
             const key = toKey(d)
             return (
               <div key={key} className="relative border-l" style={{ backgroundImage: 'linear-gradient(to bottom, var(--border) 1px, transparent 1px)', backgroundSize: `100% ${100 / hours}%` }}>
+                {canBook && key >= toKey(today) && <WeekSpots day={key} first={first} last={last} timeZone={timeZone} />}
                 {(busyDays.get(key) ?? []).map((s, i) => (
                   <div key={i} className={cn('absolute inset-x-0.5 overflow-hidden rounded-sm', busyClass)} style={{ top: top(s.start), height: `max(4px, ${pct(s.end) - pct(s.start)}%)` }}
                     title={`Busy on Google Calendar · ${timeRange(s.item.start, s.item.end, timeZone)}`}>
@@ -110,8 +112,8 @@ export function WeekView({ days, events, busy, timeZone, today, anchor, now }: {
   )
 }
 
-export function MonthView({ days, month, events, busy, timeZone, today, dayHref }: {
-  days: CalDate[]; month: number; events: CalendarEvent[]; busy: Interval[]; timeZone: string; today: CalDate; dayHref: (d: CalDate) => string
+export function MonthView({ days, month, events, busy, timeZone, today, dayHref, canBook }: {
+  days: CalDate[]; month: number; events: CalendarEvent[]; busy: Interval[]; timeZone: string; today: CalDate; dayHref: (d: CalDate) => string; canBook: boolean
 }) {
   const eventDays = layoutByDay(events, days, timeZone)
   const busyDays = layoutByDay(busy, days, timeZone)
@@ -131,8 +133,9 @@ export function MonthView({ days, month, events, busy, timeZone, today, dayHref 
           const outside = d.month !== month
           return (
             <div key={key} className={cn('relative min-h-16 min-w-0 border-b p-1 sm:min-h-28 sm:p-1.5', i % 7 !== 0 && 'border-l', i >= days.length - 7 && 'border-b-0', outside && 'bg-muted/30')}>
+              {canBook && key >= toKey(today) && <MonthSpot day={key} timeZone={timeZone} />}
               {/* The whole day opens on a phone. */}
-              <Link href={dayHref(d)} aria-label={dayLabel(d, items.length)} className={cn('mb-1 grid size-6 place-items-center rounded-full text-xs hover:bg-muted max-sm:mx-auto max-sm:after:absolute max-sm:after:inset-0',
+              <Link href={dayHref(d)} aria-label={dayLabel(d, items.length)} className={cn('mb-1 grid size-6 place-items-center rounded-full text-xs hover:bg-muted sm:relative max-sm:mx-auto max-sm:after:absolute max-sm:after:inset-0',
                 sameDay(d, today) && 'bg-primary text-primary-foreground hover:bg-primary', outside && !sameDay(d, today) && 'text-muted-foreground')}>{d.day}</Link>
               {items.length > 0 && (
                 <div aria-hidden="true" className="flex flex-wrap items-center justify-center gap-0.5 sm:hidden">
@@ -140,7 +143,7 @@ export function MonthView({ days, month, events, busy, timeZone, today, dayHref 
                   {items.length > MAX + 1 && <span className="text-muted-foreground text-[10px] leading-none">+{items.length - MAX + 1}</span>}
                 </div>
               )}
-              <div className="@container hidden gap-0.5 sm:grid">
+              <div className="@container relative hidden gap-0.5 sm:grid">
                 {items.slice(0, MAX).map((s) => (
                   <EventChip key={s.item.id} event={s.item} timeZone={timeZone} className="truncate whitespace-nowrap">
                     {/* Narrow days only have room for the name. */}

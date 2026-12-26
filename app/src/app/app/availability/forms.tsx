@@ -31,11 +31,17 @@ export function useDays(initial: WeeklyWindow[]) {
     for (const w of initial) (out[w.day] ??= []).push(toRow(w))
     return out
   })
+  // The hours of days they've unticked, so ticking one again brings its hours back.
+  const [unticked, setUnticked] = useState<Record<number, Row[]>>({})
   const update = (day: number, rows: Row[]) => setDays((d) => ({ ...d, [day]: rows }))
+  const toggle = (day: number, on: boolean) => {
+    if (!on) setUnticked((u) => ({ ...u, [day]: days[day] ?? [] }))
+    update(day, on ? unticked[day] ?? [{ start: '09:00', end: '17:00' }] : [])
+  }
   const weekly: WeeklyWindow[] = DAY_ORDER.flatMap((day) =>
     (days[day] ?? []).map((r) => ({ day, ...fromRow(r) })),
   )
-  return { days, update, weekly }
+  return { days, update, toggle, weekly }
 }
 
 /** More hours for a day: an hour after the last ones, until 5 if there's time, so they don't overlap. */
@@ -61,7 +67,7 @@ function TimeRangeFields({ row, label, onChange, onRemove }: { row: Row; label: 
  * One line per weekday, with any number of times on it. Where it's narrow the times stack, and the button that
  * adds more moves under the day's name, so two fields and a button still fit on a small phone.
  */
-export function DayRows({ days, update, offLabel = 'Unavailable', className }: { className?: string; days: Record<number, Row[]>; update: (day: number, rows: Row[]) => void; offLabel?: string }) {
+export function DayRows({ days, update, toggle, offLabel = 'Unavailable', className }: { className?: string; days: Record<number, Row[]>; update: (day: number, rows: Row[]) => void; toggle: (day: number, on: boolean) => void; offLabel?: string }) {
   return (
     <div className={cn('@container divide-y', className)}>
       {DAY_ORDER.map((day) => {
@@ -74,7 +80,7 @@ export function DayRows({ days, update, offLabel = 'Unavailable', className }: {
           <div key={day} className="flex items-start gap-2 py-2 first:pt-0 last:pb-0">
             <div className="w-14 shrink-0 @lg:w-26 @4xl:w-32">
               <label className="flex h-(--h-control) cursor-pointer items-center gap-2 text-sm font-medium">
-                <Checkbox checked={rows.length > 0} aria-label={WEEKDAYS[day]} onChange={(e) => update(day, e.target.checked ? [{ start: '09:00', end: '17:00' }] : [])} />
+                <Checkbox checked={rows.length > 0} aria-label={WEEKDAYS[day]} onChange={(e) => toggle(day, e.target.checked)} />
                 <span aria-hidden="true"><span className="@lg:hidden">{WEEKDAYS[day].slice(0, 3)}</span><span className="hidden @lg:inline">{WEEKDAYS[day]}</span></span>
               </label>
               {several && add('mt-3 -ml-2 @lg:hidden')}
@@ -97,11 +103,11 @@ export function DayRows({ days, update, offLabel = 'Unavailable', className }: {
 /** Save, with what happened next to it. */
 export function WeeklyHoursForm({ initial, timezone }: { initial: WeeklyWindow[]; timezone: string }) {
   const [state, action, pending] = useActionState<AvailabilityState, FormData>(saveAvailability, {})
-  const { days, update, weekly } = useDays(initial)
+  const { days, update, toggle, weekly } = useDays(initial)
   return (
     <form action={action} onReset={keepChoices} className="grid grid-cols-1 gap-5">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
-      <DayRows days={days} update={update} />
+      <DayRows days={days} update={update} toggle={toggle} />
       <div className="border-t pt-5">
         <div className="grid gap-1.5 sm:max-w-xs">
           <Label htmlFor="timezone">Your time zone</Label>
@@ -118,7 +124,7 @@ export function WeeklyHoursForm({ initial, timezone }: { initial: WeeklyWindow[]
 export function BusinessOfferForm({ businessName, offered, personal, calendars, destination, openingNote }: { businessName: string; offered: WeeklyWindow[] | null; personal: WeeklyWindow[]; calendars: { id: string; name: string; primary: boolean; owned: boolean }[] | null; destination: string; openingNote?: string }) {
   const [state, action, pending] = useActionState<AvailabilityState, FormData>(saveBusinessOffer, {})
   const [mode, setMode] = useState<'all' | 'some'>(offered ? 'some' : 'all')
-  const { days, update, weekly } = useDays(offered ?? personal)
+  const { days, update, toggle, weekly } = useDays(offered ?? personal)
   return (
     <form action={action} onReset={keepChoices} className="grid grid-cols-1 gap-5">
       <input type="hidden" name="weekly" value={JSON.stringify(weekly)} />
@@ -127,7 +133,7 @@ export function BusinessOfferForm({ businessName, offered, personal, calendars, 
         <Choice type="radio" name="mode" value="all" checked={mode === 'all'} onChange={() => setMode('all')}>Use my default hours</Choice>
         <Choice type="radio" name="mode" value="some" checked={mode === 'some'} onChange={() => setMode('some')}>Set different hours</Choice>
       </fieldset>
-      {mode === 'some' && <DayRows days={days} update={update} offLabel="Not working" />}
+      {mode === 'some' && <DayRows days={days} update={update} toggle={toggle} offLabel="Not working" />}
       {openingNote && <Hint>{openingNote}</Hint>}
       {calendars && (
         <div className="grid gap-1.5 sm:max-w-xs">

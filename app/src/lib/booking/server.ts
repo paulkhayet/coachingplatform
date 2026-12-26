@@ -52,12 +52,12 @@ import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageT
 import { DEFAULT_REMINDERS } from './reminders'
 import { type CallDetails, type EmailMessage, familySessionEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail, reservationPaymentCancelled, reservationPaymentReminder } from './emails'
 import type { GuestBookingInput } from './schemas'
+import { MAX_LOOKAHEAD_DAYS } from './when'
 
 // Public booking (D-049, D-056). Guests have no account, so these run with the server's own database
 // connection; every input is checked here, and the database refuses double-booking.
 
 const DAY_MS = 24 * 3600_000
-const MAX_LOOKAHEAD_DAYS = 60
 const MAX_UPCOMING_PER_GUEST = 3
 /** Stripe Checkout sessions last at least 30 minutes; hold the time a little longer than that. */
 const CHECKOUT_MINUTES = 30

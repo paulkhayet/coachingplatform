@@ -8,11 +8,11 @@ import { formatCents } from '@/lib/booking/policy'
 import { cn } from '@/lib/utils'
 import { PlanPrice } from './plan-price'
 import { TeamPrice } from './team-price'
-import { BookingPagePreview, BookingsPreview, ConfirmationPreview, EventTypesPreview } from './product-previews'
+import { BookingPageDemo, BookingsPreview, ConfirmationPreview, EventTypesPreview } from './product-previews'
 
 // The home page (D-084, D-086): a scheduling link that’s free, or a single payment for Pro (one person) or Team
 // (a payment per person). It only promises what works today. It’s made from the same parts as the app and follows
-// its light and dark mode (D-117). Only choosing a team's size needs a script; without one it shows an example. Its type, buttons and spacing are bigger than
+// its light and dark mode (D-117). Only trying the booking page and choosing a team's size need a script; without one they're examples. Its type, buttons and spacing are bigger than
 // the app's, the sizes the first home page had (D-121).
 
 const steps = [
@@ -132,8 +132,8 @@ export function LandingPage() {
             <p className="text-muted-foreground mt-5 text-[0.8125rem] leading-[1.7] text-pretty"><span className="text-foreground font-medium">Free to use. Pro is {price} once, not every month.</span><br />No credit card needed. Your guests don’t need an account.</p>
           </div>
           <div className="mt-9 sm:mt-12">
-            <BookingPagePreview />
-            <p className="text-muted-foreground mt-4 text-center text-xs">A real schedulefa.st booking page, shown with sample details.</p>
+            <BookingPageDemo />
+            <p className="text-muted-foreground mt-4 text-center text-xs">Go ahead, try it. It’s a sample, so nothing is booked and nothing you type is sent.</p>
           </div>
           <ul aria-label="What schedulefa.st does today" className="text-muted-foreground mt-9 flex flex-wrap justify-center gap-x-7.5 gap-y-3 text-[0.8125rem] font-medium">
             {['Google Calendar', 'Google Meet', 'Any time zone', 'Email confirmations', 'Self-service rescheduling'].map((item) => <li key={item} className="flex items-center gap-2"><Check aria-hidden="true" className="text-primary size-4" />{item}</li>)}

@@ -5,6 +5,9 @@
 
 import { z } from 'zod'
 import type { TimeRange, WeeklyWindow } from '@/db/schema'
+import { zonedParts, zonedTime } from './zoned-time'
+
+export { localDay, zonedParts, zonedTime } from './zoned-time'
 
 export const MINUTES_PER_DAY = 24 * 60
 const MS_PER_MINUTE = 60_000
@@ -92,56 +95,6 @@ export function parseClock(value: string): number | null {
 export function formatClock(minutes: number) {
   const h = Math.floor(minutes / 60)
   return `${String(h).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
-}
-
-// ── Time zone arithmetic with Intl (no extra dependency) ─────────────────────────────────────────────
-
-const formatters = new Map<string, Intl.DateTimeFormat>()
-function partsFormatter(timeZone: string) {
-  let f = formatters.get(timeZone)
-  if (!f) {
-    f = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
-    formatters.set(timeZone, f)
-  }
-  return f
-}
-
-/** Wall-clock parts of an instant in a time zone. */
-export function zonedParts(instant: Date, timeZone: string) {
-  const p: Record<string, number> = {}
-  for (const { type, value } of partsFormatter(timeZone).formatToParts(instant)) if (type !== 'literal') p[type] = Number(value)
-  return { year: p.year, month: p.month, day: p.day, hour: p.hour, minute: p.minute, second: p.second }
-}
-
-/** The calendar day an instant falls on in a time zone, like "2026-12-24". */
-export function localDay(instant: Date, timeZone: string) {
-  const p = zonedParts(instant, timeZone)
-  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
-}
-
-/** Minutes the time zone is ahead of UTC at that instant (e.g. -420 for Pacific daylight time). */
-function offsetMinutes(instant: Date, timeZone: string) {
-  const p = zonedParts(instant, timeZone)
-  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
-  return Math.round((asUtc - Math.floor(instant.getTime() / 1000) * 1000) / MS_PER_MINUTE)
-}
-
-/**
- * The instant at a local date and wall-clock minute in a time zone. Times skipped by a spring-forward
- * change (2:30 a.m.) move forward by the gap, as calendars do; repeated fall-back times use the first.
- */
-export function zonedTime(year: number, month: number, day: number, minuteOfDay: number, timeZone: string): Date {
-  const wall = Date.UTC(year, month - 1, day) + minuteOfDay * MS_PER_MINUTE
-  const first = wall - offsetMinutes(new Date(wall), timeZone) * MS_PER_MINUTE
-  const second = wall - offsetMinutes(new Date(first), timeZone) * MS_PER_MINUTE
-  if (first === second) return new Date(first)
-  // Ambiguous or skipped: prefer the earlier instant that still reads as the requested wall time.
-  const candidates = [first, second].sort((a, b) => a - b)
-  for (const c of candidates) {
-    const p = zonedParts(new Date(c), timeZone)
-    if (p.hour * 60 + p.minute === minuteOfDay % MINUTES_PER_DAY) return new Date(c)
-  }
-  return new Date(candidates[1])
 }
 
 /** Calendar dates (in the time zone) that overlap [from, to). */

@@ -306,8 +306,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           {calendarError && <Alert variant="destructive"><AlertDescription>Couldn’t load bookings for this {display}. Refresh to try again.</AlertDescription></Alert>}
           {googleError && <Alert variant="warning"><AlertDescription>Couldn’t read your Google Calendar right now, so busy times aren’t shown.</AlertDescription></Alert>}
           {display === 'week'
-            ? <WeekView days={range.days} events={events} busy={busy} timeZone={timeZone} today={today} anchor={anchor} now={nowDate} />
-            : <MonthView days={range.days} month={anchor.month} events={events} busy={busy} timeZone={timeZone} today={today} dayHref={(d) => href({ display: 'week', date: toKey(d) })} />}
+            ? <WeekView days={range.days} events={events} busy={busy} timeZone={timeZone} today={today} anchor={anchor} now={nowDate} canBook={!mine} />
+            : <MonthView days={range.days} month={anchor.month} events={events} busy={busy} timeZone={timeZone} today={today} dayHref={(d) => href({ display: 'week', date: toKey(d) })} canBook={!mine} />}
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <span className="flex items-center gap-1.5"><span className="bg-primary size-2.5 rounded-sm" /> Booking</span>
             {events.some((e) => e.tone === 'request') && <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border border-dashed border-amber-500" /> Request, not booked yet</span>}

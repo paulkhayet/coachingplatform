@@ -32,7 +32,7 @@ export default async function BusinessSettingsPage() {
   const owner = canManageTeam(membership.role)
   const link = <BookingLinkForm key={business.id} slug={business.slug} save={saveBookingLink.bind(null, business.id)} />
   const profileForm = (
-    <BusinessProfileForm save={saveBusinessProfile.bind(null, business.id)} aboutHint={business.kind === 'personal' ? 'A line or two about you, or what people can book.' : undefined}
+    <BusinessProfileForm save={saveBusinessProfile.bind(null, business.id)}
       initial={{ about: data?.about ?? null, websiteUrl: data?.website_url ?? null, contactEmail: data?.contact_email ?? null }} />
   )
   const { limits } = await workspacePlan(business.id)
@@ -61,16 +61,9 @@ export default async function BusinessSettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Your link</CardTitle>
-            <CardDescription>Where people go to book time with you.</CardDescription>
+            <CardDescription>Where people go to book time with you. The name, photo and details on it come from <Link href="/app/settings" className="text-primary hover:underline">Profile</Link>.</CardDescription>
           </CardHeader>
           <CardContent className="w-full sm:max-w-lg">{link}</CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>About you</CardTitle>
-            <CardDescription>All optional, and shown at the top of your booking page. Your name and photo come from <Link href="/app/settings" className="text-primary hover:underline">Profile</Link>.</CardDescription>
-          </CardHeader>
-          <CardContent>{error ? <p className="text-sm">Couldn’t load these details. Refresh the page to try again.</p> : profileForm}</CardContent>
         </Card>
         {colorCard}
       </div>

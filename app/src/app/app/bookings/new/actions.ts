@@ -4,26 +4,54 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
+import { formatCents } from '@/lib/booking/policy'
 import { guestBookingSchema } from '@/lib/booking/schemas'
 import { bookCall, findPublicPage, type BookResult } from '@/lib/booking/server'
 import { allow } from '@/lib/rate-limit'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { requireWorkspace } from '@/lib/workspace'
-import { bookableTypes } from './options'
+import { bookableTypes, bookingChoices, type Wanted } from './options'
 
 export interface AddBookingState {
   errors?: FieldErrors
   message?: string
   /** What they typed, so the form can refill itself after an error. */
   values?: { name: string; email: string; phone: string }
+  /** The time went to someone else meanwhile. */
+  taken?: boolean
+  /** Booked from the calendar, which stays open (D-127). */
+  booked?: { id: string; title: string; name: string; start: string }
+}
+
+/** What the calendar's popup needs to know (D-127). */
+export interface BookingChoices {
+  types: { id: string; title: string }[]
+  type?: { id: string; title: string }
+  /** Missing when nobody can host the event type right now. */
+  offer?: { minutes: number; lengths: number[]; hosts: { id: string; name: string }[]; host?: string; starts: string[]; calendarUnavailable: boolean; tz: string; askPhone: boolean; price?: string }
+}
+
+const wantedSchema = z.object({ type: z.string().optional(), minutes: z.number().optional(), host: z.string().optional() })
+
+export async function loadBookingChoices(wanted: Wanted): Promise<BookingChoices> {
+  const { business, membership } = await requireWorkspace()
+  const { types, type, lengths, length, host, page, times, tz } = await bookingChoices(business, membership, wantedSchema.parse(wanted), { startWithFirst: true })
+  return {
+    types: types.map(({ id, title }) => ({ id, title })),
+    type: type && { id: type.id, title: type.title },
+    offer: type && page && times ? {
+      minutes: length.minutes, lengths: lengths.map((o) => o.minutes), hosts: type.choose, host, starts: times.starts.map((s) => s.toISOString()), calendarUnavailable: times.calendarUnavailable,
+      tz: tz!, askPhone: page.locationType === 'phone', price: length.priceCents === null ? undefined : formatCents(length.priceCents),
+    } : undefined,
+  }
 }
 
 const guestSchema = guestBookingSchema.pick({ start: true, email: true, phone: true }).extend({
   name: z.string().trim().min(1, 'Enter their name').max(120, 'Keep the name under 120 characters'),
 })
 
-/** The host's side books a time for a guest, for example after a phone call (D-106). */
-export async function addBooking(chosen: { type: string; minutes: number; host?: string }, _prev: AddBookingState, formData: FormData): Promise<AddBookingState> {
+/** The host's side books a time for a guest, for example after a phone call (D-106). `stay` is for the calendar's popup (D-127). */
+export async function addBooking(chosen: { type: string; minutes: number; host?: string; stay?: boolean }, _prev: AddBookingState, formData: FormData): Promise<AddBookingState> {
   const { user, business, membership } = await requireWorkspace()
   const text = (key: string) => String(formData.get(key) ?? '')
   const values = { name: text('name'), email: text('email'), phone: text('phone') }
@@ -53,8 +81,9 @@ export async function addBooking(chosen: { type: string; minutes: number; host?:
   if (!result.ok) {
     // Shows the times that are still free.
     revalidatePath('/app/bookings/new')
-    return { message: result.reason === 'calendar' ? 'Google Calendar can’t be checked right now, so we can’t confirm times. Please try again in a few minutes.' : 'That time isn’t free any more. Please choose another.', values }
+    return { taken: result.reason !== 'calendar', message: result.reason === 'calendar' ? 'Google Calendar can’t be checked right now, so we can’t confirm times. Please try again in a few minutes.' : 'That time isn’t free any more. Please choose another.', values }
   }
   revalidatePath('/app', 'layout')
+  if (chosen.stay) return { booked: { id: result.bookingId, title: type.title, name: parsed.data.name, start: parsed.data.start } }
   redirect(`/app/bookings/${result.bookingId}?done=added`)
 }

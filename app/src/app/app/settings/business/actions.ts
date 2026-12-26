@@ -94,8 +94,9 @@ export async function saveBusinessProfile(businessId: string, _state: OpeningHou
   const { data, error } = await supabase.from('businesses')
     .update({ about: parsed.data.about || null, website_url: parsed.data.websiteUrl || null, contact_email: parsed.data.contactEmail || null })
     .eq('id', businessId).select('id')
-  if (error || !data?.length) return { message: 'We couldn’t save the business profile. Try again.' }
-  revalidatePath('/app/settings/business')
+  if (error || !data?.length) return { message: 'We couldn’t save these details. Try again.' }
+  // On Profile for a person, in Business settings for a business.
+  revalidatePath('/app/settings', 'layout')
   revalidatePath('/b', 'layout')
   revalidatePath('/[business]', 'layout')
   return { ok: true, message: 'Profile saved.' }

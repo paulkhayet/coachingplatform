@@ -1,3 +1,6 @@
+/** The furthest ahead anything can be booked. */
+export const MAX_LOOKAHEAD_DAYS = 60
+
 /** Browsers and servers write the same time a little differently: the kind of space before "AM", and "GMT+0" for "GMT".
  *  A page that comes out differently in the two gets drawn twice. */
 export const plainTime = (text: string) => text.replace(/\s/g, ' ').replace(/\bGMT[+-]0(?![\d:])/, 'GMT')

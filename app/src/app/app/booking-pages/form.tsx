@@ -128,7 +128,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [lengths, setLengths] = useState<Length[]>(defaults.lengths)
   const [locationType, setLocationType] = useState(defaults.locationType)
   const [ownHours, setOwnHours] = useState(Boolean(defaults.hours))
-  const { days, update, weekly } = useDays(defaults.hours ?? usualHours)
+  const { days, update, toggle, weekly } = useDays(defaults.hours ?? usualHours)
   const [rules, setRules] = useState<Rules>({ minNoticeMinutes: String(defaults.minNoticeMinutes), windowDays: String(defaults.windowDays), bufferBeforeMinutes: String(defaults.bufferBeforeMinutes), bufferAfterMinutes: String(defaults.bufferAfterMinutes), maxPerDay: defaults.maxPerDay })
   const [group, setGroup] = useState(defaults.places !== '')
   const [places, setPlaces] = useState(defaults.places || '10')
@@ -236,7 +236,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           </div>
           {ownHours && (
             <div className="grid gap-2">
-              <DayRows days={days} update={update} offLabel="Not offered" />
+              <DayRows days={days} update={update} toggle={toggle} offLabel="Not offered" />
               {e.hours && <FieldError>{e.hours}</FieldError>}
               <Hint>In {hostChoice ? 'each host’s' : 'your'} own time zone. {hostChoice ? 'Opening hours, time' : 'Time'} off, hours set for one date and busy calendars still apply.</Hint>
             </div>

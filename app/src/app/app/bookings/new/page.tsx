@@ -5,48 +5,33 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { LinkLine } from '@/components/ui/link-pending'
 import { PageHeader } from '@/components/ui/page-header'
-import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { formatCents } from '@/lib/booking/policy'
-import { findPublicPage, timesToBook } from '@/lib/booking/server'
-import { cn } from '@/lib/utils'
+import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { requireWorkspace } from '@/lib/workspace'
 import { addBooking } from './actions'
+import { choiceClass, Choices } from './choices'
 import { AddBookingForm } from './form'
-import { bookableTypes } from './options'
+import { bookingChoices } from './options'
 
 export const metadata: Metadata = { title: 'Book for a guest' }
 
-interface Choice {
+interface Option {
   label: string
   href: string
   current: boolean
 }
 
-function Choices({ label, choices }: { label: string; choices: Choice[] }) {
-  return (
-    <nav aria-label={label} className="grid gap-1.5">
-      <p className="text-sm font-medium">{label}</p>
-      <div className="flex flex-wrap gap-2">
-        {choices.map((c) => (
-          <Link key={c.href} href={c.href} scroll={false} prefetch={false} aria-current={c.current ? 'true' : undefined}
-            className={cn('relative max-w-full rounded-md border px-3 py-1.5 text-sm break-words transition-colors', c.current ? 'border-primary bg-primary text-primary-foreground' : 'hover:border-primary/50')}>{c.label}<LinkLine /></Link>
-        ))}
-      </div>
-    </nav>
-  )
-}
+const Links = ({ label, options }: { label: string; options: Option[] }) => (
+  <Choices label={label}>
+    {options.map((c) => <Link key={c.href} href={c.href} scroll={false} prefetch={false} aria-current={c.current ? 'true' : undefined} className={choiceClass(c.current)}>{c.label}<LinkLine /></Link>)}
+  </Choices>
+)
 
 /** The host's side books a time for someone, for example after a phone call (D-106). */
 export default async function AddBookingPage({ searchParams }: { searchParams: Promise<{ type?: string; length?: string; host?: string }> }) {
   const { business, membership } = await requireWorkspace()
-  const [params, types] = await Promise.all([searchParams, bookableTypes(business.id, membership)])
-  const type = types.length === 1 ? types[0] : types.find((t) => t.id === params.type)
-  const pub = type ? await findPublicPage(business.slug, type.slug) : null
-  const lengths = pub ? lengthOptions(pub.page) : []
-  const length = lengths.find((o) => String(o.minutes) === params.length) ?? lengths[0]
-  const host = type?.host ?? type?.choose.find((p) => p.id === params.host)?.id
-  const page = pub && pageForLength(pub.page, length)
-  const times = page && await timesToBook(page, host)
+  const params = await searchParams
+  const { types, type, lengths, length, host, page, times, tz } = await bookingChoices(business, membership, { type: params.type, minutes: Number(params.length), host: params.host })
   const href = (o: { type?: string; length?: number; host?: string }) => {
     const q = new URLSearchParams(Object.entries({ type: type?.id, length: lengths.length > 1 ? length?.minutes : undefined, host: type?.host ? undefined : host, ...o }).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])))
     return `/app/bookings/new?${q}`
@@ -66,20 +51,18 @@ export default async function AddBookingPage({ searchParams }: { searchParams: P
       ) : (
         <Card>
           <CardContent className="grid grid-cols-1 gap-5">
-            {types.length > 1 && <Choices label="Event type" choices={types.map((t) => ({ label: t.title, href: href({ type: t.id, length: undefined, host: undefined }), current: t.id === type?.id }))} />}
+            {types.length > 1 && <Links label="Event type" options={types.map((t) => ({ label: t.title, href: href({ type: t.id, length: undefined, host: undefined }), current: t.id === type?.id }))} />}
             {type && !page && <Alert variant="warning"><AlertDescription>Nobody can host this event type right now. Check who hosts it in <Link href={`/app/booking-pages/${type.id}`} className="underline">its settings</Link>.</AlertDescription></Alert>}
             {type && page && times && <>
               {types.length === 1 && <p className="font-medium break-words">{type.title}</p>}
-              {lengths.length > 1 && <Choices label="Length" choices={lengths.map((o) => ({ label: `${o.minutes} minutes`, href: href({ length: o.minutes }), current: o === length }))} />}
-              {type.choose.length > 0 && <Choices label="Host" choices={[{ label: 'Whoever’s free', href: href({ host: undefined }), current: !host }, ...type.choose.map((p) => ({ label: p.name, href: href({ host: p.id }), current: p.id === host }))]} />}
+              {lengths.length > 1 && <Links label="Length" options={lengths.map((o) => ({ label: `${o.minutes} minutes`, href: href({ length: o.minutes }), current: o === length }))} />}
+              {type.choose.length > 0 && <Links label="Host" options={[{ label: 'Whoever’s free', href: href({ host: undefined }), current: !host }, ...type.choose.map((p) => ({ label: p.name, href: href({ host: p.id }), current: p.id === host }))]} />}
               <div className="grid gap-1.5">
                 <p className="text-sm font-medium">Time</p>
-                <p className="text-muted-foreground text-sm">Any free time in the next 60 days. Your minimum notice and daily limit don’t apply here.</p>
+                <p className="text-muted-foreground text-sm">Any free time in the next {MAX_LOOKAHEAD_DAYS} days. Your minimum notice and daily limit don’t apply here.</p>
               </div>
-              {times.starts.length > 0
-                ? <AddBookingForm key={href({})} starts={times.starts.map((s) => s.toISOString())} tz={pub.business.timezone} askPhone={page.locationType === 'phone'} action={addBooking.bind(null, { type: type.id, minutes: length.minutes, host })} />
-                : <p className="text-sm">{times.calendarUnavailable ? 'Google Calendar can’t be checked right now, so we can’t show times. Please try again in a few minutes.' : 'There are no free times in the next 60 days.'}</p>}
-              {length.priceCents !== null && <p className="text-muted-foreground text-sm">Guests usually pay {formatCents(length.priceCents)} for this. A booking you add is free, so collect the money yourself if you want it.</p>}
+              <AddBookingForm key={href({})} starts={times.starts.map((s) => s.toISOString())} calendarUnavailable={times.calendarUnavailable} tz={tz!} askPhone={page.locationType === 'phone'}
+                price={length.priceCents === null ? undefined : formatCents(length.priceCents)} action={addBooking.bind(null, { type: type.id, minutes: length.minutes, host })} />
             </>}
           </CardContent>
         </Card>
