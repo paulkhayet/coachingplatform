@@ -48,9 +48,10 @@ export function daysText(days: number[]) {
 }
 
 /** "One guest at a time, booked right away" */
-export function guestsSummary({ places, others, accepts, listed = true }: { /** Blank unless it's a group event. */ places: string; others: boolean; /** Who has to say yes first, if anyone. */ accepts: string | null; /** Shown on their booking page (D-137). */ listed?: boolean }) {
+export function guestsSummary({ places, others, accepts, listed = true, client = false }: { /** One client's own link (D-138). */ client?: boolean; /** Blank unless it's a group event. */ places: string; others: boolean; /** Who has to say yes first, if anyone. */ accepts: string | null; /** Shown on their booking page (D-137). */ listed?: boolean }) {
   const hidden = listed ? '' : 'hidden from your booking page'
   if (places !== '') return sentence([`up to ${count(number(places), 'guest')} at a time`, hidden])
+  if (client) return sentence([others ? 'your client, who can bring others' : 'just your client', accepts ? `${accepts} each booking` : 'booked right away'])
   return sentence([others ? 'one guest, who can bring others' : 'one guest at a time', accepts ? `${accepts} each booking` : 'booked right away', hidden])
 }
 
@@ -64,8 +65,11 @@ export function priceSummary(prices: string[], refundHours: string) {
   return `${low === high ? dollars(low) : `${dollars(low)}–${dollars(high)}`}, refunded ${hours ? `up to ${count(hours, 'hour')} before` : 'until it starts'}`
 }
 
-/** "Name, email, 4 questions and a note" */
-export const questionsSummary = (questions: number, note: boolean) => list(['Name', 'email', ...(questions ? [count(questions, 'question')] : []), ...(note ? ['a note'] : [])])
+/** "Name, email, 4 questions and a note". `known` when we have their name and email already (D-138). */
+export function questionsSummary(questions: number, note: boolean, { known = false } = {}) {
+  const asked = [...(known ? [] : ['name', 'email']), ...(questions ? [count(questions, 'question')] : []), ...(note ? ['a note'] : [])]
+  return asked.length ? sentence([list(asked)]) : 'None'
+}
 
 /** "1 day and 1 hour before" */
 export const remindersSummary = (minutes: number[]) => (minutes.length ? `${list([...minutes].sort((a, b) => b - a).map(reminderLabel))} before` : 'None')

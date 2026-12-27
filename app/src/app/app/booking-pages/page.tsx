@@ -22,7 +22,7 @@ import { createClient } from '@/lib/supabase/server'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
 import { canAssignHosts } from '@/lib/roles'
-import { coachOptions, sharedHosts } from './hosts'
+import { hostLabels } from './hosts'
 import { SwappedOff } from './limit-text'
 import { EventTypeTabs } from './tabs'
 import { PageMenu, RestoreButton, TurnOnButton } from './page-actions'
@@ -101,14 +101,14 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const plan = await workspacePlan(business.id)
   const manager = canAssignHosts(membership.role)
   const supabase = await createClient()
-  const [{ data: all, error }, coaches, shared, { archived: justArchived, swapped }] = await Promise.all([
+  const [{ data: all, error }, hostLabel, { archived: justArchived, swapped }] = await Promise.all([
     supabase.from('booking_pages')
       .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval, unlisted')
       .eq('business_id', business.id)
+      .eq('for_client_link', false)
       .order('created_at')
       .returns<Row[]>(),
-    coachOptions(business.id),
-    sharedHosts(business.id),
+    hostLabels(business.id, membership.id),
     searchParams,
   ])
   const pages = all?.filter((p) => !p.archived_at)
@@ -119,14 +119,6 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const archived = (all ?? []).filter((p) => p.archived_at).sort((a, b) => b.archived_at!.localeCompare(a.archived_at!))
   const canEdit = (p: Row) => manager || p.host_membership_id === membership.id
   const putAway = archived.find((p) => p.id === justArchived)
-  const nameOf = new Map(coaches.map((c) => [c.id, c.name]))
-  const hostLabel = (p: Row) => {
-    if (p.host_membership_id) return p.host_membership_id === membership.id ? 'You' : nameOf.get(p.host_membership_id) ?? 'Former member'
-    const hosts = shared.get(p.id) ?? []
-    if (hosts.length === 0) return 'Nobody chosen'
-    if (hosts.length === 1) return hosts[0] === membership.id ? 'You' : nameOf.get(hosts[0]) ?? '1 selected person'
-    return p.needs_everyone ? `${hosts.length} people together` : `Any of ${hosts.length} people`
-  }
 
   return (
     <div className="grid grid-cols-1 gap-6">
@@ -145,7 +137,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       ) : (
         <ul className="bg-card @container divide-y overflow-hidden rounded-xl border shadow-xs">
           {pages.map((page) => (
-            <EventType key={page.id} page={page} host={personal ? null : hostLabel(page)} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} othersOn={on} justOff={page.id === justOff?.id} />
+            <EventType key={page.id} page={page} host={personal ? null : hostLabel({ id: page.id, hostId: page.host_membership_id, together: page.needs_everyone })} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} othersOn={on} justOff={page.id === justOff?.id} />
           ))}
         </ul>
       )}

@@ -22,6 +22,8 @@ describe('what folded settings say', () => {
     expect(guestsSummary({ places: '', others: true, accepts: 'you accept' })).toBe('One guest, who can bring others, you accept each booking')
     expect(guestsSummary({ places: '12', others: false, accepts: null })).toBe('Up to 12 guests at a time')
     expect(guestsSummary({ places: '', others: false, accepts: null, listed: false })).toBe('One guest at a time, booked right away, hidden from your booking page')
+    expect(guestsSummary({ places: '', others: false, accepts: null, listed: false, client: true })).toBe('Just your client, booked right away')
+    expect(guestsSummary({ places: '', others: true, accepts: 'you accept', client: true })).toBe('Your client, who can bring others, you accept each booking')
   })
   it('price', () => {
     expect(priceSummary([''], '24')).toBe('Free')
@@ -31,6 +33,9 @@ describe('what folded settings say', () => {
   it('questions and reminders', () => {
     expect(questionsSummary(0, false)).toBe('Name and email')
     expect(questionsSummary(4, true)).toBe('Name, email, 4 questions and a note')
+    expect(questionsSummary(0, false, { known: true })).toBe('None')
+    expect(questionsSummary(2, true, { known: true })).toBe('2 questions and a note')
+    expect(questionsSummary(0, true, { known: true })).toBe('A note')
     expect(remindersSummary([])).toBe('None')
     expect(remindersSummary([60, 1440])).toBe('1 day and 1 hour before')
   })

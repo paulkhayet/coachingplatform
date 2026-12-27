@@ -1,5 +1,9 @@
 import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
+import { parseLengths } from '@/lib/booking/lengths'
+import { parseQuestions } from '@/lib/booking/questions'
 import { DEFAULT_REMINDERS } from '@/lib/booking/reminders'
+import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
+import { parseWeeklyHours } from '@/lib/slots'
 
 // Apart from form.tsx, because the server can't read values out of a 'use client' file.
 
@@ -62,3 +66,78 @@ export const NEW_PAGE: PageDefaults = {
   reminders: DEFAULT_REMINDERS,
   reminderNote: '',
 }
+
+/** A client link that starts blank (D-138). Sessions are usually an hour, and often weeks ahead. */
+export const NEW_CLIENT_LINK: PageDefaults = { ...NEW_PAGE, durationMinutes: 60, windowDays: MAX_LOOKAHEAD_DAYS, listed: false }
+
+/**
+ * A client link that starts from an event type. Its price and approval stay behind, because the host has usually
+ * been paid and has said yes, and so does its booking window if it's too short for a run of weekly sessions.
+ */
+export const forClient = (d: PageDefaults): PageDefaults => ({
+  ...d, slug: '', places: '', listed: false, price: '', lengths: d.lengths.map((l) => ({ ...l, price: '' })), needsApproval: false, windowDays: MAX_LOOKAHEAD_DAYS,
+})
+
+/** An event type, or a client link's settings, as Supabase returns it. */
+export type PageRow = {
+  id: string
+  title: string
+  slug: string
+  description: string | null
+  duration_minutes: number
+  lengths: unknown
+  location_type: string
+  location_detail: string | null
+  min_notice_minutes: number
+  window_days: number
+  buffer_before_minutes: number
+  buffer_after_minutes: number
+  max_per_day: number | null
+  active: boolean
+  price_cents: number | null
+  refund_cutoff_hours: number
+  questions: unknown
+  ask_notes: boolean
+  allow_others: boolean
+  needs_approval: boolean
+  unlisted: boolean
+  places: number | null
+  bookable_until: string | null
+  hours: unknown
+  reminders: number[] | null
+  reminder_note: string | null
+  host_membership_id: string | null
+  needs_everyone: boolean
+  archived_at: string | null
+  updated_at: string
+}
+
+/** A price as it's typed, e.g. "45" or "45.50". */
+const dollars = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(cents % 100 ? 2 : 0))
+
+/** What the form shows for one that's saved. */
+export const defaultsFrom = (p: PageRow): PageDefaults => ({
+  title: p.title,
+  slug: p.slug,
+  description: p.description ?? '',
+  durationMinutes: p.duration_minutes,
+  locationType: p.location_type,
+  locationDetail: p.location_detail ?? '',
+  minNoticeMinutes: p.min_notice_minutes,
+  windowDays: p.window_days,
+  bufferBeforeMinutes: p.buffer_before_minutes,
+  bufferAfterMinutes: p.buffer_after_minutes,
+  maxPerDay: String(p.max_per_day ?? ''),
+  price: dollars(p.price_cents),
+  lengths: parseLengths(p.lengths).map((o) => ({ minutes: String(o.minutes), price: dollars(o.priceCents) })),
+  refundCutoffHours: p.refund_cutoff_hours,
+  questions: parseQuestions(p.questions),
+  askNotes: p.ask_notes,
+  allowOthers: p.allow_others,
+  needsApproval: p.needs_approval,
+  listed: !p.unlisted,
+  places: String(p.places ?? ''),
+  hours: p.hours === null ? null : parseWeeklyHours(p.hours),
+  reminders: p.reminders ?? DEFAULT_REMINDERS,
+  reminderNote: p.reminder_note ?? '',
+})

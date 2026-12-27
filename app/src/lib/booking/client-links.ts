@@ -1,22 +1,24 @@
 import 'server-only'
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+import { and, desc, eq, gt, inArray, or, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
-import { bookingPages, bookings, businesses, clientLinks } from '@/db/schema'
+import { bookingPageHosts, bookingPages, bookings, businesses, clientLinks } from '@/db/schema'
 import { workspacePlan } from '@/lib/billing/server'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { sendEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
 import { clientLinkEmail } from './emails'
+import { holding } from './holds'
+import { lengthOptions, lengthText, priceText } from './lengths'
 import { deriveKey, manageToken, verifyManageToken } from './policy'
-import type { SessionsLeft } from './sessions-left'
-import { MAX_LOOKAHEAD_DAYS } from './when'
+import { lastDayText, type SessionsLeft } from './sessions-left'
 
-// Client links (D-137): a private link for one person, good for a set number of sessions of one event type. Whoever has
+// Client links (D-137): a private link one person books their sessions with, as many as the host agreed to. Whoever has
 // the link can use it, like the link in a booking's email. How many sessions are used is always counted from the bookings
-// made with it, so cancelling one gives it back and moving one changes nothing.
+// made with it, so cancelling one gives it back and moving one changes nothing. What they book, and by which rules, is the
+// link's own row in `booking_pages` (D-138), so everything an event type can do, a link can too.
 
 type Exec = AdminDb | Parameters<Parameters<AdminDb['transaction']>[0]>[0]
-export type BookingPage = typeof bookingPages.$inferSelect
 
 /** A key of its own, so the link for a booking can't be used as one of these, or the other way round. */
 function key() {
@@ -34,19 +36,10 @@ export function clientLinkIdFromToken(token: string) {
   return k ? verifyManageToken(token, k) : null
 }
 
-/**
- * An event type as someone with a client link books it. The host has agreed to these sessions already, so there's nothing
- * to pay or approve, and they can book as far ahead as we go. Notice, buffers and the daily limit still protect the host.
- */
-export const clientRules = (page: BookingPage, link: { minutes: number | null }): BookingPage => ({
-  ...page, durationMinutes: link.minutes ?? page.durationMinutes, priceCents: null, lengths: [], needsApproval: false, windowDays: MAX_LOOKAHEAD_DAYS,
-})
-
 const COLUMNS = {
-  id: clientLinks.id, businessId: clientLinks.businessId, pageId: clientLinks.bookingPageId, guestName: clientLinks.guestName, guestEmail: clientLinks.guestEmail,
-  total: clientLinks.sessions, minutes: clientLinks.minutes, createdBy: clientLinks.createdBy, createdAt: clientLinks.createdAt, endedAt: clientLinks.endedAt,
-  title: bookingPages.title, pageSlug: bookingPages.slug, pageActive: bookingPages.active, places: bookingPages.places, pageMinutes: bookingPages.durationMinutes,
-  businessName: businesses.name, businessSlug: businesses.slug, logoPath: businesses.logoPath, brandColor: businesses.brandColor,
+  id: clientLinks.id, businessId: clientLinks.businessId, guestName: clientLinks.guestName, guestEmail: clientLinks.guestEmail,
+  total: clientLinks.sessions, createdAt: clientLinks.createdAt, endedAt: clientLinks.endedAt, page: bookingPages, title: bookingPages.title,
+  businessName: businesses.name, businessSlug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath, brandColor: businesses.brandColor,
 }
 
 const find = (db: Exec = adminDb()) => db.select(COLUMNS).from(clientLinks)
@@ -55,18 +48,18 @@ const find = (db: Exec = adminDb()) => db.select(COLUMNS).from(clientLinks)
 type Found = Awaited<ReturnType<typeof find>>[number]
 export type ClientLink = Found & SessionsLeft & { /** How many are booked, or have been. */ used: number }
 
-/** How many sessions each link has used. */
+/** How many sessions each link has used, counting ones that are held while they pay or the host decides. */
 async function usedOn(ids: string[], db: Exec = adminDb()) {
   if (!ids.length) return new Map<string | null, number>()
   const rows = await db.select({ id: bookings.clientLinkId, n: sql<number>`count(*)::int` }).from(bookings)
-    .where(and(inArray(bookings.clientLinkId, ids), eq(bookings.status, 'confirmed'))).groupBy(bookings.clientLinkId)
+    .where(and(inArray(bookings.clientLinkId, ids), holding(new Date()))).groupBy(bookings.clientLinkId)
   return new Map(rows.map((r) => [r.id, r.n]))
 }
 
 async function withLeft(found: Found[]): Promise<ClientLink[]> {
   const used = await usedOn(found.map((l) => l.id))
   // A host can lower the number to below what's booked.
-  return found.map((l) => ({ ...l, used: used.get(l.id) ?? 0, left: Math.max(0, l.total - (used.get(l.id) ?? 0)) }))
+  return found.map((l) => ({ ...l, used: used.get(l.id) ?? 0, left: l.total === null ? null : Math.max(0, l.total - (used.get(l.id) ?? 0)) }))
 }
 
 export async function clientLink(id: string): Promise<ClientLink | null> {
@@ -74,21 +67,73 @@ export async function clientLink(id: string): Promise<ClientLink | null> {
   return link ?? null
 }
 
-/** A business's links, newest first. `pages` are the event types whose links to show. */
-export async function clientLinksFor(businessId: string, pages: string[]): Promise<ClientLink[]> {
-  if (!pages.length) return []
-  return withLeft(await find().where(and(eq(clientLinks.businessId, businessId), inArray(clientLinks.bookingPageId, pages))).orderBy(desc(clientLinks.createdAt)))
-}
+/** A business's links, newest first. `host` leaves out the ones someone else runs. */
+export const clientLinksFor = async (businessId: string, host?: string): Promise<ClientLink[]> =>
+  withLeft(await find().where(and(eq(clientLinks.businessId, businessId), host ? eq(bookingPages.hostMembershipId, host) : undefined)).orderBy(desc(clientLinks.createdAt)))
 
-/** What someone has booked with their link and is still to come, soonest first. */
+/** Its last day has passed (D-138). */
+export const isOver = (link: Pick<ClientLink, 'page'>, now = new Date()) => link.page.bookableUntil !== null && link.page.bookableUntil <= now
+
+/** A link's last day, like "March 31, 2027", or null if it hasn't got one. What's kept is the moment after it. */
+export const lastDayOf = (link: Pick<ClientLink, 'page' | 'timezone'>) => link.page.bookableUntil && lastDayText(link.page.bookableUntil, link.timezone)
+
+/**
+ * What's on their link and still to come, soonest first: what's booked, what the host hasn't answered yet, and times
+ * held while they pay.
+ */
 export const comingUpOn = (id: string, now = new Date()) => adminDb()
-  .select({ id: bookings.id, start: bookings.startsAt, end: bookings.endsAt, timezone: bookings.guestTimezone }).from(bookings)
-  .where(and(eq(bookings.clientLinkId, id), eq(bookings.status, 'confirmed'), gt(bookings.endsAt, now))).orderBy(bookings.startsAt)
+  .select({ id: bookings.id, start: bookings.startsAt, end: bookings.endsAt, timezone: bookings.guestTimezone, status: bookings.status, needsApproval: bookings.needsApproval, holdExpiresAt: bookings.holdExpiresAt }).from(bookings)
+  .where(and(eq(bookings.clientLinkId, id), holding(now), gt(bookings.endsAt, now))).orderBy(bookings.startsAt)
 
 /** The phone number they last gave, so they only type it once. */
 export async function lastPhone(id: string) {
   const [last] = await adminDb().select({ phone: bookings.guestPhone }).from(bookings).where(and(eq(bookings.clientLinkId, id), sql`${bookings.guestPhone} is not null`)).orderBy(desc(bookings.createdAt)).limit(1)
   return last?.phone ?? undefined
+}
+
+/** Everything a host decides about a link (D-138). */
+export interface ClientLinkDetails {
+  guestName: string
+  guestEmail: string
+  /** Null for no limit. */
+  sessions: number | null
+  /** What an event type has too. */
+  settings: Omit<typeof bookingPages.$inferInsert, 'id' | 'businessId' | 'slug' | 'hostMembershipId' | 'needsEveryone' | 'active' | 'unlisted' | 'forClientLink' | 'places' | 'archivedAt' | 'createdAt' | 'updatedAt'>
+  /** One person (`id`), or a group who take turns or all come. */
+  host: { id: string | null; pool: string[]; everyone: boolean }
+}
+
+const saveHosts = (db: Exec, bookingPageId: string, businessId: string, pool: string[]) =>
+  pool.length ? db.insert(bookingPageHosts).values(pool.map((membershipId) => ({ bookingPageId, membershipId, businessId }))) : undefined
+
+/** Makes a link and its settings together. The caller checks who's asking, here and in changeClientLink. */
+export async function makeClientLink(businessId: string, createdBy: string, { settings, host, ...who }: ClientLinkDetails): Promise<string> {
+  return adminDb().transaction(async (tx) => {
+    const [page] = await tx.insert(bookingPages).values({
+      ...settings, businessId, hostMembershipId: host.id, needsEveryone: host.everyone, active: true, unlisted: true, forClientLink: true,
+      // Never seen: only the link itself opens it.
+      slug: `client-${randomUUID().replaceAll('-', '')}`,
+    }).returning({ id: bookingPages.id })
+    await saveHosts(tx, page.id, businessId, host.pool)
+    const [link] = await tx.insert(clientLinks).values({ ...who, businessId, bookingPageId: page.id, createdBy }).returning({ id: clientLinks.id })
+    return link.id
+  })
+}
+
+/** Saves changes to a link. What's booked stays as it is. Without `host`, that does too. */
+export async function changeClientLink(link: Pick<ClientLink, 'id' | 'businessId' | 'page'>, { settings, host, ...who }: Omit<ClientLinkDetails, 'host'> & Partial<Pick<ClientLinkDetails, 'host'>>) {
+  await adminDb().transaction(async (tx) => {
+    await tx.update(bookingPages).set({
+      ...settings, updatedAt: new Date(),
+      // It goes off when its host leaves, so choosing another brings it back.
+      ...(host ? { hostMembershipId: host.id, needsEveryone: host.everyone, active: true } : {}),
+    }).where(and(eq(bookingPages.id, link.page.id), bookingPages.forClientLink))
+    if (host) {
+      await tx.delete(bookingPageHosts).where(eq(bookingPageHosts.bookingPageId, link.page.id))
+      await saveHosts(tx, link.page.id, link.businessId, host.pool)
+    }
+    await tx.update(clientLinks).set(who).where(eq(clientLinks.id, link.id))
+  })
 }
 
 /** Every session on the link is booked, or it has been turned off. */
@@ -102,7 +147,7 @@ export async function takeSession<T>(id: string, db: Exec, save: (db: Exec) => P
   return db.transaction(async (tx) => {
     const [link] = await tx.select({ sessions: clientLinks.sessions, endedAt: clientLinks.endedAt }).from(clientLinks).where(eq(clientLinks.id, id)).for('no key update')
     const used = (await usedOn([id], tx)).get(id) ?? 0
-    if (!link || link.endedAt || used >= link.sessions) throw new NoSessionsLeft()
+    if (!link || link.endedAt || (link.sessions !== null && used >= link.sessions)) throw new NoSessionsLeft()
     return save(tx)
   })
 }
@@ -112,8 +157,9 @@ export async function sendClientLink(link: ClientLink, from: { fullName: string;
   const url = clientLinkUrl(link.id)
   if (!url) return false
   const { limits } = await workspacePlan(link.businessId)
+  const options = lengthOptions(link.page)
   return sendEmail(link.guestEmail, clientLinkEmail({
-    guestName: link.guestName, hostName: from.fullName, businessName: link.businessName, title: link.title, minutes: link.minutes ?? link.pageMinutes, sessions: { left: link.left, total: link.total }, url,
+    guestName: link.guestName, hostName: from.fullName, businessName: link.businessName, title: link.title, length: lengthText(options), price: priceText(options), sessions: link, lastDay: lastDayOf(link), url,
     logoUrl: businessLogoUrl(link.logoPath), color: limits.brandColor ? link.brandColor : null, hideBranding: limits.hideBranding,
   }), { replyTo: from.email, idempotencyKey: `client-link:${link.id}:${Date.now()}` })
 }

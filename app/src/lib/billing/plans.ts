@@ -81,7 +81,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
-    { feature: 'Client links, good for a set number of sessions', free: 'No', paid: 'Yes, as many as you like' },
+    { feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' },
     { feature: 'Your own color on booking pages and emails', free: 'No', paid: 'Yes' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
   ]

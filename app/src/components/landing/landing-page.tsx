@@ -23,7 +23,7 @@ const steps = [
 
 // These lists have to match planLimits in lib/billing/plans.ts, which is what the app allows (D-083, D-086).
 const freeIncludes = ['1 active event type', 'Google Calendar and Google Meet', 'Confirmation emails to you and your guests', 'Guests can reschedule or cancel by themselves', 'Your own questions on the booking form', `Charge for bookings with your own Stripe account. We keep ${FREE_FEE_PERCENT}%`]
-const proIncludes = ['Unlimited event types', `No ${FREE_FEE_PERCENT}% fee on what your guests pay you`, 'Reminder emails to guests, when you choose and in your own words', 'Let guests choose how long to book, with a price for each length', 'Client links: a private link for one client, good for a set number of sessions', 'Your own color on your booking pages and emails', 'No “Powered by schedulefa.st” on your pages or emails']
+const proIncludes = ['Unlimited event types', `No ${FREE_FEE_PERCENT}% fee on what your guests pay you`, 'Reminder emails to guests, when you choose and in your own words', 'Let guests choose how long to book, with a price for each length', 'Client links: a private link for each client, with its own settings and number of sessions', 'Your own color on your booking pages and emails', 'No “Powered by schedulefa.st” on your pages or emails']
 const teamIncludes = ['A seat for each person you pay for', 'Event types that go to whoever’s free, or bring several people into one meeting', 'See when everyone on your team is free', 'Add more seats whenever you need them']
 
 /** Creates a business, not a personal page, once they’ve signed up. */

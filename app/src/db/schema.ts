@@ -658,12 +658,17 @@ export const bookingPages = pgTable(
     reminderNote: text('reminder_note'),
     /** Left off its owner's public page (D-137). Its own link still works. */
     unlisted: boolean('unlisted').notNull().default(false),
+    /** Not an event type: one client link's own settings (D-138). Only its link opens it, and only whoever runs it can see it (see migration). */
+    forClientLink: boolean('for_client_link').notNull().default(false),
+    /** Nothing can start from this moment on: midnight after a client link's last day (D-138). */
+    bookableUntil: timestamp('bookable_until', { withTimezone: true }),
     // Put away by its owner (D-082): off, and out of the way, but its bookings and link are kept.
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check('booking_pages_for_client_link', sql`not ${t.forClientLink} or (${t.unlisted} and ${t.places} is null and ${t.archivedAt} is null)`),
     check('booking_pages_needs_everyone', sql`not ${t.needsEveryone} or ${t.hostMembershipId} is null`),
     check('booking_pages_archived_off', sql`${t.archivedAt} is null or not ${t.active}`),
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
@@ -706,9 +711,8 @@ export const oldPageLinks = pgTable('old_page_links', {
 }, (t) => [primaryKey({ columns: [t.businessId, t.slug] }), index('old_page_links_page_idx').on(t.bookingPageId)])
 
 /**
- * A private link that books an event type a set number of times, for one person (D-137), at /c/<token>. Sessions booked
- * with it are free and need no approval: the host has sorted that out with them. How many are used is counted from its
- * bookings, never stored. Server-only: no API access.
+ * A private link one person books their sessions with (D-137), at /c/<token>, with settings of its own in
+ * `booking_pages` (D-138). How many are used is counted from its bookings, never stored. Server-only: no API access.
  */
 export const clientLinks = pgTable(
   'client_links',
@@ -722,8 +726,9 @@ export const clientLinks = pgTable(
       .references(() => bookingPages.id, { onDelete: 'cascade' }),
     guestName: text('guest_name').notNull(),
     guestEmail: text('guest_email').notNull(),
-    sessions: integer('sessions').notNull(),
-    /** How long each session is, where the event type has several lengths. Null follows the event type. */
+    /** Null means as many as they like. */
+    sessions: integer('sessions'),
+    /** Not used since links got their own settings (D-138). */
     minutes: integer('minutes'),
     createdBy: uuid('created_by').references(() => profiles.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -732,7 +737,7 @@ export const clientLinks = pgTable(
   },
   (t) => [
     index('client_links_business_idx').on(t.businessId, t.createdAt),
-    index('client_links_page_idx').on(t.bookingPageId),
+    uniqueIndex('client_links_page_key').on(t.bookingPageId),
     index('client_links_created_by_idx').on(t.createdBy),
     check('client_links_sessions', sql`${t.sessions} between 1 and 100`),
     check('client_links_minutes', sql`${t.minutes} is null or ${t.minutes} between 5 and 480`),

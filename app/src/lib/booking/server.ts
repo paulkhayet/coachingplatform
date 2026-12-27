@@ -48,7 +48,7 @@ import { formatAnswer } from './questions'
 import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, payBy, refundOnCancel, verifyManageToken } from './policy'
 import { DEFAULT_REMINDERS } from './reminders'
 import { type CallDetails, type EmailMessage, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail } from './emails'
-import { NoSessionsLeft, clientLink, clientLinkUrl, clientRules, takeSession, type ClientLink } from './client-links'
+import { NoSessionsLeft, clientLink, clientLinkUrl, isOver, takeSession } from './client-links'
 import type { GuestBookingInput } from './schemas'
 import { MAX_LOOKAHEAD_DAYS } from './when'
 
@@ -115,15 +115,23 @@ export interface PublicPage {
   shared: boolean
 }
 
-export const findPublicPage = cache(async (businessSlug: string, pageSlug: string): Promise<PublicPage | null> => {
-  if (!SLUG_PATTERN.test(businessSlug)) return null
+/** An event type, not a client link's own settings, which only that link opens (D-138). */
+const isEventType = eq(bookingPages.forClientLink, false)
+
+export const findPublicPage = cache(async (businessSlug: string, pageSlug: string) =>
+  (SLUG_PATTERN.test(businessSlug) ? bookablePage(and(eq(businesses.slug, businessSlug), eq(bookingPages.slug, pageSlug), isEventType)) : null))
+
+/** What a client link books (D-138). Null while nobody can host it. */
+export const clientLinkPage = (link: { page: Pick<BookingPage, 'id'> }) => bookablePage(eq(bookingPages.id, link.page.id))
+
+async function bookablePage(which: SQL | undefined): Promise<PublicPage | null> {
   const rows = await adminDb()
     .select({ page: bookingPages, business: { id: businesses.id, name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath, websiteUrl: businesses.websiteUrl, kind: businesses.kind }, hostName: profiles.fullName, hostEmail: profiles.email, hostPhoto: profiles.avatarPath, hostActive: memberships.id })
     .from(bookingPages)
     .innerJoin(businesses, eq(businesses.id, bookingPages.businessId))
     .leftJoin(memberships, and(eq(memberships.id, bookingPages.hostMembershipId), eq(memberships.status, 'active')))
     .leftJoin(profiles, eq(profiles.id, memberships.userId))
-    .where(and(eq(businesses.slug, businessSlug), eq(bookingPages.slug, pageSlug), eq(bookingPages.active, true)))
+    .where(and(which, eq(bookingPages.active, true)))
     .limit(1)
   const r = rows[0]
   if (!r) return null
@@ -135,7 +143,7 @@ export const findPublicPage = cache(async (businessSlug: string, pageSlug: strin
   // A single-host page whose host has left isn't bookable.
   if (!r.hostActive) return null
   return { page: r.page, business: r.business, photoPath: r.business.kind === 'personal' ? r.hostPhoto : null, hostName: r.hostName ?? r.business.name, hostEmail: r.hostEmail, shared: false }
-})
+}
 
 /**
  * Where a booking link goes now, if its owner has changed it (D-099): their own link, one of their event types'
@@ -153,7 +161,7 @@ export async function movedLink(businessSlug: string, pageSlug?: string): Promis
   // An event type using the link today comes before one that used to.
   const [page] = await db.select({ slug: bookingPages.slug }).from(bookingPages)
     .leftJoin(oldPageLinks, and(eq(oldPageLinks.bookingPageId, bookingPages.id), eq(oldPageLinks.slug, pageSlug)))
-    .where(and(eq(bookingPages.businessId, business.id), eq(bookingPages.active, true), or(eq(bookingPages.slug, pageSlug), isNotNull(oldPageLinks.slug)))).limit(1)
+    .where(and(eq(bookingPages.businessId, business.id), eq(bookingPages.active, true), isEventType, or(eq(bookingPages.slug, pageSlug), isNotNull(oldPageLinks.slug)))).limit(1)
   if (!page || (business.slug === businessSlug && page.slug === pageSlug)) return null
   return { business: business.slug, page: page.slug }
 }
@@ -167,7 +175,7 @@ export async function turnedOffPage(businessSlug: string, pageSlug: string, user
   const [row] = await adminDb().select({ id: bookingPages.id, title: bookingPages.title, businessId: businesses.id }).from(bookingPages)
     .innerJoin(businesses, eq(businesses.id, bookingPages.businessId))
     .innerJoin(memberships, and(eq(memberships.businessId, businesses.id), eq(memberships.userId, userId), eq(memberships.status, 'active')))
-    .where(and(eq(businesses.slug, businessSlug), eq(bookingPages.slug, pageSlug), eq(bookingPages.active, false))).limit(1)
+    .where(and(eq(businesses.slug, businessSlug), eq(bookingPages.slug, pageSlug), eq(bookingPages.active, false), isEventType)).limit(1)
   return row ?? null
 }
 
@@ -202,12 +210,6 @@ export async function listPublicPages(businessSlug: string) {
     .orderBy(bookingPages.title)
   if (rows.length === 0) return null
   return { business: rows[0].business, photoPath: rows[0].photoPath, pages: rows.flatMap((r) => (r.page?.slug ? [r.page] : [])) }
-}
-
-/** What a client link books (D-137), as it can be booked with it. Null while its event type is off, has nobody to host it, or has become a group event. */
-export async function clientLinkPage(link: ClientLink): Promise<PublicPage | null> {
-  const pub = link.places ? null : await findPublicPage(link.businessSlug, link.pageSlug)
-  return pub && !pub.page.places ? { ...pub, page: clientRules(pub.page, link) } : null
 }
 
 /** The business's connected Stripe account, if it can take card payments right now. */
@@ -452,7 +454,7 @@ export async function freeTimes(membershipId: string, from: Date, to: Date, now 
 }
 
 /** An event type as its host's side books it for a guest (D-106): any free time, without the limits set for guests, and nothing to pay. */
-const hostRules = (page: BookingPage): BookingPage => ({ ...page, minNoticeMinutes: 0, windowDays: MAX_LOOKAHEAD_DAYS, maxPerDay: null, priceCents: null })
+const hostRules = (page: BookingPage): BookingPage => ({ ...page, minNoticeMinutes: 0, windowDays: MAX_LOOKAHEAD_DAYS, bookableUntil: null, maxPerDay: null, priceCents: null })
 
 /** Times the host's side can book for a guest (D-106). `host` is who has to be free, on an event type people take in turn. */
 export async function timesToBook(page: BookingPage, host?: string, now = new Date()): Promise<SlotsResult> {
@@ -463,7 +465,9 @@ export async function timesToBook(page: BookingPage, host?: string, now = new Da
 }
 
 export function bookingWindow(page: BookingPage, now = new Date()) {
-  return { from: now, to: new Date(now.getTime() + Math.min(page.windowDays, MAX_LOOKAHEAD_DAYS) * DAY_MS) }
+  const to = now.getTime() + Math.min(page.windowDays, MAX_LOOKAHEAD_DAYS) * DAY_MS
+  // A client link can have a last day (D-138).
+  return { from: now, to: new Date(page.bookableUntil ? Math.min(to, page.bookableUntil.getTime() - 1) : to) }
 }
 
 /** How many live calls each coach already has from this page, recent and upcoming, for spreading calls evenly. */
@@ -506,7 +510,7 @@ export interface GuestExtras {
   others?: string[]
   /** Someone on the host's side is booking it for the guest (D-106). `host` is who has to take it, on an event type people take in turn. */
   addedBy?: { userId: string; host?: string }
-  /** The client link they're booking with (D-137). The page has to be as clientRules makes it. */
+  /** The client link they're booking with (D-137), whose page this is. */
   clientLinkId?: string
 }
 
@@ -715,11 +719,12 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   }
 
   try {
-    const pagePath = bookingPath(pub.business.slug, page.slug)
+    const pageUrl = `${siteUrl}${bookingPath(pub.business.slug, page.slug)}`
+    const linkUrl = clientLinkId && clientLinkUrl(clientLinkId)
     const session = await createCheckout(
       { id: bookingId, businessId: pub.business.id, account: account!, email: input.email, priceCents: page.priceCents!, minutes: page.durationMinutes, businessName: pub.business.name,
         name: `${page.title} with ${pub.shared && !page.needsEveryone ? (await memberNames([hostMembershipId]))[0] ?? pub.business.name : pub.hostName}` },
-      { success: `${siteUrl}${pagePath}/booked/${bookingId}?session_id={CHECKOUT_SESSION_ID}`, cancel: `${siteUrl}${pagePath}?payment=cancelled&hold=${bookingId}` },
+      { success: `${linkUrl ? `${linkUrl}?booked=${bookingId}&` : `${pageUrl}/booked/${bookingId}?`}session_id={CHECKOUT_SESSION_ID}`, cancel: `${linkUrl ?? pageUrl}?payment=cancelled&hold=${bookingId}` },
       new Date(now.getTime() + CHECKOUT_MINUTES * 60_000),
       `checkout:${bookingId}`,
     )
@@ -927,7 +932,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     color: c.color,
     hideBranding: c.hideBranding,
     calendarFile: forGuest ? guestGetsFile(c.booking) : hostGetsFile(c.booking),
-    sessions: c.sessions && !c.sessions.endedAt ? { left: c.sessions.left, total: c.sessions.total, url: forGuest ? clientLinkUrl(c.sessions.id) : undefined } : undefined,
+    sessions: c.sessions && !c.sessions.endedAt && !isOver(c.sessions) ? { left: c.sessions.left, total: c.sessions.total, url: forGuest ? clientLinkUrl(c.sessions.id) : undefined } : undefined,
   }
 }
 
@@ -1471,7 +1476,7 @@ export async function closeRequest(bookingId: string, by: 'guest' | 'business', 
   return true
 }
 
-const bookAgainUrl = (c: Ctx) => `${siteUrl}${bookingPath(c.business.slug)}`
+const bookAgainUrl = (c: Ctx) => (c.booking.clientLinkId && clientLinkUrl(c.booking.clientLinkId)) || `${siteUrl}${bookingPath(c.business.slug)}`
 
 /** The request a host's emailed link is about, and which host has it. Null if it isn't theirs to answer any more. */
 export async function requestFromLink(token: string) {
@@ -1648,8 +1653,8 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
 
 const minutesOf = (b: Pick<Booking, 'startsAt' | 'endsAt'>) => Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000)
 
-/** A page's rules for moving a booking made on it, which keeps the length it was booked for. With a client link, they can go as far ahead as when they booked (D-137). */
-export const pageForMoving = (page: BookingPage, b: Pick<Booking, 'startsAt' | 'endsAt' | 'clientLinkId'>): BookingPage => ({ ...page, durationMinutes: minutesOf(b), ...(b.clientLinkId ? { windowDays: MAX_LOOKAHEAD_DAYS } : {}) })
+/** A page's rules for moving a booking made on it, which keeps the length it was booked for. */
+export const pageForMoving = (page: BookingPage, b: Pick<Booking, 'startsAt' | 'endsAt'>): BookingPage => ({ ...page, durationMinutes: minutesOf(b) })
 
 /**
  * Times a host can move a booking to (D-088): when they're free in the event type's hours, with its
@@ -1690,7 +1695,7 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
     const [page] = b.bookingPageId ? await db.select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
     if (!page) return { ok: false, reason: 'closed' }
     limit = page
-    const window = bookingWindow(pageForMoving(page, b), now)
+    const window = bookingWindow(page, now)
     if (newStart < window.from || newStart > window.to) return { ok: false, reason: 'taken' }
     // The call stays with its coach, also on a shared page (D-061).
     check = await availableStarts(pageForMoving(page, b), newStart, newStart, now, { ignoreBookingId: b.id, hosts })

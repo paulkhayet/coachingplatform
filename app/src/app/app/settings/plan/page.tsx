@@ -39,7 +39,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const [{ plan, personal, seats, bought }, people, [pages], [last], zoom] = await Promise.all([
     workspacePlan(business.id),
     activeMemberCount(business.id),
-    adminDb().select({ n: count() }).from(bookingPages).where(and(eq(bookingPages.businessId, business.id), eq(bookingPages.active, true))),
+    adminDb().select({ n: count() }).from(bookingPages).where(and(eq(bookingPages.businessId, business.id), eq(bookingPages.active, true), eq(bookingPages.forClientLink, false))),
     adminDb().select({ refundedAt: licenses.refundedAt }).from(licenses)
       .where(and(eq(licenses.businessId, business.id), eq(licenses.livemode, stripeLivemode), eq(licenses.status, 'refunded'))).orderBy(desc(licenses.refundedAt)).limit(1),
     zoomForHost(user.id),

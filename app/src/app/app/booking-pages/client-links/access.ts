@@ -1,14 +1,10 @@
-import 'server-only'
-import { bookableTypes } from '@/app/app/bookings/new/options'
-import type { MemberRole } from '@/db/schema'
+import type { Workspace } from '@/lib/workspace'
+import { canAssignHosts } from '@/lib/roles'
 
-/**
- * Event types whose client links someone can make and change (D-137): the ones they can book a guest into. When people
- * take one in turn, that's only an owner or administrator, because anyone else can only give out their own time (D-106).
- */
-export async function clientLinkTypes(businessId: string, me: { id: string; role: MemberRole }) {
-  return (await bookableTypes(businessId, me, { off: true })).filter((t) => !t.host)
-}
+type Member = Pick<Workspace['membership'], 'id' | 'role'>
 
-/** A link books one guest at a time, on an event type that's on. */
-export const canBeLinked = (t: { active: boolean; group: boolean }) => t.active && !t.group
+/** Owners and administrators run every client link, and everyone else the ones they host (D-138), as with event types. */
+export const canRunLink = (me: Member, link: { page: { hostMembershipId: string | null } }) => canAssignHosts(me.role) || link.page.hostMembershipId === me.id
+
+/** Whose links someone sees: only their own, or everyone's if undefined. */
+export const linksHostedBy = (me: Member) => (canAssignHosts(me.role) ? undefined : me.id)

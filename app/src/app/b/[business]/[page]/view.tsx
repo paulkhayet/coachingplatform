@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { CalendarX2, CircleHelp, Clock, CreditCard, MapPin, Phone, Users, Video } from 'lucide-react'
+import { CalendarClock, CalendarX2, CircleHelp, Clock, CreditCard, MapPin, Phone, Users, Video } from 'lucide-react'
 import Link from 'next/link'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
@@ -16,6 +16,7 @@ import type { Prefill } from '@/lib/booking/prefill'
 import { parseQuestions } from '@/lib/booking/questions'
 import { profilePhotoUrl } from '@/lib/profile-photo'
 import { formatCents } from '@/lib/booking/policy'
+import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { bookAction } from './actions'
 import { BookingFlow } from './picker'
 
@@ -36,6 +37,8 @@ export interface ClientView {
   name: string
   /** What's left on their link. */
   left: string
+  /** The last day they can book, if there is one. */
+  lastDay: string | null
   /** The number they gave last time. */
   phone?: string
   /** Changes with each session they book, so the page starts again for the next one. */
@@ -76,6 +79,7 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
         {pub.page.places && <Fact icon={Users}>Group event for up to {pub.page.places} guests</Fact>}
         <Fact icon={W.icon}>{W.label}{W.sends && ` (${W.sends} sent ${asks ? 'once it’s confirmed' : 'when you book'})`}</Fact>
         {price !== null && <Fact icon={CreditCard}>{price}{options.length > 1 && price.includes('–') ? ' depending on the length' : ''}, paid {asks ? 'once your request is accepted' : 'when you book'}. Full refund if you cancel {pub.page.refundCutoffHours} hours or more before.</Fact>}
+        {client?.lastDay && <Fact icon={CalendarClock}>Book times up to {client.lastDay}</Fact>}
         {asks && <Fact icon={CircleHelp}>You send a request, and {personal || !pub.shared ? pub.hostName : 'the host'} confirms it</Fact>}
       </div>
       {pub.page.description && <p className="text-sm break-words whitespace-pre-line">{pub.page.description}</p>}
@@ -109,7 +113,9 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
     : nothing && found.some((f) => f.calendarUnavailable)
       ? 'Times can’t be shown right now. Please try again in a few minutes.'
       : nothing
-        ? `There are no open times in the next ${Math.min(pub.page.windowDays, 60)} days. Please check back later.`
+        ? client?.lastDay && to.getTime() + 1 === pub.page.bookableUntil?.getTime()
+          ? `There are no open times left up to ${client.lastDay}. Please contact ${pub.business.name}.`
+          : `There are no open times in the next ${Math.min(pub.page.windowDays, MAX_LOOKAHEAD_DAYS)} days. Please check back later.`
         : null
 
   if (unavailable) {

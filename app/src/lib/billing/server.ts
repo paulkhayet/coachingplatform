@@ -72,7 +72,8 @@ export async function pagesInTheWay(businessId: string, exceptPageId?: string): 
   const { limits } = await workspacePlan(businessId)
   if (limits.bookingPages === null) return null
   const rows = await adminDb().select({ id: bookingPages.id, title: bookingPages.title, hostMembershipId: bookingPages.hostMembershipId }).from(bookingPages)
-    .where(and(eq(bookingPages.businessId, businessId), eq(bookingPages.active, true),
+    // Client links that outlived a paid plan aren't event types (D-138).
+    .where(and(eq(bookingPages.businessId, businessId), eq(bookingPages.active, true), eq(bookingPages.forClientLink, false),
       exceptPageId ? ne(bookingPages.id, exceptPageId) : undefined))
     .orderBy(bookingPages.createdAt)
   return rows.length < limits.bookingPages ? null : rows

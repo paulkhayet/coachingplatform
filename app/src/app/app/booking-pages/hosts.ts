@@ -29,6 +29,19 @@ export async function sharedHosts(businessId: string): Promise<Map<string, strin
   return map
 }
 
+/** Who hosts an event type or a client link, in a few words. */
+export async function hostLabels(businessId: string, membershipId: string) {
+  const [coaches, shared] = await Promise.all([coachOptions(businessId), sharedHosts(businessId)])
+  const nameOf = new Map(coaches.map((c) => [c.id, c.name]))
+  return (p: { id: string; hostId: string | null; together: boolean }) => {
+    if (p.hostId) return p.hostId === membershipId ? 'You' : nameOf.get(p.hostId) ?? 'Former member'
+    const hosts = shared.get(p.id) ?? []
+    if (hosts.length === 0) return 'Nobody chosen'
+    if (hosts.length === 1) return hosts[0] === membershipId ? 'You' : nameOf.get(hosts[0]) ?? '1 selected person'
+    return p.together ? `${hosts.length} people together` : `Any of ${hosts.length} people`
+  }
+}
+
 /**
  * On Free (D-130): the one event type that goes off when another goes on. Null when it isn't that simple, because
  * several are on or it isn't theirs to change.

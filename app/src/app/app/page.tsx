@@ -61,7 +61,7 @@ export default async function TodayPage() {
   const mine = () => supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', business.id).is('session_id', null).is('coaching_client_id', null).eq('host_user_id', user.id).eq('status', 'confirmed').gt('ends_at', now.toISOString())
   const [schedule, pages, requests, calls, todayCount, weekCount, stripe, members, invites, google, zoom] = await Promise.all([
     supabase.from('availability_schedules').select('timezone').eq('user_id', user.id).maybeSingle<{ timezone: string }>(),
-    supabase.from('booking_pages').select('id, title, slug').eq('business_id', business.id).eq('active', true).order('created_at').returns<{ id: string; title: string; slug: string }[]>(),
+    supabase.from('booking_pages').select('id, title, slug').eq('business_id', business.id).eq('active', true).eq('for_client_link', false).order('created_at').returns<{ id: string; title: string; slug: string }[]>(),
     // Guests waiting for this person's yes or no (D-105).
     supabase.from('bookings').select('id, title, guest_name, starts_at, hold_expires_at').eq('business_id', business.id).eq('host_user_id', user.id).eq('status', 'requested').gt('hold_expires_at', now.toISOString())
       .order('starts_at').limit(10).returns<{ id: string; title: string; guest_name: string; starts_at: string; hold_expires_at: string }[]>(),

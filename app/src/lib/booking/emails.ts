@@ -70,8 +70,8 @@ const changeFooter = (d: CallDetails) => (d.manageUrl ? `You can ${d.cancelOnly 
 /** The button that opens the guest's own booking page. */
 const changeButton = (d: CallDetails): Action | undefined => (d.manageUrl ? { label: changeLabel(d.cancelOnly), url: d.manageUrl, quiet: true } : undefined)
 /** What's left on their client link (D-137), and the way back to it. */
-const sessionsLine = (d: CallDetails) => (d.sessions?.url && (d.sessions.total > 1 || d.sessions.left) ? [d.sessions.left ? `You have ${leftText(d.sessions)}.` : `${leftText(d.sessions)}.`] : [])
-const nextSession = (d: CallDetails): Action | undefined => (d.sessions?.url && d.sessions.left ? { label: 'Book your next session', url: d.sessions.url } : undefined)
+const sessionsLine = ({ sessions: s }: CallDetails) => (!s?.url || s.total === null || (s.total === 1 && !s.left) ? [] : [s.left ? `You have ${leftText(s)}.` : `${leftText(s)}.`])
+const nextSession = (d: CallDetails): Action | undefined => (d.sessions?.url && d.sessions.left !== 0 ? { label: 'Book your next session', url: d.sessions.url } : undefined)
 /** For emails that carry a calendar file: what it's for. */
 const fileFooter = (d: CallDetails) => (d.calendarFile ? ' If this isn’t on your calendar yet, open the attached file to add it.' : '')
 
@@ -112,7 +112,7 @@ export function guestCancelled(d: CallDetails, by: 'guest' | 'business', refund:
   if (note) lines.push(`Message from ${d.hostName}: “${note}”`)
   if (refund === 'full') lines.push('You’ll get a full refund to your card. It usually appears within 5–10 business days.')
   if (refund === 'none') lines.push('This was cancelled after the refund cutoff, so the payment isn’t refunded. Reply to this email if you have questions.')
-  if (d.sessions?.url && d.sessions.left) lines.push(`It’s back on your link: you have ${leftText(d.sessions)}.`)
+  if (d.sessions?.url && d.sessions.left !== 0) lines.push(d.sessions.left === null ? 'You can book another time with your link.' : `It’s back on your link: you have ${leftText(d.sessions)}.`)
   return { subject, ...render('Your booking is cancelled', lines, detailRows({ ...d, paymentLine: undefined, location: undefined }), undefined, undefined, brandOf(d), nextSession(d)) }
 }
 
@@ -140,14 +140,17 @@ export function hostNewBooking(d: CallDetails & { guestEmail: string | null; /**
 }
 
 /** Their own link to book the sessions they've agreed with the host (D-137). */
-export function clientLinkEmail(d: { guestName: string; hostName: string; businessName: string; title: string; minutes: number; sessions: SessionsLeft; url: string } & Pick<CallDetails, 'logoUrl' | 'color' | 'hideBranding'>): EmailMessage {
-  const many = d.sessions.left !== 1
-  const what = `${many ? sessionsText(d.sessions.left) : 'session'} with ${d.businessName}`
+export function clientLinkEmail({ sessions: { left, total }, ...d }: { guestName: string; hostName: string; businessName: string; title: string; /** "60 minutes" */ length: string; /** What they pay for each one, if anything. */ price: string | null; sessions: SessionsLeft; /** The last day they can book. */ lastDay: string | null; url: string } & Pick<CallDetails, 'logoUrl' | 'color' | 'hideBranding'>): EmailMessage {
+  const many = left !== 1
+  const what = `${left === null ? 'sessions' : many ? sessionsText(left) : 'session'} with ${d.businessName}`
+  const rows: Row[] = [['What', d.title], ['Length', d.length], ['Sessions', left === null ? 'As many as you like' : left === total ? String(total) : `${left} of ${total} left`]]
+  if (d.price) rows.push(['Price', `${d.price}${many ? ' each' : ''}, paid when you book`])
+  if (d.lastDay) rows.push(['Last day', d.lastDay])
   return {
     subject: `Book your ${what}`,
     ...render(`Your ${what}`, [
-      `Hi ${d.guestName}, ${d.hostName} has set up ${many ? `${d.sessions.left} sessions` : 'a session'} for you. ${many ? 'Pick your times whenever you like: all at once, or one at a time.' : 'Pick a time that suits you.'}`,
-    ], [['What', d.title], ['Length', `${d.minutes} minutes`], ['Sessions', d.sessions.left === d.sessions.total ? String(d.sessions.total) : `${d.sessions.left} of ${d.sessions.total} left`]],
+      `Hi ${d.guestName}, ${d.hostName} has set up ${left === null ? 'a link for you to book your sessions' : many ? `${left} sessions for you` : 'a session for you'}. ${many ? 'Pick your times whenever you like: all at once, or one at a time.' : 'Pick a time that suits you.'}`,
+    ], rows,
       { label: many ? 'Book your sessions' : 'Book your session', url: d.url },
       `This link is just for you, so keep it to yourself.${many ? ' Come back to it any time to book the next one or see what you’ve booked.' : ''} Reply to this email to reach ${d.hostName}.`, { name: d.businessName, logoUrl: d.logoUrl, color: d.color, hideBranding: d.hideBranding }),
   }

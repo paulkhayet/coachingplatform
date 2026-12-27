@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
@@ -12,7 +13,8 @@ import type { Workspace } from '@/lib/workspace'
 import { ZoomReconnectNeeded, saveZoomConnection } from '@/lib/zoom/server'
 import { bookAction } from '@/app/b/[business]/[page]/actions'
 import { bookWithClientLink } from '@/app/c/[token]/actions'
-import { clientLink, clientLinkIdFromToken, clientLinksFor, clientLinkUrl, comingUpOn, sendClientLink } from '@/lib/booking/client-links'
+import { changeClientLink, clientLink, clientLinkIdFromToken, clientLinksFor, clientLinkUrl, comingUpOn, isOver, lastDayOf, makeClientLink, sendClientLink, type ClientLinkDetails } from '@/lib/booking/client-links'
+import { pagesInTheWay } from '@/lib/billing/server'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 // The scheduler's server functions against a real database (D-087 on). Row-level security is in rls.test.ts.
@@ -739,7 +741,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
 
     it('counts once on a client link, however many people host (D-137)', async () => {
-      const [{ id }] = await sql`INSERT INTO public.client_links (business_id, booking_page_id, guest_name, guest_email, sessions) VALUES (${biz}, ${page}, 'Gus', 'gus@example.com', 3) RETURNING id`
+      const id = await makeClientLink(biz, team[0].user, { guestName: 'Gus', guestEmail: 'gus@example.com', sessions: 3, settings: { title: 'Panel', durationMinutes: 30, locationType: 'phone', minNoticeMinutes: 0 }, host: { id: null, pool: team.map((t) => t.id), everyone: true } })
       const r = await bookCall((await clientLinkPage((await clientLink(id))!))!, input('2031-06-03T10:00:00Z'), { answers: [], clientLinkId: id }, now)
       expect((await rows((r as { bookingId: string }).bookingId)).map((b) => b.client_link_id)).toEqual([id, null, null])
       expect((await clientLink(id))!.left).toBe(2)
@@ -1964,50 +1966,64 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
   })
 
-  describe('client links (D-137)', () => {
+  describe('client links (D-137, D-138)', () => {
     let lea: Person
     let other: Person
     beforeAll(async () => {
       lea = await person('Lea Coach')
       other = await person('Otto Else')
-      // Guests pay, wait for an answer, and can only book a week ahead. Someone with a link doesn't.
-      await sql`UPDATE public.booking_pages SET price_cents = 9000, needs_approval = true, window_days = 7, min_notice_minutes = 0, location_type = 'in_person' WHERE id = ${lea.page}`
+      await sql`UPDATE public.booking_pages SET min_notice_minutes = 0, location_type = 'in_person' WHERE id = ${lea.page}`
     })
     afterEach(async () => {
       await sql`DELETE FROM public.bookings WHERE business_id = ${lea.account}`
-      await sql`DELETE FROM public.client_links WHERE business_id = ${lea.account}`
-      await sql`UPDATE public.booking_pages SET active = true, places = NULL, needs_approval = true, allow_others = false, max_per_day = NULL, unlisted = false WHERE id = ${lea.page}`
+      await sql`DELETE FROM public.booking_pages WHERE business_id = ${lea.account} AND for_client_link`
+      await sql`DELETE FROM public.stripe_accounts WHERE business_id = ${lea.account}`
+      await sql`UPDATE public.booking_pages SET unlisted = false WHERE id = ${lea.page}`
     })
-    const make = async (sessions = 8, minutes: number | null = null) => (await sql`INSERT INTO public.client_links (business_id, booking_page_id, guest_name, guest_email, sessions, minutes, created_by) VALUES (${lea.account}, ${lea.page}, 'Ada Client', 'ada@example.com', ${sessions}, ${minutes}, ${lea.id}) RETURNING id`)[0].id as string
-    const use = async (id: string, start: string) => {
-      const pub = (await clientLinkPage((await clientLink(id))!))!
-      return bookCall(pub, { start, name: 'Ada Client', email: 'ada@example.com', phone: '', notes: '', timezone: 'UTC', website: '' }, { answers: [], clientLinkId: id }, now)
-    }
+    const settings: ClientLinkDetails['settings'] = { title: 'Coaching session', durationMinutes: 30, locationType: 'in_person', minNoticeMinutes: 0, windowDays: 60 }
+    const make = (sessions: number | null = 8, own: Partial<ClientLinkDetails['settings']> = {}) =>
+      makeClientLink(lea.account, lea.id, { guestName: 'Ada Client', guestEmail: 'ada@example.com', sessions, settings: { ...settings, ...own }, host: { id: lea.host, pool: [], everyone: false } })
+    const get = async (id: string) => (await clientLink(id))!
+    const pubOf = async (id: string) => (await clientLinkPage(await get(id)))!
+    const input = (start: string) => ({ start, name: 'Ada Client', email: 'ada@example.com', phone: '', notes: '', timezone: 'UTC', website: '' })
+    const use = async (id: string, start: string, at = now) => bookCall(await pubOf(id), input(start), { answers: [], clientLinkId: id }, at)
     const used = async (id: string, start: string) => { const r = await use(id, start); if (!r.ok) throw new Error(r.reason); return r.bookingId }
-    const left = async (id: string) => (await clientLink(id))!.left
+    const left = async (id: string) => (await get(id)).left
     const tokenOf = (id: string) => clientLinkUrl(id)!.split('/c/')[1]
+    const sells = () => sql`INSERT INTO public.stripe_accounts (business_id, stripe_account_id, livemode, charges_enabled) VALUES (${lea.account}, 'acct_lea', false, true)`
+    const submit = (token: string, start: Date, more: Record<string, string> = {}) => {
+      const form = new FormData()
+      for (const [k, v] of Object.entries({ start: start.toISOString(), name: 'Mallory', email: 'mallory@example.com', timezone: 'UTC', ...more })) form.set(k, v)
+      return bookWithClientLink(token, {}, form)
+    }
+    const openTimes = async (id: string) => (await availableStarts((await pubOf(id)).page, new Date(), new Date(Date.now() + 14 * 86_400_000))).starts
 
-    it('books every session, weeks ahead, with nothing to pay or wait for, and then no more', async () => {
+    it('books every session, weeks ahead, and then no more', async () => {
       const id = await make()
-      // Eight at once is more than one guest can usually hold, and seven weeks is further than guests see.
+      // Eight at once is more than one guest can usually hold.
       const days = ['06-03', '06-10', '06-17', '06-24', '07-01', '07-08', '07-15', '07-22']
       const ids = []
       for (const day of days) ids.push(await used(id, `2031-${day}T10:00:00Z`))
-      expect(await saved(ids[7])).toMatchObject({ status: 'confirmed', client_link_id: id, price_cents: null, payment_status: 'not_required', needs_approval: false, guest_name: 'Ada Client' })
+      expect(await saved(ids[7])).toMatchObject({ status: 'confirmed', client_link_id: id, price_cents: null, payment_status: 'not_required', needs_approval: false, guest_name: 'Ada Client', title: 'Coaching session' })
       expect(outside.checkout).not.toHaveBeenCalled()
       expect(await left(id)).toBe(0)
       expect(await use(id, '2031-07-23T10:00:00Z')).toEqual({ ok: false, reason: 'sessions' })
       expect((await comingUpOn(id, now)).map((b) => b.start.toISOString().slice(5, 10))).toEqual(days)
-      // Nobody else gets a better deal.
-      const guest = await bookCall((await findPublicPage(lea.slug, lea.pageSlug))!, { start: '2031-07-23T10:00:00Z', name: 'Gus', email: 'gus@example.com', phone: '', notes: '', timezone: 'UTC', website: '' }, { answers: [] }, now)
-      expect(guest.ok).toBe(false)
+    })
+
+    it('can have no limit', async () => {
+      const id = await make(null)
+      for (const day of ['03', '04', '05', '06']) await used(id, `2031-06-${day}T10:00:00Z`)
+      expect(await get(id)).toMatchObject({ total: null, left: null, used: 4 })
+      await afterConfirmed((await comingUpOn(id, now))[0].id)
+      expect(emailTo('ada@example.com')!.text).toContain(`Book your next session: ${clientLinkUrl(id)}`)
+      expect(emailTo('ada@example.com')!.text).not.toContain('sessions left')
     })
 
     it('gives the last session to one booking, however many are made at the same moment', async () => {
-      for (const limit of [null, 10]) {
-        await sql`UPDATE public.booking_pages SET max_per_day = ${limit} WHERE id = ${lea.page}`
-        const id = await make(2)
-        const all = await Promise.all(['09:00', '10:00', '11:00', '12:00', '13:00'].map((t) => use(id, `2031-06-0${limit ? 4 : 3}T${t}:00Z`)))
+      for (const maxPerDay of [null, 10]) {
+        const id = await make(2, { maxPerDay })
+        const all = await Promise.all(['09:00', '10:00', '11:00', '12:00', '13:00'].map((t) => use(id, `2031-06-0${maxPerDay ? 4 : 3}T${t}:00Z`)))
         expect(all.filter((r) => r.ok)).toHaveLength(2)
         expect(all.filter((r) => !r.ok)).toEqual(Array(3).fill({ ok: false, reason: 'sessions' }))
         expect(await left(id)).toBe(0)
@@ -2017,7 +2033,6 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     it('gives a cancelled session back, and moving one uses nothing', async () => {
       const id = await make(1)
       const first = await used(id, '2031-06-03T10:00:00Z')
-      // As far ahead as when they booked, though other guests see a week.
       expect(await rescheduleBooking(first, new Date('2031-07-15T10:00:00Z'), now)).toEqual({ ok: true })
       expect(await rescheduleBooking(first, new Date('2031-08-15T10:00:00Z'), now)).toEqual({ ok: false, reason: 'taken' })
       expect(await left(id)).toBe(0)
@@ -2040,30 +2055,76 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(await rescheduleBooking(first, new Date('2031-06-05T10:00:00Z'), now)).toEqual({ ok: true })
     })
 
-    it('keeps the host’s own rules: busy times, and how many a day', async () => {
-      await sql`UPDATE public.booking_pages SET max_per_day = 1 WHERE id = ${lea.page}`
-      const id = await make()
-      await used(id, '2031-06-03T10:00:00Z')
+    it('follows its own rules: hours, how far ahead, how many a day, and busy times', async () => {
+      // Tuesdays from 18:00 to 20:00, when Lea isn't usually open, and only a week ahead.
+      const id = await make(8, { hours: [{ day: 2, start: 1080, end: 1200 }], windowDays: 7, maxPerDay: 1 })
       expect(await use(id, '2031-06-03T10:00:00Z')).toEqual({ ok: false, reason: 'taken' })
-      expect(await use(id, '2031-06-03T14:00:00Z')).toEqual({ ok: false, reason: 'taken' })
-      expect(await left(id)).toBe(7)
+      expect(await use(id, '2031-06-10T18:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      await used(id, '2031-06-03T18:00:00Z')
+      expect(await use(id, '2031-06-03T19:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      // Another client's link has its own daily limit, and can't have the same time.
+      const second = await make(8, { hours: [{ day: 2, start: 1080, end: 1200 }], maxPerDay: 1 })
+      expect(await use(second, '2031-06-03T18:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      expect((await use(second, '2031-06-03T19:00:00Z')).ok).toBe(true)
+      expect([await left(id), await left(second)]).toEqual([7, 7])
     })
 
-    it('books the length it was made for, and isn’t for event types that are off or for groups', async () => {
-      const id = await make(8, 60)
-      const booked = await saved(await used(id, '2031-06-03T10:00:00Z'))
-      expect(booked.ends_at.toISOString()).toBe('2031-06-03T11:00:00.000Z')
-      await sql`UPDATE public.booking_pages SET places = 10, needs_approval = false WHERE id = ${lea.page}`
-      expect(await clientLinkPage((await clientLink(id))!)).toBeNull()
-      await sql`UPDATE public.booking_pages SET places = NULL, active = false WHERE id = ${lea.page}`
-      expect(await clientLinkPage((await clientLink(id))!)).toBeNull()
+    it('ends after its last day, where the host is', async () => {
+      const id = await make(8, { bookableUntil: new Date('2031-06-05T00:00:00Z') })
+      expect(lastDayOf(await get(id))).toBe('June 4, 2031')
+      expect(await use(id, '2031-06-05T09:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      const last = await used(id, '2031-06-04T10:00:00Z')
+      expect(await rescheduleBooking(last, new Date('2031-06-05T10:00:00Z'), now)).toEqual({ ok: false, reason: 'taken' })
+      expect([isOver(await get(id), new Date('2031-06-04T23:59:00Z')), isOver(await get(id), new Date('2031-06-05T00:00:00Z'))]).toEqual([false, true])
+      expect(await use(id, '2031-06-05T10:00:00Z', new Date('2031-06-05T08:00:00Z'))).toEqual({ ok: false, reason: 'taken' })
+    })
+
+    it('can charge for each session, and keeps it while they pay', async () => {
+      await sells()
+      const id = await make(1, { priceCents: 9000 })
+      const r = await use(id, '2031-06-03T10:00:00Z')
+      expect(r).toMatchObject({ ok: true, checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_embed' })
+      const booking = (r as { bookingId: string }).bookingId
+      // Stripe sends them back to their own link, because nothing else opens it.
+      const params = outside.checkout.mock.calls.at(-1)![0] as { success_url: string; cancel_url: string }
+      expect(params.success_url).toBe(`${clientLinkUrl(id)}?booked=${booking}&session_id={CHECKOUT_SESSION_ID}`)
+      expect(params.cancel_url).toBe(`${clientLinkUrl(id)}?payment=cancelled&hold=${booking}`)
+      const usedNow = async () => (await sql`SELECT count(*)::int AS n FROM public.bookings WHERE client_link_id = ${id} AND (status = 'confirmed' OR hold_expires_at > ${now})`)[0].n
+      expect(await usedNow()).toBe(1)
+      // Paying for the last one uses it, and giving up gives it back.
+      expect(await use(id, '2031-06-04T10:00:00Z')).toEqual({ ok: false, reason: 'sessions' })
+      await releaseHold(booking)
+      expect(await left(id)).toBe(1)
+      outside.checkout.mockResolvedValueOnce({ id: 'cs_ada', url: 'https://checkout.stripe.com/c/pay/cs_ada' })
+      expect((await use(id, '2031-06-04T10:00:00Z')).ok).toBe(true)
+      await confirmPaidCheckout('cs_ada', 'pi_ada')
+      expect(await left(id)).toBe(0)
+    })
+
+    it('can wait for the host’s yes, and gives the session back after a no', async () => {
+      const id = await make(1, { needsApproval: true })
+      const asked = await used(id, '2031-06-03T10:00:00Z')
+      expect(await comingUpOn(id, now)).toMatchObject([{ id: asked, status: 'requested' }])
+      expect(await use(id, '2031-06-04T10:00:00Z')).toEqual({ ok: false, reason: 'sessions' })
+      await closeRequest(asked, 'business', undefined, lea.id)
+      expect(await left(id)).toBe(1)
+      // “Choose another time” goes to their link, not the public page.
+      const email = [...outside.sendEmail.mock.calls, ...outside.deliverEmail.mock.calls].findLast((c) => c[0] === 'ada@example.com')![1] as EmailMessage
+      expect(email.text).toContain(clientLinkUrl(id))
+    })
+
+    it('lets the client choose a length, but only one on offer', async () => {
+      const id = await make(8, { lengths: [{ minutes: 30, priceCents: null }, { minutes: 60, priceCents: null }] })
+      const [start] = await openTimes(id)
+      expect(await submit(tokenOf(id), start, { minutes: '45' })).toMatchObject({ taken: true })
+      await expect(submit(tokenOf(id), start, { minutes: '60' })).rejects.toMatchObject({ digest: expect.stringContaining('?booked=') })
+      const [b] = await sql`SELECT ends_at - starts_at = interval '60 minutes' AS hour FROM public.bookings WHERE client_link_id = ${id}`
+      expect(b.hour).toBe(true)
     })
 
     it('tells the client what’s left and where to book it, and the people they bring nothing of it', async () => {
-      const id = await make(3)
-      await sql`UPDATE public.booking_pages SET allow_others = true WHERE id = ${lea.page}`
-      const pub = (await clientLinkPage((await clientLink(id))!))!
-      const r = await bookCall(pub, { start: '2031-06-03T10:00:00Z', name: 'Ada Client', email: 'ada@example.com', phone: '', notes: '', timezone: 'UTC', website: '' }, { answers: [], others: ['sam@example.com'], clientLinkId: id }, now)
+      const id = await make(3, { allowOthers: true })
+      const r = await bookCall(await pubOf(id), input('2031-06-03T10:00:00Z'), { answers: [], others: ['sam@example.com'], clientLinkId: id }, now)
       await afterConfirmed((r as { bookingId: string }).bookingId)
       const email = emailTo('ada@example.com')!
       expect(email.text).toContain('You have 2 of 3 sessions left.')
@@ -2074,12 +2135,14 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
 
     it('emails the link itself, with replies going to whoever sent it', async () => {
-      const id = await make()
-      expect(await sendClientLink((await clientLink(id))!, { fullName: 'Lea Coach', email: lea.email })).toBe(true)
+      const id = await make(8, { priceCents: 9000, bookableUntil: new Date('2031-09-01T00:00:00Z') })
+      expect(await sendClientLink(await get(id), { fullName: 'Lea Coach', email: lea.email })).toBe(true)
       const [to, email, options] = outside.sendEmail.mock.calls.at(-1) as [string, EmailMessage, { replyTo: string }]
       expect([to, options.replyTo]).toEqual(['ada@example.com', lea.email])
       expect(email.subject).toBe('Book your 8 sessions with Lea Coach')
       expect(email.text).toContain(clientLinkUrl(id))
+      expect(email.text).toContain('$90 each, paid when you book')
+      expect(email.text).toContain('August 31, 2031')
     })
 
     it('only opens with its own link, and always books for the person it’s for', async () => {
@@ -2088,12 +2151,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(clientLinkIdFromToken(manageUrl(id)!.split('/m/')[1])).toBeNull()
       expect(bookingIdFromToken(tokenOf(id))).toBeNull()
 
-      const { starts } = await availableStarts((await clientLinkPage((await clientLink(id))!))!.page, new Date(), new Date(Date.now() + 14 * 86_400_000))
-      const submit = (token: string, start: Date) => {
-        const form = new FormData()
-        for (const [k, v] of Object.entries({ start: start.toISOString(), name: 'Mallory', email: 'mallory@example.com', timezone: 'UTC' })) form.set(k, v)
-        return bookWithClientLink(token, {}, form)
-      }
+      const starts = await openTimes(id)
       expect(await submit(`${id}.nonsense`, starts[0])).toEqual({ message: 'This link isn’t valid.' })
       await expect(submit(tokenOf(id), starts[0])).rejects.toMatchObject({ digest: expect.stringContaining(`/c/${tokenOf(id)}?booked=`) })
       expect(await sql`SELECT guest_name, guest_email FROM public.bookings WHERE client_link_id = ${id}`).toEqual([{ guest_name: 'Ada Client', guest_email: 'ada@example.com' }])
@@ -2101,11 +2159,66 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(await submit(tokenOf(id), starts[4])).toMatchObject({ taken: true, message: 'There are no sessions left to book with this link.' })
     })
 
+    it('has settings nobody else can find, count or see', async () => {
+      const id = await make()
+      const { page } = await get(id)
+      expect(await findPublicPage(lea.slug, page.slug)).toBeNull()
+      expect((await listPublicPages(lea.slug))!.pages.map((p) => p.slug)).toEqual([lea.pageSlug])
+      // On Free, one event type is all there's room for, and a link from before a refund isn't one.
+      expect((await pagesInTheWay(lea.account))!.map((p) => p.id)).toEqual([lea.page])
+      const see = (who: string) => as(sql, who, (tx) => tx`SELECT id FROM public.booking_pages WHERE id = ${page.id}`)
+      expect(await see(lea.id)).toHaveLength(1)
+      expect(await see(other.id)).toHaveLength(0)
+      // Someone on the team who neither hosts nor manages can see event types, but not what a client agreed to.
+      const mate = await createUser(sql, 'mate@example.com', 'Mate')
+      const [{ id: seat }] = await sql`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${lea.account}, ${mate}, 'coach') RETURNING id`
+      expect(await as(sql, mate, (tx) => tx`SELECT id FROM public.booking_pages WHERE business_id = ${lea.account}`)).toEqual([{ id: lea.page }])
+      await sql`DELETE FROM public.memberships WHERE id = ${seat}`
+    })
+
+    it('can be changed completely, without touching what’s booked or any event type', async () => {
+      const id = await make(3)
+      const first = await used(id, '2031-06-03T10:00:00Z')
+      await changeClientLink(await get(id), { guestName: 'Ada Lovelace', guestEmail: 'lovelace@example.com', sessions: null, settings: { ...settings, title: 'Deep dive', durationMinutes: 90 } })
+      expect(await get(id)).toMatchObject({ guestName: 'Ada Lovelace', guestEmail: 'lovelace@example.com', left: null, title: 'Deep dive', page: { durationMinutes: 90, hostMembershipId: lea.host } })
+      expect(await saved(first)).toMatchObject({ title: 'Coaching session', guest_email: 'ada@example.com' })
+      expect((await sql`SELECT title FROM public.booking_pages WHERE id = ${lea.page}`)[0].title).not.toBe('Deep dive')
+      // Its host left, which turns it off. Choosing a host brings it back.
+      await sql`UPDATE public.booking_pages SET active = false WHERE id = ${(await get(id)).page.id}`
+      expect(await clientLinkPage(await get(id))).toBeNull()
+      await changeClientLink(await get(id), { guestName: 'Ada', guestEmail: 'ada@example.com', sessions: 2, settings, host: { id: null, pool: [lea.host], everyone: false } })
+      expect(await pubOf(id)).toMatchObject({ shared: true })
+    })
+
+    it('gives links made before it settings of their own, and leaves the event type alone', async () => {
+      const migration = readFileSync(`${import.meta.dirname}/../../drizzle/0058_client_link_settings.sql`, 'utf8').split('--> statement-breakpoint').find((part) => part.includes('DO $$'))!
+      await sql.begin(async (tx) => {
+        await tx`DROP INDEX public.client_links_page_key`
+        await tx`UPDATE public.booking_pages SET price_cents = 9000, needs_approval = true, window_days = 7, lengths = '[{"minutes": 30, "priceCents": 9000}, {"minutes": 60, "priceCents": 15000}]' WHERE id = ${lea.page}`
+        const before = await tx`SELECT * FROM public.booking_pages WHERE id = ${lea.page}`
+        const old = async (minutes: number | null) => (await tx`INSERT INTO public.client_links (business_id, booking_page_id, guest_name, guest_email, sessions, minutes) VALUES (${lea.account}, ${lea.page}, 'Ada', 'ada@example.com', 8, ${minutes}) RETURNING id`)[0].id as string
+        const [one, two] = [await old(60), await old(null)]
+        const [{ id: booking }] = await tx`INSERT INTO public.bookings (business_id, booking_page_id, client_link_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, guest_timezone, location_type)
+          VALUES (${lea.account}, ${lea.page}, ${one}, ${lea.host}, ${lea.id}, 'Chat', '2031-06-03T10:00:00Z', '2031-06-03T11:00:00Z', 'Ada', 'ada@example.com', 'UTC', 'phone') RETURNING id`
+        // Running it twice changes nothing more.
+        await tx.unsafe(migration)
+        await tx.unsafe(migration)
+        const pages = await tx`SELECT l.id AS link, l.ended_at, p.* FROM public.client_links l JOIN public.booking_pages p ON p.id = l.booking_page_id WHERE l.id IN (${one}, ${two}) ORDER BY p.duration_minutes DESC`
+        expect(pages.map((p) => [p.link, p.duration_minutes])).toEqual([[one, 60], [two, 30]])
+        for (const p of pages) expect(p).toMatchObject({ for_client_link: true, unlisted: true, active: true, price_cents: null, needs_approval: false, lengths: [], window_days: 60, host_membership_id: lea.host, ended_at: null })
+        expect((await tx`SELECT booking_page_id FROM public.bookings WHERE id = ${booking}`)[0].booking_page_id).toBe(pages[0].id)
+        expect(await tx`SELECT * FROM public.booking_pages WHERE id = ${lea.page}`).toEqual(before)
+        await tx`CREATE UNIQUE INDEX client_links_page_key ON public.client_links (booking_page_id)`
+        throw new Error('put it back')
+      }).catch((error) => { if (error.message !== 'put it back') throw error })
+    })
+
     it('is kept by the server, for its own business, and goes when the business does', async () => {
       const id = await make()
       for (const who of [lea.id, other.id, null]) await expect(as(sql, who, (tx) => tx`SELECT 1 FROM public.client_links`)).rejects.toThrow(/permission denied/)
-      expect(await clientLinksFor(other.account, [lea.page])).toEqual([])
-      expect((await clientLinksFor(lea.account, [lea.page])).map((l) => l.id)).toEqual([id])
+      expect(await clientLinksFor(other.account)).toEqual([])
+      expect(await clientLinksFor(lea.account, other.host)).toEqual([])
+      expect((await clientLinksFor(lea.account, lea.host)).map((l) => l.id)).toEqual([id])
       // A booking outlives the link it was made with.
       const booking = await used(id, '2031-06-03T10:00:00Z')
       await sql`DELETE FROM public.client_links WHERE id = ${id}`

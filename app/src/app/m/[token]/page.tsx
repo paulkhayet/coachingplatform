@@ -42,7 +42,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   // Checking calendars can take a moment, so this is sent on its own once it's known, and the page doesn't wait for it.
   const otherTimes = async () => {
     if (!page) return []
-    const { from, to } = bookingWindow(pageForMoving(page, booking), now)
+    const { from, to } = bookingWindow(page, now)
     const result = await availableStarts(pageForMoving(page, booking), from, to, now, { ignoreBookingId: booking.id, hosts: await bookingHosts(booking), recent: true })
     return result.calendarUnavailable ? [] : result.starts.filter((s) => s.getTime() !== booking.startsAt.getTime()).map((s) => s.toISOString())
   }
@@ -85,7 +85,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
           {!open && (
             <div className="grid justify-items-center gap-4 text-center">
               <p>{accepted ? 'It wasn’t paid for in time, so we’ve stopped holding it for you.' : `${view.hostName} didn’t answer in time, so the request ran out.`}{price ? ' You haven’t been charged.' : ''}</p>
-              <Button asChild><Link href={bookingPath(view.business.slug)}>Choose another time</Link></Button>
+              <Button asChild><Link href={sessions ?? bookingPath(view.business.slug)}>Choose another time</Link></Button>
             </div>
           )}
           {open && <ManageActions cancel={{ label: 'Take back this request', confirm: 'Yes, take it back', action: cancelAsGuest.bind(null, token) }} />}
