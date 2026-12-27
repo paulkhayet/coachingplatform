@@ -5,6 +5,11 @@ import type { EmailMessage } from '@/lib/booking/emails'
 
 // Every business-owned table carries business_id and is protected by row-level security
 // (see drizzle/*_rls.sql). The browser only ever talks to Postgres through those policies.
+//
+// The coaching features are gone (D-136), but their tables and columns are still in the database, so they stay
+// here too: without them, `db:generate` would write a migration that drops them, and production migrates itself.
+// They are coaching_packages, coaching_clients, client_*, family_access, coaching_reservation_locations,
+// coach_pay_rates, intake_settings, inquiries, inquiry_events, and the columns marked D-136 below.
 
 export const memberRole = pgEnum('member_role', ['owner', 'admin', 'coach'])
 export const memberStatus = pgEnum('member_status', ['active', 'invited', 'inactive'])
@@ -19,7 +24,7 @@ export const businesses = pgTable(
     // D-077. `personal`: one person's own scheduling page, made at sign-up (at most one each), named after
     // them. `business`: a named business that can have a team. Set by the server only (column grants).
     kind: text('kind', { enum: ['personal', 'business'] }).notNull().default('business'),
-    // The coaching suite (clients, packages, family portal, intake, coach pay). Off unless turned on.
+    // Left over from the coaching features (D-136), like the three reservation columns below. Nothing reads them.
     coachingEnabled: boolean('coaching_enabled').notNull().default(false),
     // When the business takes bookings at all, for everyone (D-059), in its own time zone. Null = no limit.
     openingHours: jsonb('opening_hours').$type<WeeklyWindow[]>(),
@@ -153,7 +158,7 @@ export const memberships = pgTable(
     // Administrators need explicit delegation for financial actions (P-02).
     financial: boolean('financial').notNull().default(false),
     title: text('title'),
-    // For matching families to coaches (D-074): subjects or tags, and how many clients they take (null = no limit).
+    // Left over from the coaching features (D-136): subjects, and how many clients they take.
     specialties: text('specialties').array().notNull().default(sql`'{}'::text[]`),
     maxClients: integer('max_clients'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -776,6 +781,8 @@ export const bookings = pgTable(
     meetingError: text('meeting_error'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    // Left over from the coaching features (D-136), down to unpaid_cancelled. Only old coaching sessions have a
+    // coaching_client_id, and the app hides or leaves out bookings that do.
     coachingClientId: uuid('coaching_client_id'),
     creditPeriodId: uuid('credit_period_id'),
     creditUnits: integer('credit_units'),
@@ -792,7 +799,7 @@ export const bookings = pgTable(
     // Finances (D-074): when a paid call's money arrived, and Stripe's fee for it (null until fetched).
     paidAt: timestamp('paid_at', { withTimezone: true }),
     stripeFeeCents: integer('stripe_fee_cents'),
-    // A first call booked from an inquiry (D-074). A plain guest booking: no page and no client.
+    // Left over from the coaching features (D-136): a first call booked from an inquiry. Otherwise an ordinary booking.
     inquiryId: uuid('inquiry_id').references((): AnyPgColumn => inquiries.id, { onDelete: 'set null' }),
   },
   (t) => [

@@ -8,7 +8,7 @@ import { INTEGRATIONS_PATH } from '@/lib/settings-paths'
 import type { Workspace } from '@/lib/workspace'
 import { stripe, stripeLivemode } from './server'
 
-// Stripe Connect onboarding for coaching businesses (D-055). Callers check canManagePayments first;
+// Stripe Connect onboarding for people who charge for bookings (D-055). Callers check canManagePayments first;
 // these functions write stripe_accounts with the admin connection because users can't write it.
 
 export const PAYMENTS_PATH = '/app/settings/payments'

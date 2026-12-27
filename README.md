@@ -1,6 +1,8 @@
 # schedulefa.st
 
-Business software for coaching businesses that work with middle school, high school and college students. It covers the whole journey from first inquiry to coaching and follow-up: booking pages, intake, offers and e-signing, payments, scheduling, session credits, family portals, and AI-assisted follow-ups.
+A scheduling tool: people share a link, and others use it to book time with them. It covers event types, availability, Google Calendar, Google Meet and Zoom, payments through the host’s own Stripe account, and teams.
+
+It began as software for coaching businesses. Those features are gone from the app (D-136), but the early planning documents, the prototype and the landing site below still describe them.
 
 ## What's in this repository
 

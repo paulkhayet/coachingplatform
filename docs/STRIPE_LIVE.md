@@ -98,7 +98,7 @@ In [Webhooks](https://dashboard.stripe.com/webhooks), click **Create an event de
 
 **Both were made on 2026-12-26** and are named “1 - Your account” and “2 - Connected accounts”. The app’s own version, `2026-10-28.endive`, is no longer in Stripe’s list. A later release with the same name is safe, because [Stripe only makes breaking changes when the name changes](https://docs.stripe.com/api/versioning).
 
-In the second list, `checkout.session.async_payment_succeeded` is for money that took days to clear (D-131), and `charge.refunded` is how a host on Free gets our 1% back when they refund a guest. The last four are only for coaching packages, which are hidden. Adding them now means nothing is missed if those come back.
+In the second list, `checkout.session.async_payment_succeeded` is for money that took days to clear (D-131), and `charge.refunded` is how a host on Free gets our 1% back when they refund a guest. The last four were only for coaching packages, which are gone (D-136). The app notes them and does nothing, so they can be unticked.
 
 ### Make the live key
 

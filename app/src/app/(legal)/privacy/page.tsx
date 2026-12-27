@@ -152,26 +152,10 @@ export default function PrivacyPage() {
         ask us to correct or delete it, by emailing {email}. Someone you authorize can ask for you. We won’t treat you differently for asking.
       </p>
 
-      <h2>Coaching and tutoring businesses</h2>
-      <p>
-        Some business accounts also use schedulefa.st to keep client records. The business decides what to record, and is responsible for
-        having the right to collect it, including any consent required from a parent or guardian. Those records can include:
-      </p>
-      <ul>
-        <li>clients and their guardians: names, email addresses, phone numbers, how a guardian is related to a client, and the coach assigned;</li>
-        <li>packages, session credits, attendance, and payments recorded as received;</li>
-        <li>files the business uploads, which are private to its staff unless it chooses to share them with the family.</li>
-      </ul>
-      <p>
-        If a business invites a parent or guardian to its family portal, we store their account details and which student they follow. They
-        see only that student, and only what the business allows. Coaches see only the clients assigned to them.
-      </p>
-
       <h2>Children</h2>
       <p>
-        schedulefa.st accounts are for adults, and children under 13 do not use schedulefa.st directly. A coaching or tutoring business may
-        keep records about students who are children, usually as provided by a parent or guardian. A parent or guardian can ask the business,
-        or us, to review or delete a child’s information.
+        schedulefa.st accounts are for adults, and children under 13 do not use schedulefa.st directly. If a booking includes information
+        about a child, such as a name, a parent or guardian can ask the host, or us, to review or delete it.
       </p>
 
       <h2>Changes to this policy</h2>

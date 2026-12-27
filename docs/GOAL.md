@@ -46,7 +46,7 @@ Mark each one `[x]` done, or `[blocked]` with the reason, and add a line on how 
 - **No database changes.** If an item seems to need one, find another way or write it under "Noticed".
 - **Databases:** only the dev Supabase project (`agfwvmihdjmwftbvlefh`), for looking at screens. Never production.
 - **Google's review:** don't change the app's name, logo, or the home page's links to the privacy policy and terms. Keep the wording on the Google Calendar card in Settings → Integrations, and what the home page says the app does. If a button named in `docs/GOOGLE_REVIEW.md` changes, update that file.
-- **Coaching stays hidden.** No coaching words or screens where people can see them, and don't break the coaching code or its tests. Coaching screens can pick up the shared controls, but don't spend time on them.
+- **No coaching.** The coaching code is gone (D-136). No coaching words or screens where people can see them.
 - **Embeds:** booking page changes also have to work in `/embed/…` (D-096), and stay light there.
 - **The host's color** (D-108) keeps working on guest pages and emails, and stays readable.
 - **Speed:** pages don't get slower. No new packages unless an item can't be done without one, no new fonts, and no large pictures.

@@ -146,8 +146,8 @@ export default function TermsPage() {
       <p>
         You can delete your account at any time in <Link href={ACCOUNT_PATH}>Settings → Account</Link>. That cancels bookings still to come,
         tells your guests, ends Pro and any seats you bought, and can’t be undone. If other people depend on the account, for example a
-        team, clients or guests who have already paid, that page tells you what to sort out first. If you’re on someone else’s team, you
-        leave it, and it keeps the bookings you hosted, without your name or email address.
+        team or guests who have already paid, that page tells you what to sort out first. If you’re on someone else’s team, you leave it,
+        and it keeps the bookings you hosted, without your name or email address.
       </p>
       <p>
         We may suspend or close accounts that break these terms. Unless it’s urgent or the law prevents it, we will tell you why and give you

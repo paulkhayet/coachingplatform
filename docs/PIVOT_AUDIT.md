@@ -12,6 +12,7 @@
 - **2026-12-24: steps 1 to 6 deployed** (commit `bcb7d97`).
 - **2026-12-24: coaching turned off everywhere (D-085), deployed** (commit `f8f9c2a`). It was still on for businesses from before the pivot.
 - **2026-12-24: team seats built (D-086), not deployed.** Teams pay once: $49 for the first person, $39 for each one after. Solo and the monthly plans are gone, and paid bookings moved into Pro. Seats bought, added and refunded on dev in Stripe’s test mode, with real webhooks. The landing page now has a section and a price for teams, and lists paid bookings under Pro. Its Team button leads to a “Set up your team” screen after sign-up, tried on dev with a new account.
+- **2026-12-26: coaching code removed (D-136), not deployed.** Its tables and columns are still in the database, for a later migration.
 
 ## Context
 
