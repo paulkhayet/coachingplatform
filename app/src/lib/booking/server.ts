@@ -62,6 +62,8 @@ const MAX_UPCOMING_PER_GUEST = 3
 /** Stripe Checkout sessions last at least 30 minutes; hold the time a little longer than that. */
 const CHECKOUT_MINUTES = 30
 const HOLD_MINUTES = CHECKOUT_MINUTES + 2
+/** Ways of paying that take days to clear. The time is only held for half an hour, so guests can't use them (D-131). */
+const SLOW_PAYMENTS = ['us_bank_account', 'acss_debit', 'customer_balance']
 
 // ── Manage links ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -772,6 +774,7 @@ async function createCheckout(b: { id: string; businessId: string; account: stri
       line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: b.priceCents, product_data: { name: b.name, description: `${b.businessName} · ${b.minutes} minutes` } } }],
       metadata: { booking_id: b.id },
       payment_intent_data: { metadata: { booking_id: b.id }, ...(fee ? { application_fee_amount: fee } : {}) },
+      excluded_payment_method_types: SLOW_PAYMENTS,
       success_url: back.success,
       cancel_url: back.cancel,
       expires_at: Math.floor(until.getTime() / 1000),

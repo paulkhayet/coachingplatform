@@ -960,6 +960,36 @@ describe.skipIf(!DB_URL)('scheduler', () => {
         expect(outside.returnFee).toHaveBeenCalledOnce()
       })
     })
+
+    describe('money that takes days to clear (D-131)', () => {
+      const checkout = (id: string, type: string, payment_status: string) => processStripeEvent({ id, type, account: 'acct_fay', livemode: false, created: 1_900_000_000,
+        data: { object: { id: 'cs_embed', mode: 'payment', payment_status, payment_intent: 'pi_slow', metadata: {} } } } as never)
+
+      it('isn’t offered to guests, because their time is only held for half an hour', async () => {
+        await pay(4550)
+        expect(outside.checkout.mock.lastCall![0]).toMatchObject({ excluded_payment_method_types: expect.arrayContaining(['us_bank_account']) })
+      })
+
+      it('books the time if it’s still held when the money arrives', async () => {
+        const { id } = await pay(4550)
+        await checkout('evt_slow_done', 'checkout.session.completed', 'unpaid')
+        expect(await saved(id)).toMatchObject({ status: 'pending_payment', payment_status: 'pending' })
+        await checkout('evt_slow_paid', 'checkout.session.async_payment_succeeded', 'paid')
+        expect(await saved(id)).toMatchObject({ status: 'confirmed', payment_status: 'paid', stripe_payment_intent_id: 'pi_slow' })
+        expect(outside.refund).not.toHaveBeenCalled()
+      })
+
+      it('gives the money back, once, if the time has gone', async () => {
+        const { id } = await pay(4550)
+        await checkout('evt_late_done', 'checkout.session.completed', 'unpaid')
+        await releaseHold(id)
+        await checkout('evt_late_paid', 'checkout.session.async_payment_succeeded', 'paid')
+        await checkout('evt_late_paid', 'checkout.session.async_payment_succeeded', 'paid')
+        expect(await saved(id)).toMatchObject({ status: 'expired', payment_status: 'refunded' })
+        expect(outside.refund).toHaveBeenCalledOnce()
+        expect(outside.refund.mock.lastCall).toEqual([{ payment_intent: 'pi_slow', metadata: { booking_id: id } }, { stripeAccount: 'acct_fay', idempotencyKey: `refund:${id}` }])
+      })
+    })
   })
 
   describe('going live with Stripe (D-122)', () => {

@@ -1,16 +1,24 @@
 # Google approval: video script and form answers
 
-Google has to approve schedulefa.st before everyone can connect Google Calendar and Google Meet. Checked on Google Cloud on 2026-12-24.
+Google has to approve schedulefa.st before everyone can connect Google Calendar and Google Meet. **Submitted on 2026-12-26, and under review.**
 
 | What Google needs | Where it stands |
 |---|---|
 | App published, branding verified, home page, privacy and terms links | Done |
 | Permissions listed on Google match the ones the app asks for | Done. Only one needs approval: adding, changing and deleting events on calendars the person owns |
-| Why we need it | Written, but out of date. New text below |
-| Demo video | **To record** |
-| Submit | After the video |
+| Why we need it | Done. The new text below was sent |
+| Demo video | Done, unlisted on YouTube. The link is on Google Cloud, not here, because this project is public and the video shows private details. It doesn’t show a busy time blocking a booking, so Google may ask for that |
+| Submit | Done on 2026-12-26 |
 
-Google says this review can take up to 10 days. Questions come by email to the address on the Branding page, so watch for them.
+Google says the review can take up to 4 to 6 weeks, and to expect its first email within 3 to 5 days. Questions come to the contact address on the Branding page, so watch for them. Progress is on Google Cloud, under Verification Center.
+
+While it’s under review:
+
+- Leave the app’s name, logo, links, permissions and publishing status on Google Cloud alone.
+- Avoid visible changes to sign-in, the Google Calendar card in Settings and booking pages, because Google compares the video with the live site.
+- Keep the video up. Make it private once Google approves.
+
+The two sections about recording are kept in case Google asks for another video.
 
 ## Before you record
 

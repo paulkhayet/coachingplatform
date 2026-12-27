@@ -61,7 +61,9 @@ async function applyEvent(tx: Tx, event: Stripe.Event): Promise<AfterCommit> {
       if (event.account) await applyPackageSubscription(tx, event.data.object)
       return
     }
-    case 'checkout.session.completed': {
+    case 'checkout.session.completed':
+    // The same, for money that took days to clear. A booking whose time has gone by then is refunded (D-131).
+    case 'checkout.session.async_payment_succeeded': {
       const session = event.data.object
       // A family paid for a package on the business's account (D-076).
       if (event.account && session.metadata?.kind === PACKAGE_METADATA_KIND) return applyPackageCheckout(tx, session, event.account)

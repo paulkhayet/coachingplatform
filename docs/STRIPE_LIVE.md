@@ -9,28 +9,28 @@ Two things use Stripe:
 
 | Step | Who | When |
 |---|---|---|
-| 1. Verify the business | You | Now |
-| 2. Finish the Connect setup | You | Now |
+| 1. Verify the business | You | Done. Checked 2026-12-26 |
+| 2. Finish the Connect setup | You | One acknowledgement left, and the icon |
 | 3. Put the test-connection fix on the live site | Claude | Done 2026-12-25 |
-| 4. Switch the site to live | You, with Claude | Once Stripe approves steps 1 and 2 |
+| 4. Switch the site to live | You, with Claude | Next |
 | 5. Check it works | Both | Straight after step 4 |
 
 **Never paste a key or signing secret into a chat, an email or a file in this project.** They go from Stripe straight into Vercel. The code on GitHub is public.
 
 ## 1. Verify the business
 
-Our notes from 2026-11-06 say an identity document and a final confirmation were still missing. Stripe shows what’s left today.
+**Done.** On 2026-12-26 Stripe’s account status showed payments and payouts active, with nothing left to complete.
 
-- [ ] Open [Stripe’s verification page](https://dashboard.stripe.com/account/onboarding) and finish everything it asks for. Have ready:
+- [x] Open [Stripe’s verification page](https://dashboard.stripe.com/account/onboarding) and finish everything it asks for. Have ready:
   - your ID
   - your tax number (your SSN, or an EIN if you have a company)
   - the bank account for payouts
-- [ ] Check the country is right. Stripe doesn’t let you change it afterwards.
-- [ ] In [public details](https://dashboard.stripe.com/settings/public), check what customers will see:
+- [x] Check the country is right. Stripe doesn’t let you change it afterwards.
+- [x] In [public details](https://dashboard.stripe.com/settings/public), check what customers will see:
   - the name is schedulefa.st, with nothing left from findatime.org
   - the website is https://www.schedulefa.st
   - the name on card statements is one people will recognize, like SCHEDULEFA.ST
-  - you’re happy for the support email, phone and address to be public, because receipts can show them. Look twice if it’s your home address.
+  - you’re happy for the support email, phone and address to be public, because receipts can show them. Look twice if it’s your home address. **A street address and phone number are filled in, so check you’re happy with both.**
 - [ ] Turn on two-step sign-in in [personal details](https://dashboard.stripe.com/settings/user). Stripe recommends a passkey.
 
 If Stripe asks what you sell, you can use this:
@@ -39,14 +39,16 @@ If Stripe asks what you sell, you can use this:
 
 ## 2. Finish the Connect setup
 
-This lets hosts charge for bookings. It was turned on in test mode on 2026-11-06.
+This lets hosts charge for bookings. The answers in Stripe’s [platform profile](https://dashboard.stripe.com/settings/connect/platform-profile) match the app: hosts collect payments directly, and Stripe collects its own fees and covers negative balances.
 
-- [ ] Open [Connect settings](https://dashboard.stripe.com/settings/connect) in live mode and finish anything still open. If it asks how our setup works:
+- [ ] On that page, open **Acknowledge** next to “Negative balance liability acknowledgement”, read it, and accept it if you agree. Without it, Stripe may not let hosts connect in live mode. The one for “Ongoing seller compliance” is optional.
+
+- [x] Open [Connect settings](https://dashboard.stripe.com/settings/connect) in live mode and finish anything still open. If it asks how our setup works:
   - hosts have their own full Stripe accounts and use Stripe’s own dashboard
   - guests pay the host directly, and the host is the seller
   - Stripe collects hosts’ details on its own pages, and covers losses from hosts who can’t pay
   - hosts pay Stripe’s fees. We add a 1% application fee for hosts on Free, and none for Pro or Team
-- [ ] Check that the name, icon and color there are schedulefa.st’s. Hosts see them while they connect.
+- [ ] Replace the icon in [Branding](https://dashboard.stripe.com/settings/branding). It’s still an old one with two arrows. Use `app/public/brand/app-icon-512.png`. The name and color are already right. Customers see the icon when they pay, and hosts when they connect.
 
 Selling Pro and Team doesn’t depend on this step. If step 1 is approved first, we can go live and let paid bookings follow.
 
@@ -86,6 +88,7 @@ In [Webhooks](https://dashboard.stripe.com/webhooks), click **Create an event de
   - `account.updated`
   - `account.application.deauthorized`
   - `checkout.session.completed`
+  - `checkout.session.async_payment_succeeded`
   - `checkout.session.expired`
   - `charge.refunded`
   - `invoice.paid`
@@ -93,7 +96,7 @@ In [Webhooks](https://dashboard.stripe.com/webhooks), click **Create an event de
   - `customer.subscription.updated`
   - `customer.subscription.deleted`
 
-In the second list, `charge.refunded` is how a host on Free gets our 1% back when they refund a guest. The last four are only for coaching packages, which are hidden. Adding them now means nothing is missed if those come back.
+In the second list, `checkout.session.async_payment_succeeded` is for money that took days to clear (D-131), and `charge.refunded` is how a host on Free gets our 1% back when they refund a guest. The last four are only for coaching packages, which are hidden. Adding them now means nothing is missed if those come back.
 
 ### Make the live key
 
