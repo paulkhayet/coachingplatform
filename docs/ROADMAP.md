@@ -57,8 +57,9 @@ How we get from the prototype to a pilot-ready product. It follows the decisions
 - [x] Make email links work in any browser, in Supabase → Authentication → Emails → Templates (founder; dev and prod). The default links fail with the "link" error if opened in a different browser than the one used to sign up:
   - Confirm signup: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next=/onboarding`
   - Magic Link: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`
-- [ ] Do the same for the password reset email (D-084; founder; dev and prod):
+- [ ] Do the same for the password reset email (D-084; founder; prod done 2026-12-26, dev still to do):
   - Reset password: `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`
+- [x] Paste the designed account emails into Supabase (D-132; prod, 2026-12-26). Steps in [emails/README.md](emails/README.md)
 - [x] Connect the repository to Vercel (root directory `app`), add the environment variables and the www.schedulefa.st domain (founder)
 - [x] Sign up end to end on the live site with Google (sign in, create a business, Team page)
 

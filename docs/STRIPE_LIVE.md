@@ -12,8 +12,8 @@ Two things use Stripe:
 | 1. Verify the business | You | Done. Checked 2026-12-26 |
 | 2. Finish the Connect setup | You | One acknowledgement left, and the icon |
 | 3. Put the test-connection fix on the live site | Claude | Done 2026-12-25 |
-| 4. Switch the site to live | You, with Claude | Next |
-| 5. Check it works | Both | Straight after step 4 |
+| 4. Switch the site to live | You, with Claude | Done 2026-12-26, except moving Vercel to Pro |
+| 5. Check it works | Both | Buying works. Hosts connecting and a real card aren’t tested yet |
 
 **Never paste a key or signing secret into a chat, an email or a file in this project.** They go from Stripe straight into Vercel. The code on GitHub is public.
 
@@ -77,14 +77,14 @@ In [Webhooks](https://dashboard.stripe.com/webhooks), click **Create an event de
 |---|---|---|
 | Listen to | **Your account** | **Connected accounts** |
 | Payload format | **Snapshot** (not Thin) | **Snapshot** (not Thin) |
-| API version | `2026-10-28.endive` | `2026-10-28.endive` |
+| API version | `2026-12-16.endive` | `2026-12-16.endive` |
 | Destination type | Webhook endpoint | Webhook endpoint |
 | Its secret goes in | `STRIPE_PLATFORM_WEBHOOK_SECRET` | `STRIPE_WEBHOOK_SECRET` |
 
-- [ ] **First: Your account.** Choose these events:
+- [x] **First: Your account.** Choose these events:
   - `checkout.session.completed`
   - `charge.refunded`
-- [ ] **Second: Connected accounts.** Choose these events:
+- [x] **Second: Connected accounts.** Choose these events:
   - `account.updated`
   - `account.application.deauthorized`
   - `checkout.session.completed`
@@ -96,18 +96,24 @@ In [Webhooks](https://dashboard.stripe.com/webhooks), click **Create an event de
   - `customer.subscription.updated`
   - `customer.subscription.deleted`
 
+**Both were made on 2026-12-26** and are named “1 - Your account” and “2 - Connected accounts”. The app’s own version, `2026-10-28.endive`, is no longer in Stripe’s list. A later release with the same name is safe, because [Stripe only makes breaking changes when the name changes](https://docs.stripe.com/api/versioning).
+
 In the second list, `checkout.session.async_payment_succeeded` is for money that took days to clear (D-131), and `charge.refunded` is how a host on Free gets our 1% back when they refund a guest. The last four are only for coaching packages, which are hidden. Adding them now means nothing is missed if those come back.
 
 ### Make the live key
 
-- [ ] In [API keys](https://dashboard.stripe.com/apikeys), click **Create secret key**, choose that you’re building your own integration, and give it full access. Name it “schedulefa.st production”.
-- [ ] Stripe shows the key **once**. Keep that page open until it’s saved in Vercel.
+- [x] In [API keys](https://dashboard.stripe.com/apikeys), click **Create secret key**, choose that you’re building your own integration, and give it full access. Name it “schedulefa.st production”.
+- [x] Stripe shows the key **once**. Keep that page open until it’s saved in Vercel.
 
 Stripe prefers keys with fewer permissions. Full access is the simplest start, because a missing permission would only show up when somebody’s payment failed.
 
+### Move Vercel to its Pro plan
+
+- [ ] The site is on Vercel’s free Hobby plan, which [Vercel’s terms](https://vercel.com/legal/terms) limit to personal or non-commercial use. They also let Vercel take down a Hobby site without notice. Upgrade in Vercel → Settings → Billing before the first real sale. It was $20 a month on 2026-12-26.
+
 ### Put all three in Vercel
 
-- [ ] In the Vercel project, go to Settings → Environment Variables. For **Production only**, set:
+- [x] In the Vercel project, go to Settings → Environment Variables. For **Production only**, set:
 
   | Name | Value |
   |---|---|
@@ -115,20 +121,21 @@ Stripe prefers keys with fewer permissions. Full access is the simplest start, b
   | `STRIPE_PLATFORM_WEBHOOK_SECRET` | the first webhook’s secret (**Reveal secret** on its page, starts with `whsec_`) |
   | `STRIPE_WEBHOOK_SECRET` | the second webhook’s secret |
 
-- [ ] If a variable covers Preview as well as Production, don’t overwrite it. Untick Production on the old one, then add a new one for Production. Test copies of the site have to stay in test mode.
-- [ ] Change all three before redeploying. A live key with an old secret means Stripe’s updates are refused.
-- [ ] Redeploy Production. Nothing changes until you do.
+  On 2026-12-26 all three covered Production only, so their values can simply be replaced (**⋯** → **Edit**).
+- [x] If a variable covers Preview as well as Production, don’t overwrite it. Untick Production on the old one, then add a new one for Production. Test copies of the site have to stay in test mode.
+- [x] Change all three before redeploying. A live key with an old secret means Stripe’s updates are refused.
+- [x] Redeploy Production. Nothing changes until you do.
 
 ## 5. Check it works
 
 **Don’t buy it with your own card to test it.** Stripe’s terms don’t allow test purchases with real cards. A code that makes it free tests nearly all of it.
 
-- [ ] **It’s live.** In schedulefa.st, open Settings → Plan. The “Test mode” label is gone.
-- [ ] **Buying works.**
+- [x] **It’s live.** In schedulefa.st, open Settings → Plan. The “Test mode” label is gone. On 2026-12-26 it was, and **Get Pro** opened a live payment page for $49.
+- [x] **Buying works.** Done on 2026-12-26 with a code that could only be used once.
   1. In Stripe’s live mode, create a coupon for 100% off, with a promotion code that can be used once.
   2. In a personal account on Free, click **Get Pro**, enter the code and finish.
   3. The Plan page should say Pro is on.
-- [ ] **Stripe can reach us.** In Webhooks, open the “Your account” one. The purchase should show as delivered, with a 200 response. Do this even if Pro turned on, because the app also checks for itself when you come back from paying.
+- [x] **Stripe can reach us.** The “Your account” webhook answered 200 on 2026-12-26. “Connected accounts” gets its first event when a host connects Stripe, so check it then. In Webhooks, open the “Your account” one. The purchase should show as delivered, with a 200 response. Do this even if Pro turned on, because the app also checks for itself when you come back from paying.
 - [ ] **Hosts can connect.** In an account with Pro or Team, open Settings → Integrations and click **Connect Stripe**. This asks for real business details, so use a business that will really take payments. It should end at “Ready to take payments”, and the note about a test account should be gone.
 - [ ] **Watch the first real sale.** The free code doesn’t test a real card charge, a receipt or a refund. When the first sale comes in, check that the payment is in Stripe and the buyer has their plan.
 

@@ -1,11 +1,12 @@
 import { shades } from '@/lib/brand-color'
+import { homeUrl } from '@/lib/env'
 
 // How every email looks (D-118): like the booking pages, in the host's color when it has one. Mail apps don't
 // agree on much, so the styles are written on each element and the layout is made of tables. The <style> block
 // only adds what some apps support: our dark colors, and no box around the message on a phone. Apps that turn
 // an email dark by themselves can, because every text says its own color and sits on a background that does too.
 
-/** Who an email is from: the business's logo (or its name, without one) heads the message. */
+/** Who an email is from: the business's logo (or its name, without one) heads the message. Without a brand it's from us. */
 export interface Brand {
   name: string
   logoUrl?: string | null
@@ -65,7 +66,10 @@ export function letterHtml({ heading, paragraphs, details = [], action, footer, 
   // The picture has a name of its own when pictures are blocked, and a white back in the dark.
   const from = brand?.logoUrl
     ? `<img src="${esc(brand.logoUrl)}" alt="${esc(brand.name)}" height="44" class="logo" style="display:block;height:44px;width:auto;max-width:200px;border:0;object-fit:contain;${FONT};font-size:15px;font-weight:600;color:${LIGHT.text}">`
-    : `<p class="tx" style="margin:0;font-size:15px;line-height:1.4;font-weight:600;color:${LIGHT.text}">${esc(brand?.name ?? 'schedulefa.st')}</p>`
+    : brand
+      ? `<p class="tx" style="margin:0;font-size:15px;line-height:1.4;font-weight:600;color:${LIGHT.text}">${esc(brand.name)}</p>`
+      // Our icon has a back of its own, so it shows on light and dark.
+      : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="28" valign="middle"><img src="${homeUrl}/brand/app-icon-512.png" alt="" width="28" height="28" style="display:block;width:28px;height:28px;border:0"></td><td class="tx" valign="middle" style="padding-left:9px;font-size:16px;line-height:28px;font-weight:600;letter-spacing:-0.01em;color:${LIGHT.text}">schedulefa.st</td></tr></table>`
 
   const leaf = time?.[2] ? (({ start, end, timeZone }) => {
     const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone, ...options }).format(start)
