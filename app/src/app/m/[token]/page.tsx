@@ -9,6 +9,7 @@ import { MeetingDetail } from '@/components/booking/meeting-detail'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { availableStarts, bookingHosts, bookingIdFromToken, bookingView, bookingWindow, pageForMoving, syncCheckout } from '@/lib/booking/server'
+import { clientLinkUrl } from '@/lib/booking/client-links'
 import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor, guestMeetingDetail } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange, refundOnCancel } from '@/lib/booking/policy'
@@ -41,7 +42,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   // Checking calendars can take a moment, so this is sent on its own once it's known, and the page doesn't wait for it.
   const otherTimes = async () => {
     if (!page) return []
-    const { from, to } = bookingWindow(page, now)
+    const { from, to } = bookingWindow(pageForMoving(page, booking), now)
     const result = await availableStarts(pageForMoving(page, booking), from, to, now, { ignoreBookingId: booking.id, hosts: await bookingHosts(booking), recent: true })
     return result.calendarUnavailable ? [] : result.starts.filter((s) => s.getTime() !== booking.startsAt.getTime()).map((s) => s.toISOString())
   }
@@ -59,7 +60,9 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   const price = booking.priceCents ? formatCents(booking.priceCents) : undefined
 
   const time = <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
-  const back = <Link href={bookingPath(view.business.slug)} className="text-muted-foreground hover:text-foreground justify-self-center text-center text-sm break-words hover:underline">{view.business.name}</Link>
+  // With a client link (D-137), that's where they book, and where a cancelled session is waiting.
+  const sessions = booking.clientLinkId ? clientLinkUrl(booking.clientLinkId) : undefined
+  const back = <Link href={sessions ?? bookingPath(view.business.slug)} className="text-muted-foreground hover:text-foreground justify-self-center text-center text-sm break-words hover:underline">{sessions ? 'All your sessions' : view.business.name}</Link>
 
   // Not a booking yet (D-105): the host hasn't answered, or they've accepted and it isn't paid for.
   if (booking.needsApproval && (booking.status === 'requested' || booking.status === 'pending_payment' || booking.status === 'expired')) {
@@ -115,7 +118,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
           {changeable && booking.guestInvite !== 'google' && <AddToCalendar booking={booking} hostName={view.hostName} location={guestMeetingDetail(booking, view.hostName)} fileUrl={`/m/${token}/calendar.ics`} />}
         </Details>
         {!changeable && booking.status === 'confirmed' && <p className="text-muted-foreground text-center">This has started or finished, so it can’t be changed here.</p>}
-        {cancelled && <Button asChild variant="outline" className="justify-self-center"><Link href={bookingPath(view.business.slug)}>Choose another time</Link></Button>}
+        {cancelled && <Button asChild variant="outline" className="justify-self-center"><Link href={sessions ?? bookingPath(view.business.slug)}>Choose another time</Link></Button>}
         {changeable && (
           <ManageActions
             move={only ? undefined : { starts: otherTimes(), note: paid ? 'There’s no extra charge.' : undefined, action: rescheduleAsGuest.bind(null, token) }}

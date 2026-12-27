@@ -21,6 +21,7 @@ describe('what folded settings say', () => {
     expect(guestsSummary({ places: '', others: false, accepts: null })).toBe('One guest at a time, booked right away')
     expect(guestsSummary({ places: '', others: true, accepts: 'you accept' })).toBe('One guest, who can bring others, you accept each booking')
     expect(guestsSummary({ places: '12', others: false, accepts: null })).toBe('Up to 12 guests at a time')
+    expect(guestsSummary({ places: '', others: false, accepts: null, listed: false })).toBe('One guest at a time, booked right away, hidden from your booking page')
   })
   it('price', () => {
     expect(priceSummary([''], '24')).toBe('Free')

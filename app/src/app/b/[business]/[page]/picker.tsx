@@ -72,7 +72,7 @@ export interface LengthChoice {
   starts: string[]
 }
 
-export function BookingFlow({ info, details, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, notice, embedded, action }: {
+export function BookingFlow({ info, details, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, client, notice, embedded, action }: {
   /** Who it's with and what it's called. */
   info: React.ReactNode
   /** The rest of what there is to know. Phones leave it out once a time is chosen. */
@@ -90,6 +90,8 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
   asks?: boolean
   /** The guest's details, if the link had them (D-107). */
   prefill: Prefill
+  /** Who it's for, when they came with a client link (D-137): they aren't asked, and can't change it. */
+  client?: { name: string; phone?: string }
   /** Shown above the calendar, e.g. "payment wasn't completed". */
   notice?: React.ReactNode
   embedded: boolean
@@ -186,6 +188,7 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
           askPhone={askPhone}
           asks={asks}
           prefill={prefill}
+          client={client}
           priceLabel={priceLabel}
           onBack={() => setChosen(null)}
         />
@@ -212,7 +215,10 @@ function LengthPicker({ lengths, value, onChange }: { lengths: LengthChoice[]; v
   )
 }
 
-function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askOthers, askPhone, asks, prefill, priceLabel, onBack }: {
+/** Most people start by typing their name. Someone with a client link has nothing to type, so they start from the heading. */
+const focusOn = (el: HTMLElement | null) => el?.focus({ preventScroll: true })
+
+function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askOthers, askPhone, asks, prefill, client, priceLabel, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
@@ -227,6 +233,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
   askPhone: boolean
   asks: boolean
   prefill: Prefill
+  client?: { name: string; phone?: string }
   priceLabel?: string
   onBack: () => void
 }) {
@@ -249,7 +256,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
     <form ref={form} action={formAction} className="animate-in fade-in grid max-w-lg gap-5 duration-150" noValidate>
       <div className="-ml-2.5 flex items-center gap-1">
         <Button type="button" variant="ghost" size="icon" aria-label="Back to the times" onClick={onBack}><ArrowLeft /></Button>
-        <h2 className="text-lg font-semibold tracking-tight">Enter details</h2>
+        <h2 ref={client && focusOn} tabIndex={client && -1} className="text-lg font-semibold tracking-tight outline-none">{client ? 'Confirm your booking' : 'Enter details'}</h2>
       </div>
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <input type="hidden" name="start" value={chosen} />
@@ -257,8 +264,10 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
       <input type="hidden" name="timezone" value={tz} />
       {/* Hidden from people; bots that fill every field are rejected. */}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
-      <TextField id="name" label="Your name" autoComplete="name" defaultValue={state.values ? val('name') : prefill.name} error={e.name} autoFocus />
-      <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values ? val('email') : prefill.email} error={e.email} hint={asks ? 'We’ll email you here when the host answers.' : 'Your confirmation and calendar invitation go here.'} />
+      {client ? <p className="text-sm break-words">You’re booking as <span className="font-medium">{client.name}</span>. The confirmation goes to the email address your link was made for.</p> : <>
+        <TextField id="name" label="Your name" autoComplete="name" defaultValue={state.values ? val('name') : prefill.name} error={e.name} autoFocus />
+        <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values ? val('email') : prefill.email} error={e.email} hint={asks ? 'We’ll email you here when the host answers.' : 'Your confirmation and calendar invitation go here.'} />
+      </>}
       {askOthers && (bringing ? (
         <Field id="others" label="Who else is coming?" optional error={e.others} hint={<>Up to {MAX_OTHERS} email addresses. We’ll send them the invitation{asks ? ' once the host accepts,' : ''} and any changes.</>}>
           <Textarea id="others" name="others" rows={2} maxLength={600} autoCapitalize="none" spellCheck={false} placeholder="sam@example.com, alex@example.com" defaultValue={val('others')} aria-invalid={e.others ? true : undefined} aria-describedby="others-note" />
@@ -266,7 +275,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
       ) : (
         <Button type="button" variant="ghost" size="sm" className="text-primary -mt-2 -ml-2.5 justify-self-start" onClick={() => setBringing(true)}><Plus aria-hidden="true" /> Bring others</Button>
       ))}
-      {askPhone && <TextField id="phone" label="Phone number" type="tel" autoComplete="tel" maxLength={40} defaultValue={val('phone')} error={e.phone} hint="For the call. Add your country code if you’re in another country." />}
+      {askPhone && <TextField id="phone" label="Phone number" type="tel" autoComplete="tel" maxLength={40} defaultValue={state.values ? val('phone') : client?.phone} error={e.phone} hint="For the call. Add your country code if you’re in another country." />}
       {questions.map((q) => {
         const field = `q_${q.id}`
         const wrong = { 'aria-invalid': e[field] ? true : undefined, 'aria-describedby': e[field] ? `${field}-note` : undefined }

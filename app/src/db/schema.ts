@@ -656,6 +656,8 @@ export const bookingPages = pgTable(
     /** When guests are reminded, in minutes before it starts, and the host's own words in the email (D-104). Null is a day before; empty is never. */
     reminders: integer('reminders').array(),
     reminderNote: text('reminder_note'),
+    /** Left off its owner's public page (D-137). Its own link still works. */
+    unlisted: boolean('unlisted').notNull().default(false),
     // Put away by its owner (D-082): off, and out of the way, but its bookings and link are kept.
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -703,6 +705,42 @@ export const oldPageLinks = pgTable('old_page_links', {
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.businessId, t.slug] }), index('old_page_links_page_idx').on(t.bookingPageId)])
 
+/**
+ * A private link that books an event type a set number of times, for one person (D-137), at /c/<token>. Sessions booked
+ * with it are free and need no approval: the host has sorted that out with them. How many are used is counted from its
+ * bookings, never stored. Server-only: no API access.
+ */
+export const clientLinks = pgTable(
+  'client_links',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'cascade' }),
+    bookingPageId: uuid('booking_page_id')
+      .notNull()
+      .references(() => bookingPages.id, { onDelete: 'cascade' }),
+    guestName: text('guest_name').notNull(),
+    guestEmail: text('guest_email').notNull(),
+    sessions: integer('sessions').notNull(),
+    /** How long each session is, where the event type has several lengths. Null follows the event type. */
+    minutes: integer('minutes'),
+    createdBy: uuid('created_by').references(() => profiles.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Turned off: nothing more can be booked with it. */
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('client_links_business_idx').on(t.businessId, t.createdAt),
+    index('client_links_page_idx').on(t.bookingPageId),
+    index('client_links_created_by_idx').on(t.createdBy),
+    check('client_links_sessions', sql`${t.sessions} between 1 and 100`),
+    check('client_links_minutes', sql`${t.minutes} is null or ${t.minutes} between 5 and 480`),
+    check('client_links_guest_name_length', sql`char_length(${t.guestName}) between 1 and 120`),
+    check('client_links_guest_email_length', sql`char_length(${t.guestEmail}) between 3 and 254`),
+  ],
+)
+
 /** A booked call. The database refuses overlapping confirmed bookings for the same host (see migration). */
 export const bookings = pgTable(
   'bookings',
@@ -739,6 +777,8 @@ export const bookings = pgTable(
     needsApproval: boolean('needs_approval').notNull().default(false),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     lapseToldAt: timestamp('lapse_told_at', { withTimezone: true }),
+    // Booked with a client link (D-137), which this uses up one session of for as long as it's confirmed.
+    clientLinkId: uuid('client_link_id').references((): AnyPgColumn => clientLinks.id, { onDelete: 'set null' }),
     // Who booked it for the guest, when they didn't do it themselves (D-106).
     addedBy: uuid('added_by').references(() => profiles.id, { onDelete: 'set null' }),
     paymentStatus: text('payment_status', { enum: PAYMENT_STATUSES }).notNull().default('not_required'),
@@ -814,6 +854,7 @@ export const bookings = pgTable(
     uniqueIndex('bookings_checkout_session_key').on(t.stripeCheckoutSessionId),
     check('bookings_status', sql`${t.status} in ('requested', 'pending_payment', 'confirmed', 'cancelled', 'expired')`),
     check('bookings_request', sql`${t.status} <> 'requested' or (${t.needsApproval} and ${t.holdExpiresAt} is not null and ${t.places} is null and ${t.sessionId} is null and ${t.coachingClientId} is null)`),
+    index('bookings_client_link_idx').on(t.clientLinkId).where(sql`${t.clientLinkId} is not null`),
     index('bookings_added_by_idx').on(t.addedBy).where(sql`${t.addedBy} is not null`),
     index('bookings_lapsed_requests_idx').on(t.holdExpiresAt).where(sql`${t.status} = 'expired' and ${t.needsApproval} and ${t.lapseToldAt} is null and ${t.mainBookingId} is null`),
     check('bookings_payment_status', sql`${t.paymentStatus} in ('not_required', 'pending', 'paid', 'refunded', 'refund_failed')`),

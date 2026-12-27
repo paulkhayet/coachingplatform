@@ -57,6 +57,8 @@ export interface PlanLimits {
   reminders: boolean
   /** Event types where guests choose from several lengths (D-100). */
   severalLengths: boolean
+  /** Links with a set number of sessions for one client (D-137). */
+  clientLinks: boolean
   /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
   hideBranding: boolean
   /** The host's own color on booking pages, embeds and guest emails (D-108). */
@@ -65,8 +67,8 @@ export interface PlanLimits {
 
 /** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
 export function planLimits(plan: PlanId, seats = 1): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, severalLengths: false, hideBranding: false, brandColor: false }
-  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, hideBranding: true, brandColor: true }
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, severalLengths: false, clientLinks: false, hideBranding: false, brandColor: false }
+  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, clientLinks: true, hideBranding: true, brandColor: true }
 }
 
 /** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
@@ -79,6 +81,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
+    { feature: 'Client links, good for a set number of sessions', free: 'No', paid: 'Yes, as many as you like' },
     { feature: 'Your own color on booking pages and emails', free: 'No', paid: 'Yes' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
   ]
@@ -89,6 +92,7 @@ const BLOCKED = {
   bookingPages: ['The free plan includes one active event type.', 'Turn any others off,'],
   reminders: ['Reminder emails are part of {plan}.', 'Leave them as they were to save,'],
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
+  clientLinks: ['Client links are part of {plan}.', ''],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
   brandColor: ['Your own color is part of {plan}.', ''],
   people: ['Adding people is part of {plan}.', ''],

@@ -24,6 +24,9 @@ export const LIMITS = {
   hostMovesPerBooking: { max: 10, seconds: DAY },
   /** Guests one person books in themselves (D-106). Each of them gets emails. */
   addedPerPerson: { max: 100, seconds: DAY },
+  /** Booking attempts with one client link (D-137), and how many of those links one person makes or sends again. */
+  bookingsPerClientLink: { max: 40, seconds: DAY },
+  clientLinksPerPerson: { max: 50, seconds: DAY },
   /** People that guests on one internet address add to their bookings (D-101). Each of them gets emails they didn't ask for. */
   othersPerAddress: { max: 20, seconds: DAY },
   /** The same for one page, however many addresses it comes from. */

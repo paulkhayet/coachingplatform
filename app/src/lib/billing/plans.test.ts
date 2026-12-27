@@ -3,11 +3,11 @@ import { FREE_FEE_PERCENT, MAX_TEAM_SEATS, PRO, TEAM, chosenSeats, feeCents, pla
 
 describe('plans', () => {
   it('limits Free to one person and one event type, and keeps 1% of payments (D-124)', () => {
-    expect(planLimits('free')).toEqual({ people: 1, bookingPages: 1, feePercent: 1, zoom: false, reminders: false, severalLengths: false, hideBranding: false, brandColor: false })
+    expect(planLimits('free')).toEqual({ people: 1, bookingPages: 1, feePercent: 1, zoom: false, reminders: false, severalLengths: false, clientLinks: false, hideBranding: false, brandColor: false })
   })
 
   it('gives Pro and Team the same things, and Team its people too (D-086)', () => {
-    const paid = { bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, hideBranding: true, brandColor: true }
+    const paid = { bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, clientLinks: true, hideBranding: true, brandColor: true }
     expect(planLimits('pro')).toEqual({ ...paid, people: 1 })
     expect(planLimits('team', 4)).toEqual({ ...paid, people: 4 })
     expect(planLimits('team', 0).people).toBe(1)
@@ -49,7 +49,7 @@ describe('plans', () => {
     expect(upgradeMessage('people', false)).toBe('Adding people is part of Team. Get Team in Settings → Plan.')
     // Pro is for one person, so adding people is the one thing it can't do (D-133).
     expect(upgradeMessage('people', true)).toBe('A personal account is just for you. To add people, upgrade it to Team in Settings → Plan.')
-    for (const feature of ['bookingPages', 'severalLengths', 'reminders', 'zoom', 'brandColor'] as const) {
+    for (const feature of ['bookingPages', 'severalLengths', 'reminders', 'zoom', 'brandColor', 'clientLinks'] as const) {
       expect(upgradeMessage(feature, true)).not.toMatch(/Team/)
       expect(upgradeMessage(feature, false)).not.toMatch(/Pro\b/)
     }

@@ -48,6 +48,7 @@ import { formatAnswer } from './questions'
 import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, payBy, refundOnCancel, verifyManageToken } from './policy'
 import { DEFAULT_REMINDERS } from './reminders'
 import { type CallDetails, type EmailMessage, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail } from './emails'
+import { NoSessionsLeft, clientLink, clientLinkUrl, clientRules, takeSession, type ClientLink } from './client-links'
 import type { GuestBookingInput } from './schemas'
 import { MAX_LOOKAHEAD_DAYS } from './when'
 
@@ -195,12 +196,18 @@ export async function listPublicPages(businessSlug: string) {
   const rows = await adminDb()
     .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents, lengths: bookingPages.lengths, places: bookingPages.places } })
     .from(businesses)
-    .leftJoin(bookingPages, and(eq(bookingPages.businessId, businesses.id), eq(bookingPages.active, true)))
+    .leftJoin(bookingPages, and(eq(bookingPages.businessId, businesses.id), eq(bookingPages.active, true), eq(bookingPages.unlisted, false)))
     .leftJoin(profiles, and(eq(businesses.kind, 'personal'), eq(profiles.id, businesses.createdBy)))
     .where(eq(businesses.slug, businessSlug))
     .orderBy(bookingPages.title)
   if (rows.length === 0) return null
   return { business: rows[0].business, photoPath: rows[0].photoPath, pages: rows.flatMap((r) => (r.page?.slug ? [r.page] : [])) }
+}
+
+/** What a client link books (D-137), as it can be booked with it. Null while its event type is off, has nobody to host it, or has become a group event. */
+export async function clientLinkPage(link: ClientLink): Promise<PublicPage | null> {
+  const pub = link.places ? null : await findPublicPage(link.businessSlug, link.pageSlug)
+  return pub && !pub.page.places ? { ...pub, page: clientRules(pub.page, link) } : null
 }
 
 /** The business's connected Stripe account, if it can take card payments right now. */
@@ -491,7 +498,7 @@ async function leadHost(hosts: { userId: string }[], locationType: BookingPage['
 
 // ── Booking ──────────────────────────────────────────────────────────────────────────────────────────
 
-export type BookResult = { ok: true; bookingId: string; checkoutUrl?: string } | { ok: false; reason: 'taken' | 'limit' | 'calendar' | 'payments' }
+export type BookResult = { ok: true; bookingId: string; checkoutUrl?: string } | { ok: false; reason: 'taken' | 'limit' | 'calendar' | 'payments' | 'sessions' }
 
 export interface GuestExtras {
   answers: BookingAnswer[]
@@ -499,6 +506,8 @@ export interface GuestExtras {
   others?: string[]
   /** Someone on the host's side is booking it for the guest (D-106). `host` is who has to take it, on an event type people take in turn. */
   addedBy?: { userId: string; host?: string }
+  /** The client link they're booking with (D-137). The page has to be as clientRules makes it. */
+  clientLinkId?: string
 }
 
 /** The admin connection, or a transaction on it (so callers inside a transaction don't need a second connection). */
@@ -619,7 +628,7 @@ async function takePlace(page: BookingPage & { places: number }, start: Date, no
  * Where the host says yes first, it's a request that holds the time, and nobody pays yet (D-105).
  */
 export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras: GuestExtras, now = new Date()): Promise<BookResult> {
-  const { addedBy } = extras
+  const { addedBy, clientLinkId } = extras
   const page = addedBy ? hostRules(pub.page) : pub.page
   const only = addedBy?.host ? [addedBy.host] : undefined
   const start = new Date(input.start)
@@ -641,7 +650,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     .select({ count: sql<number>`count(*)::int` })
     .from(bookings)
     .where(and(eq(bookings.bookingPageId, page.id), eq(bookings.guestEmail, input.email), holding(now), gt(bookings.startsAt, now)))
-  if (count >= MAX_UPCOMING_PER_GUEST && !addedBy) return { ok: false, reason: 'limit' }
+  if (count >= MAX_UPCOMING_PER_GUEST && !addedBy && !clientLinkId) return { ok: false, reason: 'limit' }
 
   const meeting = {
     businessId: pub.business.id,
@@ -678,13 +687,20 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     const check = await availableStarts(page, start, start, now, { hosts: only })
     const free = [...check.byHost].filter(([, starts]) => starts.some((s) => s.getTime() === start.getTime())).map(([h]) => h)
     if (free.length === 0) return { ok: false, reason: check.calendarUnavailable ? 'calendar' : 'taken' }
-    const host = await giveToHosts(page, free, start, now, (tx, hosts, lead) => tx.insert(bookings).values(rowsFor(hosts, lead, bookingId).map((row) => ({
+    const save = (db: Exec, hosts: HostToBook[], lead: number) => db.insert(bookings).values(rowsFor(hosts, lead, bookingId).map((row) => ({
       ...meeting,
       ...guest,
       ...row,
       // The guest pays, and is invited, once. The other hosts get a calendar file unless Google has it.
-      ...(row.mainBookingId ? { guestInvite: 'file' as const } : payment),
-    }))))
+      ...(row.mainBookingId ? { guestInvite: 'file' as const } : { ...payment, clientLinkId }),
+    })))
+    let host: string | null
+    try {
+      host = await giveToHosts(page, free, start, now, (tx, hosts, lead) => (clientLinkId ? takeSession(clientLinkId, tx, (own) => save(own, hosts, lead)) : save(tx, hosts, lead)))
+    } catch (error) {
+      if (error instanceof NoSessionsLeft) return { ok: false, reason: 'sessions' }
+      throw error
+    }
     if (!host) return { ok: false, reason: 'taken' }
     hostMembershipId = host
   }
@@ -882,7 +898,7 @@ async function context(bookingId: string) {
     .limit(1)
   if (!row) return row
   const { limits } = await workspacePlan(row.booking.businessId)
-  return { ...row, group: await groupOf(row.booking), hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: limits.hideBranding, color: limits.brandColor ? row.business.brandColor : null }
+  return { ...row, group: await groupOf(row.booking), sessions: row.booking.clientLinkId ? await clientLink(row.booking.clientLinkId) : null, hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: limits.hideBranding, color: limits.brandColor ? row.business.brandColor : null }
 }
 
 type Ctx = NonNullable<Awaited<ReturnType<typeof context>>>
@@ -911,6 +927,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     color: c.color,
     hideBranding: c.hideBranding,
     calendarFile: forGuest ? guestGetsFile(c.booking) : hostGetsFile(c.booking),
+    sessions: c.sessions && !c.sessions.endedAt ? { left: c.sessions.left, total: c.sessions.total, url: forGuest ? clientLinkUrl(c.sessions.id) : undefined } : undefined,
   }
 }
 
@@ -951,7 +968,7 @@ const hostFile = (c: Ctx, method: CalendarMethod, at: Date) => hostGetsFile(c.bo
 async function emailOthers(c: Ctx, kind: Parameters<typeof invitedEmail>[1], key: string, at: Date) {
   const b = c.booking
   if (!b.otherGuests.length) return
-  const message = invitedEmail({ ...details(c, true), manageUrl: undefined, calendarFile: true }, kind)
+  const message = invitedEmail({ ...details(c, true), manageUrl: undefined, sessions: undefined, calendarFile: true }, kind)
   const entry = { ...calendarEntry(c, true), description: `Booked with ${c.business.name} by ${b.guestName}.` }
   await Promise.all(b.otherGuests.map((email, i) => sendEmail(email, attach(message, calendarAttachment({ ...entry, attendee: { name: email, email } }, kind === 'cancelled' ? 'cancel' : 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `other-${key}:${i}`, booking: b })))
 }
@@ -1631,8 +1648,8 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
 
 const minutesOf = (b: Pick<Booking, 'startsAt' | 'endsAt'>) => Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000)
 
-/** A page's rules for moving a booking made on it, which keeps the length it was booked for. */
-export const pageForMoving = (page: BookingPage, b: Pick<Booking, 'startsAt' | 'endsAt'>): BookingPage => ({ ...page, durationMinutes: minutesOf(b) })
+/** A page's rules for moving a booking made on it, which keeps the length it was booked for. With a client link, they can go as far ahead as when they booked (D-137). */
+export const pageForMoving = (page: BookingPage, b: Pick<Booking, 'startsAt' | 'endsAt' | 'clientLinkId'>): BookingPage => ({ ...page, durationMinutes: minutesOf(b), ...(b.clientLinkId ? { windowDays: MAX_LOOKAHEAD_DAYS } : {}) })
 
 /**
  * Times a host can move a booking to (D-088): when they're free in the event type's hours, with its
@@ -1673,7 +1690,7 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
     const [page] = b.bookingPageId ? await db.select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
     if (!page) return { ok: false, reason: 'closed' }
     limit = page
-    const window = bookingWindow(page, now)
+    const window = bookingWindow(pageForMoving(page, b), now)
     if (newStart < window.from || newStart > window.to) return { ok: false, reason: 'taken' }
     // The call stays with its coach, also on a shared page (D-061).
     check = await availableStarts(pageForMoving(page, b), newStart, newStart, now, { ignoreBookingId: b.id, hosts })

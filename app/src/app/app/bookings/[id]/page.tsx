@@ -15,6 +15,7 @@ import { Dots } from '@/components/booking/booking-list'
 import { WhenRow } from '@/components/booking/when-row'
 import { PageHeader } from '@/components/ui/page-header'
 import type { BookingAnswer, BookingStatus } from '@/db/schema'
+import { clientLink } from '@/lib/booking/client-links'
 import { placesTaken } from '@/lib/booking/group'
 import { byText, isLink } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange } from '@/lib/booking/policy'
@@ -22,6 +23,7 @@ import { formatAnswer } from '@/lib/booking/questions'
 import { timeRange } from '@/lib/booking/when'
 import { LOCATION_TYPES } from '@/lib/booking/schemas'
 import { manageUrl, timesToMoveTo } from '@/lib/booking/server'
+import { leftText } from '@/lib/booking/sessions-left'
 import { canChangeBooking } from '@/lib/roles'
 import { createClient } from '@/lib/supabase/server'
 import { isTimeZone } from '@/lib/time-zones'
@@ -47,6 +49,7 @@ type Row = {
   approved_at: string | null
   /** Who booked it for the guest (D-106). */
   added_by: string | null
+  client_link_id: string | null
   hold_expires_at: string | null
   payment_status: string
   price_cents: number | null
@@ -72,7 +75,7 @@ type Row = {
   business: { name: string; timezone: string; kind: 'personal' | 'business' } | null
 }
 
-const COLUMNS = 'id, added_by, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, main_booking_id, business:businesses(name, timezone, kind)'
+const COLUMNS = 'id, added_by, client_link_id, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, main_booking_id, business:businesses(name, timezone, kind)'
 
 type Guest = Pick<Row, 'id' | 'guest_name' | 'guest_email' | 'guest_phone' | 'payment_status' | 'cancelled_by'> & { status: 'confirmed' | 'cancelled' | 'pending_payment' }
 
@@ -104,6 +107,9 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const coming = (guests ?? []).filter((g) => g.status === 'confirmed')
 
   const { data: adder } = b.added_by && b.added_by !== user.id ? await supabase.from('profiles').select('full_name').eq('id', b.added_by).maybeSingle<{ full_name: string | null }>() : { data: null }
+
+  // Booked with a client link (D-137).
+  const link = b.client_link_id ? await clientLink(b.client_link_id) : null
 
   const now = new Date()
   const start = new Date(b.starts_at)
@@ -214,6 +220,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
             {b.other_guests.length > 0 && <Detail label={b.status === 'confirmed' || (cancelled && !neverBooked) ? 'Also invited' : 'Wants to bring'}>{b.other_guests.map((email) => <a key={email} href={`mailto:${email}`} className="text-primary block break-all hover:underline">{email}</a>)}</Detail>}
             {!personal && <Detail label={hosts.length > 1 ? 'Hosts' : 'Host'}>{new Intl.ListFormat('en').format(hosts)}</Detail>}
             {payment && <Detail label="Payment">{b.payment_status === 'refund_failed' && <TriangleAlert className="text-warning mr-1 inline size-4 align-text-bottom" aria-hidden="true" />}{payment}</Detail>}
+            {link && <Detail label="Booked with their client link">{link.endedAt ? 'Turned off since' : leftText(link)}</Detail>}
             {(b.answers ?? []).map((a) => <Detail key={a.questionId} label={a.label} wide>{formatAnswer(a.value)}</Detail>)}
             {b.guest_notes && <Detail label={`Note from ${firstName}`} wide>{b.guest_notes}</Detail>}
             {b.cancellation_note && <Detail label={`Message sent to ${b.places ? 'everyone' : firstName}`} wide>{b.cancellation_note}</Detail>}

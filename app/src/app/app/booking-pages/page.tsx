@@ -24,6 +24,7 @@ import { requireWorkspace } from '@/lib/workspace'
 import { canAssignHosts } from '@/lib/roles'
 import { coachOptions, sharedHosts } from './hosts'
 import { SwappedOff } from './limit-text'
+import { EventTypeTabs } from './tabs'
 import { PageMenu, RestoreButton, TurnOnButton } from './page-actions'
 
 export const metadata: Metadata = { title: 'Event types' }
@@ -44,6 +45,7 @@ type Row = {
   places: number | null
   hours: unknown
   needs_approval: boolean
+  unlisted: boolean
 }
 
 const locationLabels = { google_meet: 'Google Meet', video_link: 'Video call', zoom: 'Zoom', phone: 'Phone call', in_person: 'In person' } satisfies Record<Row['location_type'], string>
@@ -75,6 +77,7 @@ function EventType({ page, host, publicPath, canEdit, othersOn, justOff }: { pag
           <Dots>{[
             host && (host === 'You' ? 'Hosted by you' : host),
             page.needs_approval && (host && host !== 'You' ? 'The host accepts each booking' : 'You accept each booking'),
+            page.unlisted && 'Hidden from your booking page',
             page.hours !== null && describeHours(parseWeeklyHours(page.hours)),
           ]}</Dots>
         </div>
@@ -100,7 +103,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const supabase = await createClient()
   const [{ data: all, error }, coaches, shared, { archived: justArchived, swapped }] = await Promise.all([
     supabase.from('booking_pages')
-      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval')
+      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval, unlisted')
       .eq('business_id', business.id)
       .order('created_at')
       .returns<Row[]>(),
@@ -130,6 +133,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       <PageHeader title="Event types" actions={<Button asChild><Link href="/app/booking-pages/new"><Plus /> New event type</Link></Button>}>
         {manager && !personal ? 'What people can book with you or your team. Each one has its own link.' : 'What people can book with you. Each one has its own link.'}
       </PageHeader>
+      <EventTypeTabs current="types" />
       {justOff && <SwappedOff off={justOff.title} on={activePages[0].title} />}
       {putAway && <Alert variant="success"><AlertDescription>“{putAway.title}” is archived, and its link no longer takes bookings. Bookings you already have aren’t affected.</AlertDescription></Alert>}
       {error ? (

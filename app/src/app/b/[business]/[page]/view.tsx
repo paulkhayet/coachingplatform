@@ -3,6 +3,7 @@ import { CalendarX2, CircleHelp, Clock, CreditCard, MapPin, Phone, Users, Video 
 import Link from 'next/link'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Bar } from '@/components/ui/loading'
 import { GuestFrame } from '@/components/booking/guest-frame'
@@ -30,10 +31,22 @@ function Fact({ icon: Icon, children }: { icon: React.ComponentType<{ className?
   return <span className="flex items-start gap-2.5"><Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0">{children}</span></span>
 }
 
-type View = { pub: NonNullable<Awaited<ReturnType<typeof findPublicPage>>>; prefill: Prefill; paymentCancelled?: boolean; embedded?: boolean }
+/** Someone booking with a client link (D-137): we know who they are, and they may be back for the next session. */
+export interface ClientView {
+  name: string
+  /** What's left on their link. */
+  left: string
+  /** The number they gave last time. */
+  phone?: string
+  /** Changes with each session they book, so the page starts again for the next one. */
+  key: string
+  action: React.ComponentProps<typeof BookingFlow>['action']
+}
+
+type View = { pub: NonNullable<Awaited<ReturnType<typeof findPublicPage>>>; prefill?: Prefill; paymentCancelled?: boolean; embedded?: boolean; client?: ClientView }
 
 /** An event type's page. `embedded` is for inside someone else's website (D-096). */
-export async function BookingPageView({ pub, prefill, paymentCancelled = false, embedded = false }: View) {
+export async function BookingPageView({ pub, prefill = { name: '', email: '' }, paymentCancelled = false, embedded = false, client }: View) {
   const options = lengthOptions(pub.page)
   const price = priceText(options)
   const paymentsOff = price !== null && !(await paymentAccount(pub.business.id))
@@ -53,6 +66,7 @@ export async function BookingPageView({ pub, prefill, paymentCancelled = false, 
           : <Link href={bookingPath(pub.business.slug)} className="text-muted-foreground hover:text-foreground min-w-0 text-sm font-medium break-words hover:underline">{pub.business.name}</Link>}
       </div>
       <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance break-words">{pub.page.title}</h1>
+      {client && <Badge variant="accent" className="justify-self-start">{client.left}</Badge>}
     </div>
   )
   const details = (
@@ -78,13 +92,13 @@ export async function BookingPageView({ pub, prefill, paymentCancelled = false, 
         </div>
       </GuestFrame>
     }>
-      <Times {...{ pub, prefill, paymentCancelled, embedded, paymentsOff, asks, info, details }} />
+      <Times {...{ pub, prefill, paymentCancelled, embedded, client, paymentsOff, asks, info, details }} />
     </Suspense>
   )
 }
 
 /** The same page once its open times are known. */
-async function Times({ pub, prefill, paymentCancelled, embedded = false, paymentsOff, asks, info, details }: View & { paymentsOff: boolean; asks: boolean; info: React.ReactNode; details: React.ReactNode }) {
+async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled, embedded = false, client, paymentsOff, asks, info, details }: View & { paymentsOff: boolean; asks: boolean; info: React.ReactNode; details: React.ReactNode }) {
   const options = lengthOptions(pub.page)
   const { from, to } = bookingWindow(pub.page)
   const group = pub.page.places && !paymentsOff ? await groupStarts(pub.page, from, to, new Date(), { recent: true }) : null
@@ -110,6 +124,8 @@ async function Times({ pub, prefill, paymentCancelled, embedded = false, payment
   }
   return (
     <BookingFlow
+      key={client?.key}
+      client={client && { name: client.name, phone: client.phone }}
       info={info}
       details={details}
       embedded={embedded}
@@ -122,7 +138,7 @@ async function Times({ pub, prefill, paymentCancelled, embedded = false, payment
       asks={asks}
       prefill={prefill}
       notice={paymentCancelled ? <Alert variant="info"><AlertDescription>Payment wasn’t completed, so nothing was booked. You can choose a time again.</AlertDescription></Alert> : undefined}
-      action={bookAction.bind(null, pub.business.slug, pub.page.slug, embedded)}
+      action={client?.action ?? bookAction.bind(null, pub.business.slug, pub.page.slug, embedded)}
     />
   )
 }

@@ -41,6 +41,7 @@ export default function PrivacyPage() {
       <h3>About guests</h3>
       <ul>
         <li><strong>Booking details:</strong> your name and email address, your time zone, the time you booked, your phone number if the booking is a phone call, your answers to the host’s questions, and a note if you add one. The host can see all of this.</li>
+        <li><strong>If a host adds you:</strong> a host can book a time for you, or make you a private link to book with. To do that, they give us your name and email address, and your phone number if it’s a phone call.</li>
         <li><strong>People you bring:</strong> if you add someone else to a booking, their email address. We use it to send them the invitation and any changes, and the host can see it.</li>
         <li><strong>Payments to a host:</strong> if a booking is paid, the payment is made to the host through Stripe. We receive the payment’s status, not your card details.</li>
       </ul>
@@ -55,7 +56,7 @@ export default function PrivacyPage() {
       <h2>How we use information</h2>
       <ul>
         <li>To provide the service: show booking pages, prevent double-booking, add bookings to calendars and create meeting links.</li>
-        <li>To send emails about bookings to hosts and guests: confirmations, reminders, changes and cancellations.</li>
+        <li>To send emails about bookings to hosts and guests: confirmations, reminders, changes, cancellations and links to book with.</li>
         <li>To send emails you need, such as confirming your email address, sign-in and password links, and warnings that a calendar has stopped working.</li>
         <li>To take payment for paid plans.</li>
         <li>To keep the service secure, respond when you contact us, and fix problems.</li>
@@ -88,7 +89,8 @@ export default function PrivacyPage() {
       <p>
         Your booking page can be seen by anyone with the link. Your bookings can be seen only by you or, on a business account, by the
         members of that business, whose roles limit what each person sees. A guest’s booking can be viewed and changed by anyone who has the
-        private link in their confirmation email, so please don’t forward it.
+        private link in their confirmation email, so please don’t forward it. The same goes for a private link a host made for you: whoever
+        has it can see your upcoming bookings made with it, and book in your name.
       </p>
       <p>We use a small number of service providers that process information on our behalf, only to run schedulefa.st:</p>
       <ul>

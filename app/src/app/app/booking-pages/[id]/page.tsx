@@ -52,6 +52,7 @@ type Row = {
   ask_notes: boolean
   allow_others: boolean
   needs_approval: boolean
+  unlisted: boolean
   places: number | null
   hours: unknown
   reminders: number[] | null
@@ -106,6 +107,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
     askNotes: p.ask_notes,
     allowOthers: p.allow_others,
     needsApproval: p.needs_approval,
+    listed: !p.unlisted,
     places: String(p.places ?? ''),
     hours: p.hours === null ? null : parseWeeklyHours(p.hours),
     reminders: p.reminders ?? DEFAULT_REMINDERS,

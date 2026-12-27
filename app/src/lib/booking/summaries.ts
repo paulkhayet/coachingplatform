@@ -48,9 +48,10 @@ export function daysText(days: number[]) {
 }
 
 /** "One guest at a time, booked right away" */
-export function guestsSummary({ places, others, accepts }: { /** Blank unless it's a group event. */ places: string; others: boolean; /** Who has to say yes first, if anyone. */ accepts: string | null }) {
-  if (places !== '') return `Up to ${count(number(places), 'guest')} at a time`
-  return sentence([others ? 'one guest, who can bring others' : 'one guest at a time', accepts ? `${accepts} each booking` : 'booked right away'])
+export function guestsSummary({ places, others, accepts, listed = true }: { /** Blank unless it's a group event. */ places: string; others: boolean; /** Who has to say yes first, if anyone. */ accepts: string | null; /** Shown on their booking page (D-137). */ listed?: boolean }) {
+  const hidden = listed ? '' : 'hidden from your booking page'
+  if (places !== '') return sentence([`up to ${count(number(places), 'guest')} at a time`, hidden])
+  return sentence([others ? 'one guest, who can bring others' : 'one guest at a time', accepts ? `${accepts} each booking` : 'booked right away', hidden])
 }
 
 /** "$45, refunded up to 24 hours before". Prices are as typed; blank ones are free. */

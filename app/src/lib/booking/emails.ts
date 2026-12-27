@@ -2,6 +2,7 @@ import { CONTACT_EMAIL } from '@/lib/site'
 import type { CalendarAttachment } from './calendar-file'
 import { letterHtml, letterText, whenText, type Action, type Brand, type Row } from '@/lib/email/layout'
 import { byText, changeLabel, type CancelOnly } from './meeting'
+import { leftText, sessionsText, type SessionsLeft } from './sessions-left'
 
 export { whenText }
 
@@ -40,11 +41,13 @@ export interface CallDetails {
   hideBranding?: boolean
   /** The email carries a calendar file (D-087). */
   calendarFile?: boolean
+  /** Booked with a client link (D-137): what's left on it, and the link itself in emails to whoever it's for. */
+  sessions?: SessionsLeft & { url?: string }
 }
 
 /** Both versions of an email. How it looks is in lib/email/layout.ts. */
-function render(heading: string, paragraphs: string[], details: Row[], action?: Action, footer?: string, brand?: Brand): { text: string; html: string } {
-  const letter = { heading, paragraphs, details, action, footer, brand }
+function render(heading: string, paragraphs: string[], details: Row[], action?: Action, footer?: string, brand?: Brand, also?: Action): { text: string; html: string } {
+  const letter = { heading, paragraphs, details, action, also, footer, brand }
   return { text: letterText(letter), html: letterHtml(letter) }
 }
 
@@ -66,12 +69,15 @@ const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.l
 const changeFooter = (d: CallDetails) => (d.manageUrl ? `You can ${d.cancelOnly === 'place' ? 'cancel your place' : d.cancelOnly ? 'cancel' : 'reschedule or cancel'} with the button above until it starts. Reply to this email to reach the host.` : 'Reply to this email to reach the host.')
 /** The button that opens the guest's own booking page. */
 const changeButton = (d: CallDetails): Action | undefined => (d.manageUrl ? { label: changeLabel(d.cancelOnly), url: d.manageUrl, quiet: true } : undefined)
+/** What's left on their client link (D-137), and the way back to it. */
+const sessionsLine = (d: CallDetails) => (d.sessions?.url && (d.sessions.total > 1 || d.sessions.left) ? [d.sessions.left ? `You have ${leftText(d.sessions)}.` : `${leftText(d.sessions)}.`] : [])
+const nextSession = (d: CallDetails): Action | undefined => (d.sessions?.url && d.sessions.left ? { label: 'Book your next session', url: d.sessions.url } : undefined)
 /** For emails that carry a calendar file: what it's for. */
 const fileFooter = (d: CallDetails) => (d.calendarFile ? ' If this isn’t on your calendar yet, open the attached file to add it.' : '')
 
 export function guestConfirmation(d: CallDetails): EmailMessage {
   const subject = `Booked: ${d.title} with ${d.businessName}`
-  return { subject, ...render(`You’re booked, ${d.guestName}`, [`Your ${d.title} with ${d.businessName} is confirmed.`], detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
+  return { subject, ...render(`You’re booked, ${d.guestName}`, [`Your ${d.title} with ${d.businessName} is confirmed.`, ...sessionsLine(d)], detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d), nextSession(d)) }
 }
 
 /** `host` when it was the host's side that moved it (D-088). */
@@ -106,7 +112,8 @@ export function guestCancelled(d: CallDetails, by: 'guest' | 'business', refund:
   if (note) lines.push(`Message from ${d.hostName}: “${note}”`)
   if (refund === 'full') lines.push('You’ll get a full refund to your card. It usually appears within 5–10 business days.')
   if (refund === 'none') lines.push('This was cancelled after the refund cutoff, so the payment isn’t refunded. Reply to this email if you have questions.')
-  return { subject, ...render('Your booking is cancelled', lines, detailRows({ ...d, paymentLine: undefined, location: undefined }), undefined, undefined, brandOf(d)) }
+  if (d.sessions?.url && d.sessions.left) lines.push(`It’s back on your link: you have ${leftText(d.sessions)}.`)
+  return { subject, ...render('Your booking is cancelled', lines, detailRows({ ...d, paymentLine: undefined, location: undefined }), undefined, undefined, brandOf(d), nextSession(d)) }
 }
 
 /**
@@ -129,7 +136,21 @@ export function invitedEmail(d: CallDetails, kind: 'booked' | 'moved' | 'cancell
 
 export function hostNewBooking(d: CallDetails & { guestEmail: string | null; /** Who booked it for the guest (D-106). */ addedBy?: string; extras: [string, string][] }): EmailMessage {
   const subject = `New booking: ${d.title} with ${d.guestName}`
-  return { subject, ...render(d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
+  return { subject, ...render(d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : d.sessions ? 'They booked it with their client link.' : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...(d.sessions ? [['Client link', leftText(d.sessions)] as [string, string]] : []), ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
+}
+
+/** Their own link to book the sessions they've agreed with the host (D-137). */
+export function clientLinkEmail(d: { guestName: string; hostName: string; businessName: string; title: string; minutes: number; sessions: SessionsLeft; url: string } & Pick<CallDetails, 'logoUrl' | 'color' | 'hideBranding'>): EmailMessage {
+  const many = d.sessions.left !== 1
+  const what = `${many ? sessionsText(d.sessions.left) : 'session'} with ${d.businessName}`
+  return {
+    subject: `Book your ${what}`,
+    ...render(`Your ${what}`, [
+      `Hi ${d.guestName}, ${d.hostName} has set up ${many ? `${d.sessions.left} sessions` : 'a session'} for you. ${many ? 'Pick your times whenever you like: all at once, or one at a time.' : 'Pick a time that suits you.'}`,
+    ], [['What', d.title], ['Length', `${d.minutes} minutes`], ['Sessions', d.sessions.left === d.sessions.total ? String(d.sessions.total) : `${d.sessions.left} of ${d.sessions.total} left`]],
+      { label: many ? 'Book your sessions' : 'Book your session', url: d.url },
+      `This link is just for you, so keep it to yourself.${many ? ' Come back to it any time to book the next one or see what you’ve booked.' : ''} Reply to this email to reach ${d.hostName}.`, { name: d.businessName, logoUrl: d.logoUrl, color: d.color, hideBranding: d.hideBranding }),
+  }
 }
 
 /**

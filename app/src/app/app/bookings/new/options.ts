@@ -13,20 +13,25 @@ export interface BookableType {
   /** Who takes it, see bookingOnBehalf. */
   choose: CoachOption[]
   host?: string
+  active: boolean
+  /** Several guests can take the same time (D-102). */
+  group: boolean
+  lengths: number[]
 }
 
-/** Event types someone can book a guest into (D-106): the ones they host, or any of them for an owner or administrator. */
-export async function bookableTypes(businessId: string, me: { id: string; role: MemberRole }): Promise<BookableType[]> {
+/** Event types someone can book a guest into (D-106): the ones they host, or any of them for an owner or administrator. `off` adds the ones nobody can book right now. */
+export async function bookableTypes(businessId: string, me: { id: string; role: MemberRole }, { off = false } = {}): Promise<BookableType[]> {
   const supabase = await createClient()
+  const all = supabase.from('booking_pages').select('id, title, slug, host_membership_id, needs_everyone, active, places, duration_minutes, lengths').eq('business_id', businessId)
   const [{ data }, shared, people] = await Promise.all([
-    supabase.from('booking_pages').select('id, title, slug, host_membership_id, needs_everyone').eq('business_id', businessId).eq('active', true).is('archived_at', null).order('created_at')
-      .returns<{ id: string; title: string; slug: string; host_membership_id: string | null; needs_everyone: boolean }[]>(),
+    (off ? all : all.eq('active', true).is('archived_at', null)).order('created_at')
+      .returns<{ id: string; title: string; slug: string; host_membership_id: string | null; needs_everyone: boolean; active: boolean; places: number | null; duration_minutes: number; lengths: unknown }[]>(),
     sharedHosts(businessId),
     coachOptions(businessId),
   ])
   return (data ?? []).flatMap((p) => {
     const can = bookingOnBehalf(p, shared.get(p.id) ?? [], people, me)
-    return can ? [{ id: p.id, title: p.title, slug: p.slug, ...can }] : []
+    return can ? [{ id: p.id, title: p.title, slug: p.slug, active: p.active, group: p.places !== null, lengths: lengthOptions({ durationMinutes: p.duration_minutes, priceCents: null, lengths: p.lengths }).map((o) => o.minutes), ...can }] : []
   })
 }
 

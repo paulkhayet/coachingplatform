@@ -135,6 +135,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [places, setPlaces] = useState(defaults.places || '10')
   const [others, setOthers] = useState(defaults.allowOthers)
   const [approval, setApproval] = useState(defaults.needsApproval)
+  const [listed, setListed] = useState(defaults.listed)
   const [price, setPrice] = useState(defaults.price)
   const [refundHours, setRefundHours] = useState(String(defaults.refundCutoffHours))
   const [questions, setQuestions] = useState<BookingQuestion[]>(defaults.questions)
@@ -253,7 +254,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           <Rule id="maxPerDay" label={group ? 'Most sessions a day' : 'Most bookings a day'} hint={`Once you reach it, that day closes.${hostChoice ? ' With a group, each person has their own count.' : ''}`} error={e.maxPerDay}><Input min={1} max={100} placeholder="No limit" {...rule('maxPerDay')} /></Rule>
         </Fold>
 
-        <Fold title="Guests" summary={guestsSummary({ places: group ? places : '', others, accepts: approval ? (hostChoice ? 'a host accepts' : 'you accept') : null })} {...fold('guests')}>
+        <Fold title="Guests" summary={guestsSummary({ places: group ? places : '', others, accepts: approval ? (hostChoice ? 'a host accepts' : 'you accept') : null, listed })} {...fold('guests')}>
           <Choice name="groupEvent" checked={group} onChange={(ev) => {
               setGroup(ev.target.checked)
               // One length for everyone who comes.
@@ -264,6 +265,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
             <Choice name="allowOthers" checked={others} onChange={(ev) => setOthers(ev.target.checked)} hint={<>They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only the guest who booked can move or cancel it.</>}>Let guests bring others</Choice>
             <Choice name="needsApproval" checked={approval} onChange={(ev) => setApproval(ev.target.checked)} hint={<>Guests send a request, and it’s only booked once {hostChoice ? 'a host' : 'you'} accept{hostChoice ? 's' : ''}. We hold the time for up to {ANSWER_DAYS} days while {hostChoice ? 'they' : 'you'} decide.</>}>Accept each booking {hostChoice ? 'first' : 'yourself'}</Choice>
           </>}
+          <Choice name="listed" checked={listed} onChange={(ev) => setListed(ev.target.checked)} hint="Untick this to leave it off the page that lists your event types. Anyone with its own link can still book it.">Show on your booking page</Choice>
         </Fold>
 
         <Fold title="Price" summary={priceSummary(several ? lengths.map((l) => l.price) : [price], refundHours)} {...fold('price')}>
