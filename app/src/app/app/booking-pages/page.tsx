@@ -148,8 +148,8 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       {plan.plan === 'free' && on >= 1 && (
         <UpgradeNotice title="That’s the free plan’s one active event type" owner={membership.role === 'owner'} personal={personal}>
           {personal
-            ? `Pro includes unlimited event types, reminder emails and your own questions: ${formatCents(PRO.cents)}, once.`
-            : `Team includes unlimited event types, reminder emails and your own questions: ${formatCents(TEAM.first.cents)} for the first person and ${formatCents(TEAM.extra.cents)} for each one after, once.`} You can still add more{on === 1 ? '. Turning one on turns the other off.' : ' and keep them turned off.'}
+            ? `Pro includes unlimited event types, reminder emails and your own color: ${formatCents(PRO.cents)}, once.`
+            : `Team includes unlimited event types, reminder emails and your own color: ${formatCents(TEAM.first.cents)} for the first person and ${formatCents(TEAM.extra.cents)} for each one after, once.`} You can still add more{on === 1 ? '. Turning one on turns the other off.' : ' and keep them turned off.'}
         </UpgradeNotice>
       )}
       {archived.length > 0 && (

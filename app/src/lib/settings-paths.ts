@@ -1,5 +1,9 @@
 export const INTEGRATIONS_PATH = '/app/settings/integrations'
 /** Free or Pro for a personal account (D-083), Free or Team for a business (D-086). */
 export const PLAN_PATH = '/app/settings/plan'
+/** Turns a personal account into a team's (D-133). */
+export const TEAM_UPGRADE_PATH = `${PLAN_PATH}/team`
 /** Password, bookings download and deleting the account (D-084). */
 export const ACCOUNT_PATH = '/app/settings/account'
+/** Deleting an account, for anyone who can sign in, with a business or not (D-135). */
+export const DELETE_ACCOUNT_PATH = '/account/delete'

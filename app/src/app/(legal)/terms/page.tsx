@@ -59,6 +59,11 @@ export default function TermsPage() {
           including the owner. Seats belong to the business, so if someone leaves, their seat is free for someone else. You can add
           seats later at the price we show then.
         </li>
+        <li>
+          <strong>Upgrading to Team:</strong> you can turn a personal account into a business account by buying Team for it. If it has Pro, that
+          becomes the first person’s seat, so you only pay for the people you add. A business account can’t be turned back into a
+          personal one.
+        </li>
         <li><strong>Not a subscription:</strong> Pro and Team don’t renew, and there is nothing to cancel.</li>
         <li>
           <strong>How long they last:</strong> Pro and Team stay on your account for as long as we run schedulefa.st. They cover the features
@@ -141,7 +146,8 @@ export default function TermsPage() {
       <p>
         You can delete your account at any time in <Link href={ACCOUNT_PATH}>Settings → Account</Link>. That cancels bookings still to come,
         tells your guests, ends Pro and any seats you bought, and can’t be undone. If other people depend on the account, for example a
-        team, clients or guests who have already paid, that page tells you what to sort out first.
+        team, clients or guests who have already paid, that page tells you what to sort out first. If you’re on someone else’s team, you
+        leave it, and it keeps the bookings you hosted, without your name or email address.
       </p>
       <p>
         We may suspend or close accounts that break these terms. Unless it’s urgent or the law prevents it, we will tell you why and give you

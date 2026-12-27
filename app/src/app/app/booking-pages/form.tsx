@@ -281,12 +281,11 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           {priced && !paymentsReady && <Alert variant="warning"><AlertDescription>Guests can’t book and pay until Stripe is connected and ready in Settings → Integrations.</AlertDescription></Alert>}
         </Fold>
 
-        <Fold title="Questions for guests" badge={badge} summary={questionsSummary(questions.length, note)} {...fold('questions')}>
+        <Fold title="Questions for guests" summary={questionsSummary(questions.length, note)} {...fold('questions')}>
           <Hint className="-mb-2 text-sm">Guests always give their name and email.</Hint>
           <Choice name="askNotes" checked={note} onChange={(ev) => setNote(ev.target.checked)} hint="“Anything else you’d like to share?”">Let guests add a note</Choice>
           <input type="hidden" name="questions" value={JSON.stringify(questions)} />
-          {locked && <p className="text-sm">{questions.length ? `Guests still answer the questions below, but changing them is part of ${upgradeTo}.` : `Asking your own questions is part of ${upgradeTo}.`}</p>}
-          {(!locked || questions.length > 0) && <QuestionsEditor questions={questions} onChange={setQuestions} locked={locked} />}
+          <QuestionsEditor questions={questions} onChange={setQuestions} />
           {e.questions && <FieldError>{e.questions}</FieldError>}
         </Fold>
 
@@ -325,7 +324,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
         </Fold>
       </Folds>
 
-      {locked && <Hint className="px-1">Several lengths, your own questions and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
+      {locked && <Hint className="px-1">Several lengths and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
 
       {/* Always in reach. It stops at the end of the form, above whatever comes next. */}
       <div className="from-background sticky bottom-14 z-10 -mb-3 md:bottom-0 bg-linear-to-t from-60% to-transparent pb-3">

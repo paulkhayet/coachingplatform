@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { supabaseKey, supabaseUrl } from '@/lib/env'
 
-const PROTECTED = ['/app', '/onboarding', '/family']
+const PROTECTED = ['/app', '/onboarding', '/family', '/account']
 // Invitation links must open for signed-out visitors, who then sign up or sign in from the page.
 const PUBLIC_UNDER_PROTECTED = ['/family/join/']
 

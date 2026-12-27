@@ -17,7 +17,18 @@ CREATE SCHEMA auth;
 CREATE TABLE auth.users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text,
-  raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb
+  raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb,
+  -- The rest is what the account left behind by someone who deletes theirs is made with (D-135).
+  instance_id uuid,
+  aud text,
+  role text,
+  raw_app_meta_data jsonb,
+  created_at timestamptz,
+  updated_at timestamptz,
+  confirmation_token text,
+  recovery_token text,
+  email_change text,
+  email_change_token_new text
 );
 
 CREATE FUNCTION auth.uid() RETURNS uuid

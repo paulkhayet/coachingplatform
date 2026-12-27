@@ -3,10 +3,11 @@
 import { notFound, redirect } from 'next/navigation'
 import { activeMemberCount, proPrice, readPlan, teamPrice } from '@/lib/billing/server'
 import { startPurchase, type Order } from '@/lib/billing/license'
-import { chosenSeats } from '@/lib/billing/plans'
+import { MIN_UPGRADE_SIZE, chosenSeats } from '@/lib/billing/plans'
 import { canManageTeam } from '@/lib/roles'
-import { PLAN_PATH } from '@/lib/settings-paths'
+import { PLAN_PATH, TEAM_UPGRADE_PATH } from '@/lib/settings-paths'
 import { isStripeConfigured } from '@/lib/stripe/server'
+import { businessNameSchema } from '@/lib/validation'
 import { requireWorkspace } from '@/lib/workspace'
 
 async function buy(businessId: string, kind: 'personal' | 'business', order: () => Promise<Order>) {
@@ -40,15 +41,38 @@ export async function buySeats(businessId: string, form: FormData) {
   await buy(businessId, 'business', async () => {
     const [{ plan, seats }, people] = [await readPlan(businessId), await activeMemberCount(businessId)]
     const have = plan === 'team' ? seats : 0
-    const adding = chosenSeats(form.get('seats'), people)! - have
-    if (adding < 1) return null
-    const first = have ? 0 : 1
-    return {
-      product: 'team', seats: adding,
-      items: [
-        ...(first ? [{ price: await teamPrice('first'), quantity: 1 }] : []),
-        ...(adding > first ? [{ price: await teamPrice('extra'), quantity: adding - first }] : []),
-      ],
-    }
+    return seatsOrder(have, chosenSeats(form.get('seats'), people)!)
   })
+}
+
+/**
+ * Upgrades a personal account to a team's (D-133), from Free or Pro. Pro counts as the first person, so only
+ * the people they add are paid for. The account changes once the payment is in (`becomeTeam`).
+ */
+export async function upgradeToTeam(businessId: string, form: FormData) {
+  const name = businessNameSchema.safeParse(form.get('name'))
+  if (!name.success) redirect(`${TEAM_UPGRADE_PATH}?error=name`)
+  const size = chosenSeats(form.get('seats'), MIN_UPGRADE_SIZE)
+  if (size === null) redirect(`${TEAM_UPGRADE_PATH}?error=seats`)
+  await buy(businessId, 'personal', async () => {
+    const { plan, personal } = await readPlan(businessId)
+    // Paid for in another tab a moment ago.
+    if (!personal) return null
+    const order = await seatsOrder(plan === 'pro' ? 1 : 0, size)
+    return order && { ...order, teamName: name.data }
+  })
+}
+
+/** Seats for a team that has `have` of them and wants `want`. Priced as `seatsCents` says. */
+async function seatsOrder(have: number, want: number): Promise<Order> {
+  const adding = want - have
+  if (adding < 1) return null
+  const first = have ? 0 : 1
+  return {
+    product: 'team', seats: adding,
+    items: [
+      ...(first ? [{ price: await teamPrice('first'), quantity: 1 }] : []),
+      ...(adding > first ? [{ price: await teamPrice('extra'), quantity: adding - first }] : []),
+    ],
+  }
 }

@@ -53,7 +53,7 @@ export const loadTeam = cache(async (businessId: string): Promise<TeamMember[]> 
 async function allMemberNames(businessId: string) {
   const rows = await adminDb().select({ id: memberships.id, fullName: profiles.fullName, email: profiles.email, coaches: memberships.coaches, status: memberships.status })
     .from(memberships).leftJoin(profiles, eq(profiles.id, memberships.userId)).where(eq(memberships.businessId, businessId))
-  return rows.map((r) => ({ id: r.id, name: r.fullName ?? r.email ?? 'Unknown', coaches: r.coaches, active: r.status === 'active' }))
+  return rows.map((r) => ({ id: r.id, name: r.fullName ?? r.email ?? 'Former member', coaches: r.coaches, active: r.status === 'active' }))
 }
 
 export interface CoachLoad extends CoachProfile {

@@ -32,6 +32,9 @@ export function seatsCents(have: number, want: number) {
   return have > 0 ? adding * TEAM.extra.cents : TEAM.first.cents + (adding - 1) * TEAM.extra.cents
 }
 
+/** The fewest people an account can be upgraded to Team for (D-133): with one, Pro does everything Team does. */
+export const MIN_UPGRADE_SIZE = 2
+
 /**
  * The team size someone asked for: a whole number, but never fewer than the people already on the team, since
  * everyone on it needs a seat. Null when it isn't a number.
@@ -56,8 +59,6 @@ export interface PlanLimits {
   reminders: boolean
   /** The team dashboard (D-074): intake, assignments, the attention queue and finances. */
   teamDashboard: boolean
-  /** The host's own questions on the booking form (D-083). The optional note is on every plan. */
-  customQuestions: boolean
   /** Event types where guests choose from several lengths (D-100). */
   severalLengths: boolean
   /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
@@ -71,10 +72,10 @@ export interface PlanLimits {
  * coaching parts also need the workspace's coaching switch (D-077).
  */
 export function planLimits(plan: PlanId, seats = 1, coaching = true): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, clients: false, reminders: false, teamDashboard: false, customQuestions: false, severalLengths: false, hideBranding: false, brandColor: false }
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, clients: false, reminders: false, teamDashboard: false, severalLengths: false, hideBranding: false, brandColor: false }
   const team = plan === 'team'
   return {
-    people: team ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, customQuestions: true, severalLengths: true, hideBranding: true, brandColor: true,
+    people: team ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, hideBranding: true, brandColor: true,
     clients: team && coaching, teamDashboard: team && coaching,
   }
 }
@@ -88,7 +89,6 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Charging for bookings, with your own Stripe', free: `Yes, and we keep ${FREE_FEE_PERCENT}%`, paid: 'Yes, and we keep nothing' },
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
-    { feature: 'Your own questions for guests', free: 'No', paid: 'Yes' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     { feature: 'Your own color on booking pages and emails', free: 'No', paid: 'Yes' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
@@ -98,7 +98,6 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
 /** What's in the way on the free plan, and what to do about it apart from paying. */
 const BLOCKED = {
   bookingPages: ['The free plan includes one active event type.', 'Turn any others off,'],
-  customQuestions: ['Your own questions are part of {plan}.', 'Remove them to save,'],
   reminders: ['Reminder emails are part of {plan}.', 'Leave them as they were to save,'],
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
@@ -110,7 +109,7 @@ const BLOCKED = {
 
 /** Shown wherever the free plan stops someone. Personal accounts are pointed at Pro, businesses at Team. */
 export function upgradeMessage(feature: keyof typeof BLOCKED, personal: boolean): string {
-  if (personal && feature === 'people') return 'A personal account is just for you, so it can’t have a team.'
+  if (personal && feature === 'people') return 'A personal account is just for you. To add people, upgrade it to Team in Settings → Plan.'
   const plan = personal ? PRO.name : TEAM.name
   const [why, instead] = BLOCKED[feature]
   return `${why.replace('{plan}', plan)} ${instead ? `${instead} or get` : 'Get'} ${plan} in Settings → Plan.`

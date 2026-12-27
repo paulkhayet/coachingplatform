@@ -1,9 +1,11 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { and, count, desc, eq } from 'drizzle-orm'
 import { SubmitButton } from '@/components/submit-button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { bookingPages, licenses } from '@/db/schema'
 import { adminDb } from '@/db/server'
@@ -11,6 +13,7 @@ import { PRO, TEAM, planRows } from '@/lib/billing/plans'
 import { activeMemberCount, workspacePlan } from '@/lib/billing/server'
 import { formatCents } from '@/lib/booking/policy'
 import { canManageTeam } from '@/lib/roles'
+import { TEAM_UPGRADE_PATH } from '@/lib/settings-paths'
 import { isStripeConfigured, stripeLivemode } from '@/lib/stripe/server'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
@@ -29,7 +32,7 @@ const errors: Record<string, string> = {
 }
 const seatCount = (n: number) => `${n} ${n === 1 ? 'seat' : 'seats'}`
 
-/** Free or Pro for a personal account (D-083), Free or Team for a business (D-086). */
+/** Free or Pro for a personal account (D-083), which can become a team's (D-133). Free or Team for a business (D-086). */
 export default async function PlanPage({ searchParams }: { searchParams: Promise<{ error?: string; bought?: string }> }) {
   const [{ business, user, membership }, params] = await Promise.all([requireWorkspace(), searchParams])
   if (!canManageTeam(membership.role)) notFound()
@@ -47,12 +50,26 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const given = seats - bought.reduce((sum, b) => sum + b.seats, 0)
   const day = (date: Date) => new Intl.DateTimeFormat('en-US', { timeZone: business.timezone, month: 'long', day: 'numeric', year: 'numeric' }).format(date)
 
+  const teamCard = personal && isStripeConfigured && (
+    <Card>
+      <CardHeader>
+        <CardTitle>Working with other people?</CardTitle>
+        <CardDescription>Upgrade to {TEAM.name}, and keep your link, event types and bookings. {free
+          ? `It’s ${formatCents(TEAM.first.cents)} once for you, and ${formatCents(TEAM.extra.cents)} once for each person you add.`
+          : `${PRO.name} counts as the first person, so you only pay ${formatCents(TEAM.extra.cents)} once for each person you add.`}</CardDescription>
+      </CardHeader>
+      <CardContent><Button asChild variant="outline"><Link href={TEAM_UPGRADE_PATH}>Upgrade to {TEAM.name}</Link></Button></CardContent>
+    </Card>
+  )
+
   return (
     <div className="grid max-w-3xl grid-cols-1 gap-5">
       {params.error && Object.hasOwn(errors, params.error) && <Alert variant="warning"><AlertDescription>{errors[params.error]}</AlertDescription></Alert>}
-      {params.bought && (free
+      {params.bought && (free || (personal && params.bought === 'team')
         ? <Alert variant="info"><AlertDescription>We’re still waiting for Stripe to confirm your payment. Refresh this page in a minute.</AlertDescription></Alert>
-        : <Alert variant="success"><AlertDescription>{personal ? 'Thank you! Pro is on, and it’s yours to keep.' : `Thank you! ${business.name} has ${seatCount(seats)}, yours to keep.`}</AlertDescription></Alert>)}
+        : <Alert variant="success"><AlertDescription>{personal ? 'Thank you! Pro is on, and it’s yours to keep.' : <p>
+            Thank you! {business.name} has {seatCount(seats)}, yours to keep.{people < seats && <> Next, <Link href="/app/team" className="font-medium underline underline-offset-4">invite your team</Link>.</>}
+          </p>}</AlertDescription></Alert>)}
 
       <Card>
         <CardContent className="grid gap-1 text-sm">
@@ -79,6 +96,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
           <CardContent><SeatsForm key={seats} have={seats} people={people} buy={buySeats.bind(null, business.id)} /></CardContent>
         </Card>
       )}
+      {!free && teamCard}
 
       <Card>
         <CardHeader>
@@ -119,6 +137,9 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
           </table>
         </CardContent>
       </Card>
+
+      {/* On Free, Pro is what most people want. After that, this is the only thing left to buy. */}
+      {free && teamCard}
     </div>
   )
 }

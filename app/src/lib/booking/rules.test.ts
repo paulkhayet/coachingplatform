@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BookingQuestion } from '@/db/schema'
-import { addsQuestions, parseQuestions, questionsSchema, readAnswers } from './questions'
+import { parseQuestions, questionsSchema, readAnswers } from './questions'
 import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, parseDollars, payBy, refundOnCancel, verifyManageToken } from './policy'
 import { familySessionEmail, guestCancelled, guestConfirmation, guestRequestClosed, guestRequested, whenText } from './emails'
 
@@ -16,15 +16,6 @@ describe('booking questions', () => {
   it('drops malformed stored questions instead of failing', () => {
     expect(parseQuestions([{ nope: true }])).toEqual([])
     expect(parseQuestions([q({ type: 'short', options: ['stray'] })])[0].options).toEqual([])
-  })
-  it('tells new and changed questions from kept, reordered and removed ones (D-083)', () => {
-    const [a, b] = [q({ id: 'first00' }), q({ id: 'second0' })]
-    expect(addsQuestions([a, b], [b, a])).toBe(false)
-    expect(addsQuestions([a, b], [b])).toBe(false)
-    expect(addsQuestions([], [])).toBe(false)
-    expect(addsQuestions([a], [a, b])).toBe(true)
-    expect(addsQuestions([a], [{ ...a, label: 'Something else?' }])).toBe(true)
-    expect(addsQuestions([a], [{ ...a, required: !a.required }])).toBe(true)
   })
 
   it('checks guest answers against the questions', () => {

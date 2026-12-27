@@ -9,7 +9,7 @@ import { weeklyHoursSchema } from '@/lib/slots'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { bookingPageSchema } from '@/lib/booking/schemas'
-import { addsQuestions, parseQuestions, questionsSchema } from '@/lib/booking/questions'
+import { questionsSchema } from '@/lib/booking/questions'
 import { copySlug, copyTitle } from '@/lib/booking/copies'
 import { addsLengths, lengthOptions, lengthsSchema, parseLengths, type LengthOption } from '@/lib/booking/lengths'
 import { MAX_PLACES, MIN_PLACES } from '@/lib/booking/group'
@@ -20,7 +20,7 @@ import { coachOptions, sharedHosts, swapsWith } from './hosts'
 import { isGoogleCalendarConfigured } from '@/lib/google/server'
 import { isZoomConfigured } from '@/lib/zoom/server'
 import { adminDb } from '@/db/server'
-import { bookingPages as bookingPagesTable, type BookingQuestion } from '@/db/schema'
+import { bookingPages as bookingPagesTable } from '@/db/schema'
 import { upgradeMessage } from '@/lib/billing/plans'
 import { pagesInTheWay, swapActivePages, workspacePlan, type ActivePage } from '@/lib/billing/server'
 import { and, eq } from 'drizzle-orm'
@@ -159,23 +159,22 @@ async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pag
 }
 
 /**
- * Plan limits (D-072). On the free plan: one active page, no Zoom, no
- * questions of your own (D-083), one length (D-100), no reminders (D-104). When editing, only a
- * change counts, so a page set up before a downgrade keeps working as it is. Turning on one that exists
- * already can turn another off (`swap`, D-130); a new one is made turned off instead.
+ * Plan limits (D-072). On the free plan: one active page, no Zoom, one length (D-100), no reminders (D-104).
+ * Questions are on every plan (D-134). When editing, only a change counts, so a page set up before a downgrade
+ * keeps working as it is. Turning on one that exists already can turn another off (`swap`, D-130); a new one
+ * is made turned off instead.
  */
-async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; questions: BookingQuestion[]; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
+async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
   const { limits, personal } = await workspacePlan(businessId)
   if (limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
-    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, questions: bookingPagesTable.questions, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
+    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
       .from(bookingPagesTable).where(and(eq(bookingPagesTable.id, pageId), eq(bookingPagesTable.businessId, businessId)))
     : []
   const errors: FieldErrors = {}
   const had = before ? lengthOptions(before) : []
   if (!limits.severalLengths && addsLengths(had, d.lengths)) errors.lengths = upgradeMessage('severalLengths', personal)
   if (!limits.zoom && d.locationType === 'zoom' && before?.locationType !== 'zoom') errors.locationType = upgradeMessage('zoom', personal)
-  if (!limits.customQuestions && addsQuestions(parseQuestions(before?.questions ?? []), parseQuestions(d.questions))) errors.questions = upgradeMessage('customQuestions', personal)
   // Nothing is sent on the free plan, so a copy can keep what it had.
   if (!limits.reminders && d.reminders && (remindersToSave(d.reminders)?.join() !== before?.reminders?.join() || d.reminderNote !== (before?.reminderNote ?? ''))) errors.reminders = upgradeMessage('reminders', personal)
   const inTheWay = d.active && !before?.active ? await pagesInTheWay(businessId, pageId) : null
@@ -304,7 +303,7 @@ export async function duplicateBookingPage(id: string): Promise<BookingPageState
   ])
   if (!page || !slugs) return failed
   // A page set up before a downgrade keeps working, but can't be used to make more like it.
-  const limited = await planErrors(workspace, { locationType: page.location_type, active: false, questions: parseQuestions(page.questions), lengths: parseLengths(page.lengths) })
+  const limited = await planErrors(workspace, { locationType: page.location_type, active: false, lengths: parseLengths(page.lengths) })
   const reason = Object.values(limited.errors)[0]
   if (reason) return { message: reason }
 

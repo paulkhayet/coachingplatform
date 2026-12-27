@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ACCOUNT_PATH } from '@/lib/settings-paths'
+import { ACCOUNT_PATH, DELETE_ACCOUNT_PATH } from '@/lib/settings-paths'
 import { CONTACT_EMAIL, OPERATOR, POLICIES_UPDATED } from '@/lib/site'
 
 export const metadata: Metadata = { title: 'Privacy Policy' }
@@ -116,6 +116,7 @@ export default function PrivacyPage() {
       <p>
         We keep information while the account it belongs to is active, so hosts keep their booking history. When you delete your account, your
         account, booking pages, bookings and uploaded files are deleted straight away, and copies in our backups are gone within 30 days.
+        If you were on someone else’s team, that team keeps the bookings you hosted for it, without your name or email address.
         Events we added to your Google Calendar stay there, because they are yours. Stripe keeps payment records for as long as the law
         requires.
       </p>
@@ -126,7 +127,7 @@ export default function PrivacyPage() {
 
       <h2>Your choices</h2>
       <ul>
-        <li><strong>Hosts</strong> can download their bookings and delete their account at any time in <Link href={ACCOUNT_PATH}>Settings → Account</Link>, and disconnect Google Calendar and Zoom in Settings → Integrations. If you signed in with Google, you can also remove our access from your <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google account settings</a>.</li>
+        <li><strong>Hosts</strong> can download their bookings and delete their account at any time in <Link href={ACCOUNT_PATH}>Settings → Account</Link>, or on the <Link href={DELETE_ACCOUNT_PATH}>delete your account</Link> page if they never finished setting up, and disconnect Google Calendar and Zoom in Settings → Integrations. If you signed in with Google, you can also remove our access from your <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google account settings</a>.</li>
         <li><strong>Guests</strong> can reschedule or cancel from their confirmation email, and can ask the host, or us, to access, correct or delete their details.</li>
         <li><strong>Anyone</strong> can ask us to access, correct, export or delete their information by emailing {email}. We reply within 30 days, and may first check that the request really comes from you.</li>
       </ul>

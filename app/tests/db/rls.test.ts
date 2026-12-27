@@ -23,7 +23,7 @@ import { processStripeEvent } from '@/lib/stripe/events'
 import type { EmailMessage } from '@/lib/booking/emails'
 import { brandColorOf, afterBookingMoved, afterConfirmed, cancelBooking, expireOldHolds, findPublicPage, listPublicPages, rescheduleBooking, sendDueReminders, switchReadyMadeToMeet, turnedOffPage } from '@/lib/booking/server'
 import { MAX_INQUIRIES_PER_BUSINESS_PER_HOUR, addInquiry, addInquiryNote, assignInquiry, convertInquiry, moveInquiry, recordFirstCallOutcome, reserveFirstCall, setNextAction, submitInquiry } from '@/lib/intake/server'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 // Nothing here may reach Google or Stripe, or send email.
@@ -427,7 +427,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(await refreshLicenses(account)).toEqual(['cs_later'])
       expect(await rows()).toEqual([{ status: 'active', amount_cents: 4900, refunded: false }])
 
-      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', seats: 1, bought: [{ amountCents: 4900 }], limits: { people: 1, bookingPages: null, reminders: true, customQuestions: true, hideBranding: true, feePercent: 0, zoom: true } })
+      expect(await workspacePlan(account)).toMatchObject({ plan: 'pro', seats: 1, bought: [{ amountCents: 4900 }], limits: { people: 1, bookingPages: null, reminders: true, hideBranding: true, feePercent: 0, zoom: true } })
       expect(await checkBookingPageLimit(account)).toBeNull()
     })
 
@@ -601,6 +601,93 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     })
   })
 
+  describe('upgrading a personal account to a team (D-133)', () => {
+    let uma: string
+    let account: string
+    const session = (id: string, metadata: Record<string, string>, cents: number, more: Record<string, unknown> = {}) => ({
+      id, mode: 'payment', status: 'complete', payment_status: 'paid', livemode: false, amount_total: cents,
+      metadata: { kind: 'license', business_id: account, ...metadata }, payment_intent: { id: `pi_${id}`, latest_charge: { refunded: false } }, ...more,
+    })
+    const send = (id: string, type: string, object: unknown, connected?: string) => processStripeEvent({ id, type, account: connected, livemode: false, created: 1_900_000_000, data: { object } } as never)
+    const buy = (event: string, s: ReturnType<typeof session>, connected?: string) => {
+      outside.checkoutSession.mockResolvedValue(s)
+      return send(event, 'checkout.session.completed', s, connected)
+    }
+    const upgrade = (seats: number) => ({ product: 'team', seats: String(seats), team_name: 'Uma & Friends' })
+    const now = async () => (await sql`SELECT kind, name, slug FROM public.businesses WHERE id = ${account}`)[0]
+    const personal = { kind: 'personal', name: 'Uma Vale', slug: 'uma-vale' }
+    const page = () => sql`SELECT id, slug, active, host_membership_id FROM public.booking_pages WHERE business_id = ${account}`
+
+    beforeEach(async () => {
+      uma = await createUser(sql, 'uma@example.com', 'Uma Vale')
+      account = await as(sql, uma, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_personal_account('Uma Vale', 'uma-vale', 'UTC') AS id`)[0].id)
+    })
+    afterEach(async () => {
+      await sql`DELETE FROM public.businesses WHERE created_by = ${uma}`
+      await sql`DELETE FROM auth.users WHERE id = ${uma}`
+      await sql`DELETE FROM public.stripe_events WHERE id LIKE 'evt_up_%'`
+    })
+
+    it('counts Pro as the first person, and keeps the link and event types', async () => {
+      await buy('evt_up_pro', session('cs_up_pro', {}, 4900))
+      const before = await page()
+      expect(before).toHaveLength(1)
+      await buy('evt_up_1', session('cs_up_1', upgrade(2), 4800))
+      expect(await now()).toEqual({ kind: 'business', name: 'Uma & Friends', slug: 'uma-vale' })
+      expect(await readPlan(account)).toMatchObject({ plan: 'team', personal: false, seats: 3, limits: { people: 3, bookingPages: null, feePercent: 0 } })
+      expect((await readPlan(account)).bought.map((b) => [b.amountCents, b.seats])).toEqual([[4800, 2], [4900, 1]])
+      expect(await page()).toEqual(before)
+      expect(await checkCanInvite(account, 'vic@example.com')).toBeNull()
+    })
+
+    it('happens once, so being told again never undoes a new name', async () => {
+      const paid = session('cs_up_2', upgrade(2), 7300)
+      await buy('evt_up_2', paid)
+      await sql`UPDATE public.businesses SET name = 'Vale Studio' WHERE id = ${account}`
+      await buy('evt_up_2b', paid)
+      // Nor does the team take its owner's new name, as a personal account does.
+      await sql`UPDATE public.profiles SET full_name = 'Uma Stone' WHERE id = ${uma}`
+      expect(await now()).toMatchObject({ kind: 'business', name: 'Vale Studio' })
+      expect(await readPlan(account)).toMatchObject({ plan: 'team', seats: 2, bought: [{ amountCents: 7300, seats: 2 }] })
+      // They can have a personal page of their own again.
+      expect(await as(sql, uma, (tx) => tx`SELECT public.create_personal_account('Uma Stone', 'uma-stone', 'UTC') AS id`)).toHaveLength(1)
+    })
+
+    it('needs a real payment that hasn’t been refunded', async () => {
+      await buy('evt_up_unpaid', session('cs_up_unpaid', upgrade(1), 2400, { payment_status: 'unpaid' }))
+      await buy('evt_up_open', session('cs_up_open', upgrade(1), 2400, { status: 'open' }))
+      await buy('evt_up_forged', session('cs_up_forged', upgrade(1), 2400), 'acct_someone')
+      await buy('evt_up_refunded', session('cs_up_refunded', upgrade(2), 7300, { payment_intent: { id: 'pi_cs_up_refunded', latest_charge: { refunded: true } } }))
+      expect(await now()).toEqual(personal)
+      expect(await readPlan(account)).toMatchObject({ plan: 'free', personal: true })
+      // Buying Pro never changes the account.
+      await buy('evt_up_pro3', session('cs_up_pro3', {}, 4900))
+      expect(await now()).toEqual(personal)
+    })
+
+    it('changes nothing if the account can’t be changed, so Stripe tells us again', async () => {
+      await expect(buy('evt_up_bad', session('cs_up_bad', { ...upgrade(2), team_name: 'x'.repeat(81) }, 7300))).rejects.toThrow()
+      expect(await now()).toEqual(personal)
+      expect(await sql`SELECT 1 FROM public.licenses WHERE business_id = ${account}`).toHaveLength(0)
+    })
+
+    it('stays a team when a payment is refunded, with the seats that are left', async () => {
+      await buy('evt_up_pro4', session('cs_up_pro4', {}, 4900))
+      await buy('evt_up_4', session('cs_up_4', upgrade(1), 2400))
+      await send('evt_up_ref1', 'charge.refunded', { payment_intent: 'pi_cs_up_4', refunded: true })
+      expect(await readPlan(account)).toMatchObject({ plan: 'team', seats: 1, bought: [{ amountCents: 4900, seats: 1 }] })
+      await send('evt_up_ref2', 'charge.refunded', { payment_intent: 'pi_cs_up_pro4', refunded: true })
+      expect(await readPlan(account)).toMatchObject({ plan: 'free', personal: false, bought: [] })
+      expect(await now()).toMatchObject({ kind: 'business', name: 'Uma & Friends' })
+    })
+
+    it('keeps a plan that was given away as the first seat', async () => {
+      await sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${account}, 'complimentary', false)`
+      await buy('evt_up_5', session('cs_up_5', upgrade(1), 2400))
+      expect(await readPlan(account)).toMatchObject({ plan: 'team', seats: 2, bought: [{ seats: 1 }] })
+    })
+  })
+
   describe('deleting an account (D-084)', () => {
     let ivy: string
     let ivyPage: string
@@ -629,7 +716,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     })
     afterAll(() => { vi.mocked(console.error).mockRestore() })
 
-    it('waits while a team, clients, paid guests or someone else’s records depend on it', async () => {
+    it('waits while a team, clients or paid guests depend on it', async () => {
       const blockers = async () => (await checkDeletion(ivy)).blockers
       expect(await checkDeletion(ivy)).toMatchObject({ owned: [{ name: 'Ivy Lang', kind: 'personal' }, { name: 'Ivy Studio', kind: 'business' }], upcoming: 0, blockers: [] })
 
@@ -650,13 +737,15 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(await blockers()).toEqual([])
       await sql`DELETE FROM public.bookings WHERE id = ${paid}`
 
-      // Even one they've left: the booking belongs to Willow.
-      const [left] = await sql`INSERT INTO public.memberships (business_id, user_id, role, status) VALUES (${willow}, ${ivy}, 'coach', 'inactive') RETURNING id`
-      expect(await blockers()).toEqual([])
-      const elsewhere = await book(willow, left.id, ivy, '10')
-      expect(await deleteAccount(user(), storage)).toContain('business you don’t own')
-      expect(await sql`SELECT 1 FROM public.bookings WHERE id = ${elsewhere}`).toHaveLength(1)
+      // A team they don't own can cancel, or give the booking to someone else.
+      const [left] = await sql`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${willow}, ${ivy}, 'coach') RETURNING id`
+      const elsewhere = await book(willow, left.id, ivy, '10', { payment_status: 'paid', price_cents: 5000 })
+      expect(await blockers()).toEqual([expect.stringContaining('hosting for Willow Coaching')])
+      expect(await deleteAccount(user(), storage)).toContain('hosting for Willow Coaching')
+      expect(await sql`SELECT status FROM public.memberships WHERE id = ${left.id}`).toEqual([{ status: 'active' }])
       await sql`DELETE FROM public.bookings WHERE id = ${elsewhere}`
+      expect(await checkDeletion(ivy)).toMatchObject({ elsewhere: [{ name: 'Willow Coaching', active: true }], upcoming: 0, blockers: [] })
+      await sql`DELETE FROM public.memberships WHERE id = ${left.id}`
       expect(removed).toEqual([])
     })
 
@@ -698,6 +787,51 @@ describe.skipIf(!DB_URL)('row-level security', () => {
         sql`SELECT 1 FROM public.bookings WHERE host_user_id = ${ivy}`, sql`SELECT 1 FROM public.inquiries WHERE business_id = ${studio}`, sql`SELECT 1 FROM public.google_calendar_tokens WHERE user_id = ${ivy}`]) expect(await gone).toHaveLength(0)
       expect(await sql`SELECT status FROM public.bookings WHERE id = ${kept}`).toEqual([{ status: 'confirmed' }])
       await sql`DELETE FROM public.bookings WHERE id = ${kept}`
+    })
+
+    it('leaves a team its past bookings, without who hosted them (D-135)', async () => {
+      const jo = await createUser(sql, 'jo-leaver@example.com', 'Jo Leaver')
+      const [seat] = await sql`INSERT INTO public.memberships (business_id, user_id, role, title, specialties) VALUES (${willow}, ${jo}, 'coach', 'Piano', '{piano}') RETURNING id`
+      const [page] = await sql`INSERT INTO public.booking_pages (business_id, host_membership_id, title, slug, duration_minutes, location_type) VALUES (${willow}, ${seat.id}, 'Jo call', 'jo-call', 30, 'phone') RETURNING id`
+      await sql`INSERT INTO public.invitations (business_id, email, role, token_hash, expires_at, accepted_at, accepted_by) VALUES (${willow}, 'jo-leaver@example.com', 'coach', 'jo-hash', now(), now(), ${jo})`
+      const past = { starts_at: '2024-05-02T09:00:00Z', ends_at: '2024-05-02T09:30:00Z' }
+      const done = await book(willow, seat.id, jo, '09', { ...past, booking_page_id: page.id })
+      // A group event and someone's place in it, which has to have the same host.
+      const session = await book(willow, seat.id, jo, '10', { starts_at: '2024-05-03T09:00:00Z', ends_at: '2024-05-03T09:30:00Z', places: 5, guest_email: null })
+      const place = await book(willow, seat.id, jo, '10', { starts_at: '2024-05-03T09:00:00Z', ends_at: '2024-05-03T09:30:00Z', session_id: session, guest_email: 'place@example.com' })
+      const next = await book(willow, seat.id, jo, '14', { guest_email: 'next@example.com' })
+      outside.sendEmail.mockClear()
+      outside.checkoutSessions.mockResolvedValue({ data: [] })
+
+      expect(await checkDeletion(jo)).toMatchObject({ owned: [], elsewhere: [{ name: 'Willow Coaching', active: true }], upcoming: 1, blockers: [] })
+      expect(await deleteAccount({ id: jo, email: 'jo-leaver@example.com', name: 'Jo Leaver' }, storage)).toBeNull()
+      expect(outside.sendEmail.mock.calls.map(([to]) => to)).toEqual(['next@example.com', 'jo-leaver@example.com'])
+
+      const [member] = await sql`SELECT m.user_id, m.status, m.title, m.specialties, p.full_name, p.email, u.email AS login FROM public.memberships m
+        JOIN public.profiles p ON p.id = m.user_id JOIN auth.users u ON u.id = m.user_id WHERE m.id = ${seat.id}`
+      expect(member).toMatchObject({ status: 'inactive', title: null, specialties: [], full_name: null, email: null, login: null })
+      expect(member.user_id).not.toBe(jo)
+      const rows = await sql`SELECT id, status, host_user_id FROM public.bookings WHERE host_membership_id = ${seat.id}`
+      expect(Object.fromEntries(rows.map((r) => [r.id, r.status]))).toEqual({ [done]: 'confirmed', [session]: 'confirmed', [place]: 'confirmed', [next]: 'cancelled' })
+      expect(rows.every((r) => r.host_user_id === member.user_id)).toBe(true)
+      expect(await sql`SELECT active FROM public.booking_pages WHERE id = ${page.id}`).toEqual([{ active: false }])
+      for (const gone of [sql`SELECT 1 FROM auth.users WHERE id = ${jo}`, sql`SELECT 1 FROM public.profiles WHERE email = 'jo-leaver@example.com'`, sql`SELECT 1 FROM public.invitations WHERE email = 'jo-leaver@example.com'`]) expect(await gone).toHaveLength(0)
+      // The owner still sees the bookings, and the address is free to sign up with again.
+      expect(await as(sql, eleni, (tx) => tx`SELECT id FROM public.bookings WHERE host_membership_id = ${seat.id}`)).toHaveLength(4)
+      const again = await createUser(sql, 'jo-leaver@example.com', 'Jo Again')
+      expect(await checkDeletion(again)).toEqual({ owned: [], elsewhere: [], upcoming: 0, blockers: [] })
+      await sql`DELETE FROM public.memberships WHERE id = ${seat.id}`
+      await sql`DELETE FROM auth.users WHERE id IN (${again}, ${member.user_id})`
+    })
+
+    it('deletes someone who never set up a business, or left the only team they were on (D-135)', async () => {
+      const kim = await createUser(sql, 'kim-new@example.com', 'Kim New')
+      const [seat] = await sql`INSERT INTO public.memberships (business_id, user_id, role, status) VALUES (${willow}, ${kim}, 'coach', 'inactive') RETURNING id`
+      const before = await sql`SELECT count(*)::int AS n FROM auth.users`
+      expect(await deleteAccount({ id: kim, email: 'kim-new@example.com', name: 'Kim New' }, storage)).toBeNull()
+      // They hosted nothing, so there's nothing to keep.
+      expect(await sql`SELECT count(*)::int AS n FROM auth.users`).toEqual([{ n: before[0].n - 1 }])
+      expect(await sql`SELECT 1 FROM public.memberships WHERE id = ${seat.id}`).toHaveLength(0)
     })
   })
 

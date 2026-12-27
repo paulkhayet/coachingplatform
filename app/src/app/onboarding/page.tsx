@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getUser } from '@/lib/workspace'
 import { openInvitationsFor } from '@/lib/team/invitations'
 import { roleLabel } from '@/lib/roles'
+import { DELETE_ACCOUNT_PATH, TEAM_UPGRADE_PATH } from '@/lib/settings-paths'
 import { JoinButton } from '../(auth)/join/form'
 import { suggestLink } from '@/lib/booking/link-check'
 import { BusinessForm, PersonalAccountForm } from './form'
@@ -34,6 +35,8 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const hasPersonal = accounts?.some((a) => a.business?.kind === 'personal') ?? false
   if (accounts?.length && !another && !(addingPersonal && !hasPersonal)) redirect('/app')
   const firstBusiness = another && !accounts?.length
+  // Someone on their own who's growing usually wants the link and event types they have, not a second account (D-133).
+  const canUpgrade = another && hasPersonal && accounts?.length === 1
   const name = profile?.full_name ?? ''
   // D-060: someone invited by email who signed up without the link can still join from here.
   const confirmedEmail = user.email_confirmed_at && user.email ? user.email : null
@@ -68,6 +71,8 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
         )}
         <SiteCard title={firstBusiness ? 'Set up your team' : another ? 'Create another business' : 'Get your booking link'} description={firstBusiness ? 'Start with your business. It’s free until you add people.' : another ? 'It gets its own team, event types and settings. Your availability and calendar are shared, so you can’t be double-booked.' : 'Check these three things and you’re ready to share it.'}>{another ? <BusinessForm /> : <PersonalAccountForm name={name} suggested={await suggestLink(name)} savedZone={schedule?.timezone} />}</SiteCard>
         {firstBusiness && <p className="text-muted-foreground text-center text-sm">Just you? <Link href="/onboarding" className="text-primary font-medium hover:underline">Get a personal link instead</Link></p>}
+        {canUpgrade && <p className="text-muted-foreground text-center text-sm">Want to keep your link and event types? <Link href={TEAM_UPGRADE_PATH} className="text-primary font-medium hover:underline">Upgrade your account to Team instead</Link></p>}
+        {!accounts?.length && <p className="text-muted-foreground text-center text-sm">Don’t need an account after all? <Link href={DELETE_ACCOUNT_PATH} className="text-primary font-medium hover:underline">Delete it</Link></p>}
     </SitePage>
   )
 }

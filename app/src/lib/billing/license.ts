@@ -5,7 +5,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import { businesses, licenses } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
-import { PLAN_PATH } from '@/lib/settings-paths'
+import { PLAN_PATH, TEAM_UPGRADE_PATH } from '@/lib/settings-paths'
 import { billingCustomer } from '@/lib/stripe/billing'
 import { stripe } from '@/lib/stripe/server'
 import { MAX_TEAM_SEATS } from './plans'
@@ -51,12 +51,27 @@ async function saveLicense(session: Stripe.Checkout.Session, db: Exec) {
     console.error(`A plan was paid for an account that no longer exists (Checkout session ${session.id})`)
     return
   }
-  // Seen before: nothing changes, unless it has been refunded since.
-  await db.insert(licenses).values(license).onConflictDoUpdate({
-    target: licenses.stripeCheckoutSessionId,
-    set: { status: 'refunded', refundedAt: new Date() },
-    setWhere: sql`excluded.status = 'refunded' and ${licenses.status} = 'active'`,
+  const teamName = session.metadata?.team_name
+  await db.transaction(async (tx) => {
+    // Seen before: nothing changes, unless it has been refunded since.
+    await tx.insert(licenses).values(license).onConflictDoUpdate({
+      target: licenses.stripeCheckoutSessionId,
+      set: { status: 'refunded', refundedAt: new Date() },
+      setWhere: sql`excluded.status = 'refunded' and ${licenses.status} = 'active'`,
+    })
+    if (teamName && license.status === 'active') await becomeTeam(license.businessId, teamName, tx)
   })
+}
+
+/**
+ * Turns a personal account into a team's (D-133). It's the same account under a new name, so its link, event
+ * types, bookings and Stripe stay. Pro, if they have it, becomes the seat of the person who bought it. Only
+ * ever happens once: after that it isn't a personal account, so telling us again can't undo a later new name.
+ */
+async function becomeTeam(businessId: string, name: string, db: Exec) {
+  const [turned] = await db.update(businesses).set({ kind: 'business', name })
+    .where(and(eq(businesses.id, businessId), eq(businesses.kind, 'personal'))).returning({ id: businesses.id })
+  if (turned) await db.update(licenses).set({ product: 'team' }).where(and(eq(licenses.businessId, businessId), eq(licenses.product, 'pro')))
 }
 
 /** Records a purchase. Reads the session fresh, since a late event may arrive after a refund. */
@@ -83,7 +98,13 @@ export async function refreshLicenses(businessId: string) {
 }
 
 /** What someone is about to buy, worked out once we know everything they already have. Null when there's nothing to buy. */
-export type Order = { product: 'pro' | 'team'; seats: number; items: { price: string; quantity: number }[] } | null
+export type Order = {
+  product: 'pro' | 'team'
+  seats: number
+  items: { price: string; quantity: number }[]
+  /** For a personal account that becomes a team's once this is paid (D-133): what to call it. */
+  teamName?: string
+} | null
 
 /** Opens Stripe's payment page for an order. Returns its address, or null when there was nothing to buy. */
 export async function startPurchase(business: { id: string; name: string }, buyer: { email: string; name: string }, order: () => Promise<Order>): Promise<string | null> {
@@ -93,7 +114,7 @@ export async function startPurchase(business: { id: string; name: string }, buye
   const wanted = await order()
   if (!wanted) return null
   await Promise.all(open.map((id) => stripe().checkout.sessions.expire(id)))
-  const metadata = { kind: LICENSE_METADATA_KIND, business_id: business.id, product: wanted.product, seats: String(wanted.seats) }
+  const metadata = { kind: LICENSE_METADATA_KIND, business_id: business.id, product: wanted.product, seats: String(wanted.seats), ...(wanted.teamName && { team_name: wanted.teamName }) }
   const session = await stripe().checkout.sessions.create({
     mode: 'payment',
     customer: await ensureCustomer(business, buyer),
@@ -105,8 +126,8 @@ export async function startPurchase(business: { id: string; name: string }, buye
     payment_intent_data: { metadata, receipt_email: buyer.email },
     allow_promotion_codes: true,
     customer_update: { name: 'auto', address: 'auto' },
-    success_url: `${siteUrl}${PLAN_PATH}/done`,
-    cancel_url: `${siteUrl}${PLAN_PATH}`,
+    success_url: `${siteUrl}${PLAN_PATH}/done${wanted.teamName ? '?team=1' : ''}`,
+    cancel_url: `${siteUrl}${wanted.teamName ? TEAM_UPGRADE_PATH : PLAN_PATH}`,
   })
   if (!session.url) throw new Error('Stripe didn’t give the checkout an address')
   return session.url

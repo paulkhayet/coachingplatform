@@ -38,10 +38,12 @@ export default async function TeamPage() {
   const isOwner = canManageTeam(membership.role)
   const supabase = await createClient()
   // Row-level security limits both queries to this business and its members.
-  const { data: members } = await supabase.from('memberships').select('id, user_id, role, status, title, coaches, specialties').eq('business_id', business.id).order('created_at').returns<Row[]>()
-  const ids = (members ?? []).map((m) => m.user_id)
+  const { data: everyone } = await supabase.from('memberships').select('id, user_id, role, status, title, coaches, specialties').eq('business_id', business.id).order('created_at').returns<Row[]>()
+  const ids = (everyone ?? []).map((m) => m.user_id)
   const { data: profiles } = ids.length ? await supabase.from('profiles').select('id, full_name, email').in('id', ids) : { data: [] }
   const byId = new Map((profiles ?? []).map((p) => [p.id as string, p as { full_name: string | null; email: string | null }]))
+  // Someone who left and then deleted their account has nothing to show or do here (D-135).
+  const members = (everyone ?? []).filter((m) => m.status === 'active' || byId.get(m.user_id)?.email)
   // Owners only (row-level security returns nothing for anyone else).
   const { data: invites } = isOwner
     ? await supabase.from('invitations').select('id, email, role, created_at, expires_at').eq('business_id', business.id).is('accepted_at', null).order('created_at', { ascending: false }).returns<{ id: string; email: string; role: MemberRole; created_at: string; expires_at: string }[]>()
@@ -49,7 +51,7 @@ export default async function TeamPage() {
   // For choosing what happens to someone's bookings when they're removed (D-094).
   const [upcoming, hosts] = isOwner ? await Promise.all([upcomingByMember(business.id), coachOptions(business.id)]) : [new Map<string, number>(), []]
   const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: business.timezone })
-  const active = (members ?? []).filter((m) => m.status === 'active').length
+  const active = members.filter((m) => m.status === 'active').length
   // An open invitation holds a seat, as checkCanInvite counts it.
   const held = (invites ?? []).filter((i) => new Date(i.expires_at) > new Date()).length
 
@@ -59,9 +61,9 @@ export default async function TeamPage() {
         Everyone with access to {business.name}.{isOwner ? ' Anyone you invite who already uses schedulefa.st keeps one account for everything.' : ''}
       </PageHeader>
       <section className="grid grid-cols-1 gap-2" aria-labelledby="people">
-        <h2 id="people" className="text-sm font-semibold">{members?.length ?? 0} {members?.length === 1 ? 'member' : 'members'}{held > 0 && <span className="text-muted-foreground font-normal">, {held} invited</span>}</h2>
+        <h2 id="people" className="text-sm font-semibold">{members.length} {members.length === 1 ? 'member' : 'members'}{held > 0 && <span className="text-muted-foreground font-normal">, {held} invited</span>}</h2>
         <ul className="bg-card divide-y rounded-xl border shadow-xs">
-          {(members ?? []).map((m) => {
+          {members.map((m) => {
             const p = byId.get(m.user_id)
             const name = p?.full_name ?? p?.email ?? 'Unknown'
             return (
@@ -120,11 +122,11 @@ export default async function TeamPage() {
             <CardDescription>{business.name} uses these to suggest you for new families.</CardDescription>
           </CardHeader>
           <CardContent className="max-w-xl">
-            <CoachProfileForm action={saveCoachProfile.bind(null, business.id, membership.id)} specialties={(members ?? []).find((m) => m.id === membership.id)?.specialties ?? []} maxClients={null} withLimit={false} />
+            <CoachProfileForm action={saveCoachProfile.bind(null, business.id, membership.id)} specialties={members.find((m) => m.id === membership.id)?.specialties ?? []} maxClients={null} withLimit={false} />
           </CardContent>
         </Card>
       )}
-      {isOwner && <TeamFreeTimes coaches={(members ?? []).filter((m) => m.coaches && m.status === 'active').map((m) => ({ id: m.id, name: byId.get(m.user_id)?.full_name ?? byId.get(m.user_id)?.email ?? 'Unknown' }))} businessName={business.name} timezone={business.timezone} />}
+      {isOwner && <TeamFreeTimes coaches={members.filter((m) => m.coaches && m.status === 'active').map((m) => ({ id: m.id, name: byId.get(m.user_id)?.full_name ?? byId.get(m.user_id)?.email ?? 'Unknown' }))} businessName={business.name} timezone={business.timezone} />}
       {membership.role !== 'owner' && (
         <Card>
           <CardHeader>

@@ -36,8 +36,10 @@ export const signUpSchema = z.object({
 
 export const newPasswordSchema = z.object({ password: newPassword })
 
+export const businessNameSchema = z.string().trim().min(2, 'Enter your business name').max(80, 'Keep the name under 80 characters')
+
 export const businessSchema = z.object({
-  name: z.string().trim().min(2, 'Enter your business name').max(80, 'Keep the name under 80 characters'),
+  name: businessNameSchema,
   slug: z.string().trim().toLowerCase().regex(SLUG_PATTERN, 'Use 3–50 lowercase letters, numbers or dashes, starting and ending with a letter or number'),
   timezone: z.string().refine(isTimeZone, 'Choose a time zone'),
 })
