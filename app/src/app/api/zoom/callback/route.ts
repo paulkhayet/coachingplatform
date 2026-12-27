@@ -11,7 +11,7 @@ function sameString(a: string, b: string) {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
-/** Zoom sends the coach back here after they approve the app. */
+/** Zoom sends the host back here after they approve the app. */
 export async function GET(request: Request) {
   const { user } = await requireWorkspace()
   const params = new URL(request.url).searchParams

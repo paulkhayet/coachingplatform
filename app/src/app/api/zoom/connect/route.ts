@@ -8,7 +8,7 @@ import { INTEGRATIONS_PATH } from '@/lib/settings-paths'
 /** Starts connecting the signed-in person's own Zoom account (used by all their businesses). */
 export async function GET() {
   const { user } = await requireWorkspace()
-  if (!(await zoomForHost(user.id)).available) redirect(`${INTEGRATIONS_PATH}?zoom=not_configured`)
+  if (!(await zoomForHost(user)).available) redirect(`${INTEGRATIONS_PATH}?zoom=not_configured`)
   // One-time values tying Zoom's reply to this browser and this person (state + PKCE).
   const state = randomBytes(24).toString('base64url')
   const verifier = randomBytes(48).toString('base64url')

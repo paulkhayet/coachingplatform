@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FREE_FEE_PERCENT, MAX_TEAM_SEATS, PRO, TEAM, chosenSeats, feeCents, planLimits, planRows, seatsCents, upgradeMessage } from './plans'
+import { CLIENT_LINKS, FREE_FEE_PERCENT, MAX_TEAM_SEATS, PRO, TEAM, chosenSeats, feeCents, planLimits, planRows, seatsCents, upgradeMessage } from './plans'
 
 describe('plans', () => {
   it('limits Free to one person and one event type, and keeps 1% of payments (D-124)', () => {
@@ -7,7 +7,7 @@ describe('plans', () => {
   })
 
   it('gives Pro and Team the same things, and Team its people too (D-086)', () => {
-    const paid = { bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, clientLinks: true, hideBranding: true, brandColor: true }
+    const paid = { bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, clientLinks: CLIENT_LINKS, hideBranding: true, brandColor: true }
     expect(planLimits('pro')).toEqual({ ...paid, people: 1 })
     expect(planLimits('team', 4)).toEqual({ ...paid, people: 4 })
     expect(planLimits('team', 0).people).toBe(1)
@@ -42,6 +42,8 @@ describe('plans', () => {
     const features = (o: { personal: boolean; zoom: boolean }) => planRows(o).map((r) => r.feature).join()
     expect(features({ personal: true, zoom: false })).not.toMatch(/Zoom|People/)
     expect(features({ personal: false, zoom: true })).toMatch(/People.*Zoom/)
+    // Hidden for now (D-139).
+    expect(features({ personal: true, zoom: true }).includes('Client links')).toBe(CLIENT_LINKS)
   })
 
   it('points each kind of account at the plan it can buy', () => {

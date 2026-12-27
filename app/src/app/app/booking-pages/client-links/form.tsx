@@ -32,7 +32,7 @@ export interface Start {
 
 const NOBODY: ClientDetails = { name: '', email: '', sessions: '', noLimit: false, until: '' }
 
-type Fields = Pick<React.ComponentProps<typeof BookingPageForm>, 'action' | 'usualHours' | 'paymentsReady' | 'zoomAvailable' | 'meetAvailable' | 'connectGoogle' | 'upgradeTo' | 'saved'>
+type Fields = Pick<React.ComponentProps<typeof BookingPageForm>, 'action' | 'usualHours' | 'paymentsReady' | 'zoomAvailable' | 'meetAvailable' | 'connectGoogle' | 'connectZoom' | 'upgradeTo' | 'saved'>
 
 /** Everything about one client's link (D-138): who it's for, then the settings an event type has. */
 export function ClientLinkForm({ client = NOBODY, blank, hostChoice, starts, today, used = 0, editing = false, ...fields }: Fields & { client?: ClientDetails; /** What the settings start as. */ blank: PageDefaults; hostChoice?: HostChoice; starts?: Start[]; /** Where the business is. */ today: string; /** How many sessions they've booked. */ used?: number; editing?: boolean }) {

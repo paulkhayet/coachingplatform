@@ -56,10 +56,3 @@ export function idTokenClaims(idToken: string): { sub: string; email: string; em
   if (typeof claims.sub !== 'string' || typeof claims.email !== 'string') throw new Error('ID token is missing sub or email')
   return claims
 }
-
-/** Whether this person may connect Google Calendar yet. Until Google verifies the app, only listed testers. */
-export function calendarAllowedFor(email: string, env: { open?: string; testers?: string }) {
-  if (env.open === 'true') return true
-  const testers = (env.testers ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
-  return testers.includes(email.trim().toLowerCase())
-}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CALENDAR_SCOPES, calendarAllowedFor, googleAuthUrl, idTokenClaims, missingCalendarScopes } from './scopes'
+import { CALENDAR_SCOPES, googleAuthUrl, idTokenClaims, missingCalendarScopes } from './scopes'
 
 describe('google scopes', () => {
   it('spots calendar permissions the person unticked', () => {
@@ -20,12 +20,5 @@ describe('google scopes', () => {
     const token = ['x', Buffer.from(JSON.stringify({ sub: '123', email: 'coach@example.com' })).toString('base64url'), 'sig'].join('.')
     expect(idTokenClaims(token)).toMatchObject({ sub: '123', email: 'coach@example.com' })
     expect(() => idTokenClaims('nope')).toThrow()
-  })
-
-  it('limits calendar connections to testers until Google verifies the app', () => {
-    expect(calendarAllowedFor('Coach@Example.com', { testers: 'coach@example.com, other@example.com' })).toBe(true)
-    expect(calendarAllowedFor('someone@example.com', { testers: 'coach@example.com' })).toBe(false)
-    expect(calendarAllowedFor('someone@example.com', { open: 'true' })).toBe(true)
-    expect(calendarAllowedFor('someone@example.com', {})).toBe(false)
   })
 })

@@ -65,10 +65,16 @@ export interface PlanLimits {
   brandColor: boolean
 }
 
+/**
+ * Client links are finished but hidden for now (D-139): no tab, no pages, no new ones, and nothing about them on the home
+ * or Plan page. Links already made still open. Set this to true to bring them back.
+ */
+export const CLIENT_LINKS: boolean = false
+
 /** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
 export function planLimits(plan: PlanId, seats = 1): PlanLimits {
   if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, severalLengths: false, clientLinks: false, hideBranding: false, brandColor: false }
-  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, clientLinks: true, hideBranding: true, brandColor: true }
+  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, clientLinks: CLIENT_LINKS, hideBranding: true, brandColor: true }
 }
 
 /** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
@@ -81,7 +87,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
-    { feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' },
+    ...(CLIENT_LINKS ? [{ feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' }] : []),
     { feature: 'Your own color on booking pages and emails', free: 'No', paid: 'Yes' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
   ]

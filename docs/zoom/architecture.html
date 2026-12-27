@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- The diagram for Zoom's Technical Design form: architecture.png, 1600 by 990. From this folder:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars --window-size=1600,990 --screenshot=architecture.png architecture.html -->
+<html lang="en"><meta charset="utf-8">
+<style>
+  @font-face { font-family: 'DM Sans'; src: url('../../app/public/fonts/dm-sans.woff2') format('woff2'); font-weight: 100 900; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1600px; height: 990px; background: #fff; color: #17181c; font: 17px/1.45 'DM Sans', sans-serif; position: relative; -webkit-font-smoothing: antialiased; }
+  h1 { position: absolute; left: 60px; top: 44px; font-size: 34px; font-weight: 650; letter-spacing: -.03em; }
+  .sub { position: absolute; left: 60px; top: 94px; color: #5e626b; }
+  .box { position: absolute; border: 1.5px solid #d6dae3; border-radius: 16px; padding: 20px 22px; background: #fff; }
+  .box b { display: block; font-size: 20px; font-weight: 650; letter-spacing: -.015em; margin-bottom: 6px; }
+  .box p, .box li { color: #4b4f58; font-size: 16px; }
+  .box ul { padding-left: 18px; }
+  .ours { background: #f4f6ff; border-color: #b9c6fa; }
+  .zoom { background: #f3f8ff; border-color: #9cc3f7; }
+  svg { position: absolute; inset: 0; }
+  .n { position: absolute; font-size: 15px; line-height: 1.35; color: #2a2c33; background: #fff; padding: 2px 8px; }
+  .n strong { color: #3049c4; }
+  .flows { position: absolute; left: 60px; top: 800px; width: 1480px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; }
+  .flows div { border-top: 2px solid #4263eb; padding-top: 14px; font-size: 15.5px; color: #4b4f58; }
+  .flows b { display: block; color: #17181c; font-size: 18px; font-weight: 650; margin-bottom: 6px; }
+</style>
+<body>
+<h1>schedulefa.st and Zoom: how it works</h1>
+<p class="sub">Every connection is HTTPS (TLS 1.2 or above). Zoom account details and tokens stay in the parts in blue.</p>
+<svg width="1600" height="990" fill="none" stroke="#4263eb" stroke-width="2.5">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4263eb" stroke="none"/></marker></defs>
+  <path d="M340 255H598" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path d="M340 420H598" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path d="M1002 215H1218" marker-end="url(#a)"/>
+  <path d="M1002 300H1218" marker-end="url(#a)"/>
+  <path d="M1220 425H1004" marker-end="url(#a)"/>
+  <path d="M740 482V588" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path d="M1000 460C1100 480 1130 560 1130 588" marker-end="url(#a)" stroke="#a9b0be"/>
+</svg>
+<div class="box" style="left:60px;top:190px;width:280px;height:120px"><b>Host’s browser</b><p>Signs in, connects Zoom, sets up event types</p></div>
+<div class="box" style="left:60px;top:360px;width:280px;height:120px"><b>Guest’s browser</b><p>Picks a time. Never signs in to Zoom through us</p></div>
+<div class="box ours" style="left:600px;top:160px;width:400px;height:320px"><b>schedulefa.st</b><p>Next.js app on Vercel, in the United States</p><ul style="margin-top:12px"><li>/api/zoom/connect starts OAuth with state and PKCE</li><li>/api/zoom/callback swaps the code for tokens</li><li>Booking code creates, updates and deletes meetings</li><li>/api/zoom/webhook checks x-zm-signature</li><li>A job every 15 minutes retries what Zoom missed</li></ul></div>
+<div class="box zoom" style="left:1220px;top:160px;width:320px;height:320px"><b>Zoom</b><ul style="margin-top:8px"><li>zoom.us/oauth/authorize</li><li>zoom.us/oauth/token</li><li>zoom.us/oauth/revoke</li><li>GET /v2/users/me</li><li>POST /v2/users/me/meetings</li><li>PATCH /v2/meetings/{id}</li><li>DELETE /v2/meetings/{id}</li><li>app_deauthorized event</li></ul></div>
+<div class="box ours" style="left:460px;top:590px;width:560px;height:160px"><b>Database: Supabase Postgres, in the United States</b><p>Zoom user ID and email. Access and refresh tokens, sealed with AES-256-GCM; the key is kept outside the database. Meeting ID and join link on each booking. Only the server can read tokens.</p></div>
+<div class="box" style="left:1050px;top:590px;width:490px;height:160px"><b>Email: Resend. Calendar: Google</b><p>Confirmations with the join link go to the host and the guest. If the host connected Google Calendar, the link is on that event too. No tokens and no Zoom account details.</p></div>
+<div class="n" style="left:1022px;top:176px"><strong>1</strong> OAuth sign-in</div>
+<div class="n" style="left:1022px;top:261px"><strong>2</strong> Meetings API</div>
+<div class="n" style="left:1022px;top:386px"><strong>3</strong> App removed</div>
+<div class="flows">
+  <div><b>Connect</b>The host chooses Connect Zoom and approves it at Zoom. We check the state, swap the one-time code with the PKCE verifier, read their user ID and email, and store the tokens encrypted.</div>
+  <div><b>Book</b>A guest picks a time. We create one scheduled meeting on the host’s account, with a waiting room, and email the join link to both.</div>
+  <div><b>Move or cancel</b>We update that meeting’s time, or delete it. We only touch meetings we created. Access tokens are reused until they expire, then renewed once.</div>
+  <div><b>Remove</b>If the host disconnects, we revoke our access and delete their Zoom details and tokens. If they remove the app in Zoom, the signed event does the same.</div>
+</div>
+</body></html>

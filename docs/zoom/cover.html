@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- The cover image on Zoom's App Marketplace: cover.png, 1824 by 176. Zoom puts our icon over the left side. From this folder:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars --window-size=1824,176 --screenshot=cover.png cover.html -->
+<html lang="en"><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1824px; height: 176px; overflow: hidden; background: linear-gradient(100deg, #3049c4, #4263eb 55%, #6a88ff); position: relative; }
+  i { position: absolute; border-radius: 12px; background: #fff; }
+</style>
+<body><script>
+  // Rows of open times, a few of them taken, fading towards the icon.
+  const taken = new Set(['3:1', '5:2', '8:0', '9:1', '11:2', '12:0'])
+  for (let col = 0; col < 14; col++) for (let row = 0; row < 3; row++) {
+    const e = document.createElement('i')
+    const on = taken.has(`${col}:${row}`)
+    Object.assign(e.style, { left: `${430 + col * 104}px`, top: `${-8 + row * 66}px`, width: '92px', height: '54px', opacity: on ? 0.16 + col * 0.055 : 0.03 + col * 0.009 })
+    document.body.append(e)
+  }
+</script></body></html>

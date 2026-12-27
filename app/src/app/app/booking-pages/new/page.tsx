@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: 'New event type' }
 
 export default async function NewBookingPage() {
   const { user, business, membership } = await requireWorkspace()
-  const [meet, zoom, plan, inTheWay] = await Promise.all([meetForHost(user), zoomForHost(user.id), workspacePlan(business.id), pagesInTheWay(business.id)])
+  const [meet, zoom, plan, inTheWay] = await Promise.all([meetForHost(user), zoomForHost(user), workspacePlan(business.id), pagesInTheWay(business.id)])
   const swaps = Boolean(swapsWith(inTheWay, membership))
   const paymentsReady = Boolean(await paymentAccount(business.id))
   const personal = business.kind === 'personal'
@@ -38,7 +38,7 @@ export default async function NewBookingPage() {
           <AlertDescription><p><LimitText titles={inTheWay.map((o) => o.title)} swaps={swaps} plan={personal ? PRO.name : TEAM.name} owner={membership.role === 'owner'} /> {swaps ? 'Create it first, then turn it on when you’re ready.' : 'You can still create it now, turned off.'}</p></AlertDescription>
         </Alert>
       )}
-      <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel={<span>Create<span className="max-sm:sr-only"> event type</span></span>} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} status="new" full={Boolean(inTheWay)} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel={<span>Create<span className="max-sm:sr-only"> event type</span></span>} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} connectZoom={!hostChoice && !zoom.connected} status="new" full={Boolean(inTheWay)} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
     </div>
   )
 }

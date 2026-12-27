@@ -135,7 +135,7 @@ function Rule({ id, label, hint, error, children }: { id: string; label: React.R
   )
 }
 
-export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, upgradeTo, status, full = false, client }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts }) {
+export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, connectZoom, upgradeTo, status, full = false, client }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** The same for Zoom. */ connectZoom: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts }) {
   const words = client ? CLIENT : GUESTS
   const { Who, who, them } = words
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
@@ -230,7 +230,9 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
               {makesOwnLink(locationType) ? (
                 <Hint className="-mt-0.5">
                   {locationType === 'zoom'
-                    ? `Each ${group ? 'group' : 'booking'} gets its own meeting on the host’s Zoom account, sent with the confirmation. Hosts connect Zoom in Settings → Integrations.`
+                    ? connectZoom
+                      ? <>Each {group ? 'group' : 'booking'} gets its own Zoom link once you’ve <Link href="/app/settings/integrations" className="text-primary hover:underline">connected Zoom</Link>. Until then, you’d send {them} a link yourself.</>
+                      : `Each ${group ? 'group' : 'booking'} gets its own Zoom link, sent with the confirmation.${hostChoice ? ' Hosts connect Zoom in Settings → Integrations.' : ''}`
                     : connectGoogle
                       ? <>Each {group ? 'group' : 'booking'} gets its own Google Meet link once you’ve <Link href="/app/settings/integrations" className="text-primary hover:underline">connected Google Calendar</Link>. Until then, you’d send {them} a link yourself.</>
                       : `Each ${group ? 'group' : 'booking'} gets its own Google Meet link, sent with the confirmation.${group ? ' Guests ask to join when they open it, and the host lets them in.' : ''}${hostChoice ? ' Hosts connect Google Calendar in Settings → Integrations.' : ''}`}

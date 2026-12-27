@@ -84,7 +84,7 @@ export default async function TodayPage() {
     isOwner ? supabase.from('memberships').select('id', { count: 'exact', head: true }).eq('business_id', business.id).eq('status', 'active') : Promise.resolve({ count: 0 }),
     isOwner ? supabase.from('invitations').select('id', { count: 'exact', head: true }).eq('business_id', business.id).is('accepted_at', null) : Promise.resolve({ count: 0 }),
     googleOpen ? lookupConnection(user.id) : Promise.resolve({ connection: undefined, failed: false }),
-    limits.zoom ? zoomForHost(user.id) : Promise.resolve({ available: false, connected: false }),
+    limits.zoom ? zoomForHost(user) : Promise.resolve({ available: false, connected: false }),
   ])
 
   const livePages = pages.data ?? []

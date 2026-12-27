@@ -119,7 +119,9 @@ export default function PrivacyPage() {
         We keep information while the account it belongs to is active, so hosts keep their booking history. When you delete your account, your
         account, booking pages, bookings and uploaded files are deleted straight away, and copies in our backups are gone within 30 days.
         If you were on someone else’s team, that team keeps the bookings you hosted for it, without your name or email address.
-        Events we added to your Google Calendar stay there, because they are yours. Stripe keeps payment records for as long as the law
+        Events we added to your Google Calendar stay there, because they are yours. If you disconnect Zoom, or remove schedulefa.st in Zoom,
+        your Zoom user ID, email address and access tokens are deleted straight away. Meetings already made stay in your Zoom account, and
+        their links stay on those bookings so your guests can still join. Stripe keeps payment records for as long as the law
         requires.
       </p>
       <p>

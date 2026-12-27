@@ -6,8 +6,8 @@ import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { reconnectCalendarEmail } from '@/lib/booking/emails'
 import { sendEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
+import { openTo } from '@/lib/open-to'
 import { INTEGRATIONS_PATH } from '@/lib/settings-paths'
-import { calendarAllowedFor } from './scopes'
 
 // Server-side Google Calendar access. A connection belongs to a person and serves every business they
 // work with (D-057). Plain HTTPS calls to Google's REST APIs.
@@ -21,7 +21,7 @@ export const googleClientId = clientId
 export const googleRedirectUri = `${siteUrl}/api/google/callback`
 
 export function calendarAllowed(email: string) {
-  return calendarAllowedFor(email, { open: process.env.GOOGLE_CALENDAR_OPEN, testers: process.env.GOOGLE_CALENDAR_TESTERS })
+  return openTo(email, { open: process.env.GOOGLE_CALENDAR_OPEN, testers: process.env.GOOGLE_CALENDAR_TESTERS })
 }
 
 /** Google said the refresh token is no good (revoked, expired, password changed). */

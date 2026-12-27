@@ -42,7 +42,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     adminDb().select({ n: count() }).from(bookingPages).where(and(eq(bookingPages.businessId, business.id), eq(bookingPages.active, true), eq(bookingPages.forClientLink, false))),
     adminDb().select({ refundedAt: licenses.refundedAt }).from(licenses)
       .where(and(eq(licenses.businessId, business.id), eq(licenses.livemode, stripeLivemode), eq(licenses.status, 'refunded'))).orderBy(desc(licenses.refundedAt)).limit(1),
-    zoomForHost(user.id),
+    zoomForHost(user),
   ])
   const free = plan === 'free'
   const active = pages?.n ?? 0

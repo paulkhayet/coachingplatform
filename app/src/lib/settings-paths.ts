@@ -7,3 +7,6 @@ export const TEAM_UPGRADE_PATH = `${PLAN_PATH}/team`
 export const ACCOUNT_PATH = '/app/settings/account'
 /** Deleting an account, for anyone who can sign in, with a business or not (D-135). */
 export const DELETE_ACCOUNT_PATH = '/account/delete'
+/** How to connect, use and remove Zoom. Zoom's App Marketplace links to it, so keep the address (D-140). */
+export const ZOOM_HELP_PATH = '/help/zoom'
+export const SUPPORT_PATH = '/support'

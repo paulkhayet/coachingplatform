@@ -4,8 +4,9 @@ import { adminDb } from '@/db/server'
 import { bookings, memberships, profiles, zoomConnections, zoomTokens } from '@/db/schema'
 import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { siteUrl } from '@/lib/env'
+import { openTo } from '@/lib/open-to'
 
-// Zoom meetings for bookings (D-038). Each coach connects their own Zoom account (a user-managed OAuth app),
+// Zoom meetings for bookings (D-038). Each host connects their own Zoom account (a user-managed OAuth app),
 // and the connection serves every business they work with, like Google Calendar (D-057). Plain HTTPS calls.
 
 const clientId = process.env.ZOOM_CLIENT_ID ?? ''
@@ -95,13 +96,15 @@ export async function getZoomConnection(userId: string) {
 
 /**
  * Whether to offer Zoom to someone, and whether their bookings would get a link right now. Until Zoom approves
- * our app only our own Zoom account can connect it, so it stays out of sight for anyone who hasn't already
- * (D-086). ZOOM_OPEN=true shows it to everyone.
+ * our app hardly anyone can connect it, so it stays out of sight (D-086) except for people who already have, and
+ * the addresses in ZOOM_TESTERS: Zoom's reviewers need an account that shows it (D-140). ZOOM_OPEN=true shows it
+ * to everyone.
  */
-export async function zoomForHost(userId: string) {
+export async function zoomForHost(user: { id: string; email: string }) {
   if (!isZoomConfigured) return { available: false, connected: false }
-  const connection = await getZoomConnection(userId).catch(() => undefined)
-  return { available: process.env.ZOOM_OPEN === 'true' || Boolean(connection), connected: connection?.status === 'active' }
+  const connection = await getZoomConnection(user.id).catch(() => undefined)
+  const open = openTo(user.email, { open: process.env.ZOOM_OPEN, testers: process.env.ZOOM_TESTERS })
+  return { available: open || Boolean(connection), connected: connection?.status === 'active' }
 }
 
 /** Forget the connection and revoke our access at Zoom. Meetings already created stay on their Zoom account. */
@@ -122,7 +125,7 @@ async function markNeedsReconnect(userId: string, reason: string) {
 }
 
 /**
- * A working access token for the coach. Zoom issues a new refresh token on every refresh and the old one
+ * A working access token for the host. Zoom issues a new refresh token on every refresh and the old one
  * stops working, so the refresh happens under a row lock: two requests at once can't both use the old one.
  */
 async function accessTokenFor(userId: string): Promise<string> {
@@ -163,7 +166,7 @@ export async function withoutZoom(membershipIds: string[]): Promise<string[]> {
     .leftJoin(profiles, eq(profiles.id, memberships.userId))
     .leftJoin(zoomConnections, eq(zoomConnections.userId, memberships.userId))
     .where(inArray(memberships.id, membershipIds))
-  return rows.filter((r) => r.status !== 'active').map((r) => r.name ?? r.email ?? 'A coach')
+  return rows.filter((r) => r.status !== 'active').map((r) => r.name ?? r.email ?? 'Someone')
 }
 
 // ── Meetings ─────────────────────────────────────────────────────────────────────────────────────────
@@ -185,7 +188,7 @@ const meetingBody = (m: MeetingInput) => ({
   agenda: m.agenda?.slice(0, 2000),
 })
 
-/** Creates a meeting on the coach's Zoom account. Returns its id and the link guests join with. */
+/** Creates a meeting on the host's Zoom account. Returns its id and the link guests join with. */
 export async function createZoomMeeting(userId: string, m: MeetingInput): Promise<{ id: string; joinUrl: string }> {
   const created = await zoomApi<{ id: number | string; join_url: string }>(userId, '/users/me/meetings', {
     method: 'POST',
