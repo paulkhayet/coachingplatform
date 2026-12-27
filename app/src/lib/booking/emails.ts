@@ -100,24 +100,6 @@ export function guestReminder(d: CallDetails, note?: string | null): EmailMessag
   return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`, ...(note ?? '').split('\n').map((line) => line.trim()).filter(Boolean)], detailRows(d), changeButton(d), changeFooter(d), brandOf(d)) }
 }
 
-export function reservationPaymentReminder(d: CallDetails, cutoff: Date | null): EmailMessage {
-  const subject = `Payment needed for ${d.title} with ${d.businessName}`
-  const paragraphs = ['We’re holding this time for your coaching session. Contact the business to arrange payment and receive your meeting details.']
-  const rows = detailRows({ ...d, location: null, paymentLine: undefined })
-  if (cutoff) {
-    const format = new Intl.DateTimeFormat('en-US', { timeZone: d.timeZone, dateStyle: 'full', timeStyle: 'short' })
-    rows.push(['Pay by', format.format(cutoff)])
-    paragraphs.push('The reservation will be released if payment hasn’t covered the session by the deadline.')
-  }
-  return { subject, ...render(subject, paragraphs, rows, undefined, changeFooter(d), brandOf(d)) }
-}
-
-export function reservationPaymentCancelled(d: CallDetails): EmailMessage {
-  const subject = `Reservation cancelled for ${d.title} with ${d.businessName}`
-  return { subject, ...render(subject, ['The payment deadline passed and the reserved time was released. Contact the business to arrange a new session.'],
-    detailRows({ ...d, location: null, paymentLine: undefined }), undefined, changeFooter(d), brandOf(d)) }
-}
-
 export function guestCancelled(d: CallDetails, by: 'guest' | 'business', refund: 'full' | 'none' | 'not_paid', note?: string | null): EmailMessage {
   const subject = `Cancelled: ${d.title} with ${d.businessName}`
   const lines = [by === 'guest' ? `You cancelled your ${d.title} with ${d.businessName}.` : `${d.businessName} cancelled your ${d.title}.`]
@@ -145,9 +127,9 @@ export function invitedEmail(d: CallDetails, kind: 'booked' | 'moved' | 'cancell
   return { subject: copy.subject, ...render(copy.heading, [copy.line], rows, undefined, footer + (kind === 'cancelled' ? '' : fileFooter(d)), brandOf(d)) }
 }
 
-export function hostNewBooking(d: CallDetails & { guestEmail: string | null; staffBooked?: boolean; /** Who booked it for the guest (D-106). */ addedBy?: string; extras: [string, string][] }): EmailMessage {
+export function hostNewBooking(d: CallDetails & { guestEmail: string | null; /** Who booked it for the guest (D-106). */ addedBy?: string; extras: [string, string][] }): EmailMessage {
   const subject = `New booking: ${d.title} with ${d.guestName}`
-  return { subject, ...render(d.staffBooked || d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.staffBooked ? 'A coaching session was scheduled for you.' : d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
+  return { subject, ...render(d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
 }
 
 /**
@@ -175,9 +157,9 @@ export function hostLeftBooking(d: CallDetails, was: { host: string }): EmailMes
   return { subject, ...render(subject, [`${was.host} has left ${d.businessName}. This booking goes ahead without them, and we’ve told ${d.guestName}.`], detailRows(d), undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
 }
 
-export function hostGuestChange(d: CallDetails & { guestEmail: string | null; staffMoved?: 'session' | 'booking'; /** One of several people hosting it, or an owner, cancelled it (D-095). */ cancelledByTeam?: boolean; /** For a group event (D-102): "3 of 10", or "none" when that was the last guest. */ placesTaken?: string }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
+export function hostGuestChange(d: CallDetails & { guestEmail: string | null; /** The host's side moved it (D-088). */ staffMoved?: boolean; /** One of several people hosting it, or an owner, cancelled it (D-095). */ cancelledByTeam?: boolean; /** For a group event (D-102): "3 of 10", or "none" when that was the last guest. */ placesTaken?: string }, change: 'cancelled' | 'rescheduled', refund?: 'full' | 'none' | 'not_paid'): EmailMessage {
   const subject = `${change === 'cancelled' ? 'Cancelled' : 'Rescheduled'}: ${d.title} with ${d.guestName}`
-  const lines = [change === 'cancelled' && d.cancelledByTeam ? `Someone at ${d.businessName} cancelled this booking, and we’ve told ${d.guestName}.` : change === 'cancelled' ? `${d.guestName} cancelled their ${d.title}.` : d.staffMoved === 'session' ? 'This coaching session was moved to a new time.' : d.staffMoved ? 'This booking was moved to a new time.' : `${d.guestName} moved their ${d.title} to a new time.`]
+  const lines = [change === 'cancelled' && d.cancelledByTeam ? `Someone at ${d.businessName} cancelled this booking, and we’ve told ${d.guestName}.` : change === 'cancelled' ? `${d.guestName} cancelled their ${d.title}.` : d.staffMoved ? 'This booking was moved to a new time.' : `${d.guestName} moved their ${d.title} to a new time.`]
   if (refund === 'full') lines.push('They were refunded in full automatically.')
   if (refund === 'none') lines.push('It was after the refund cutoff, so no refund was made.')
   if (d.placesTaken) lines.push(d.placesTaken === 'none' ? 'Nobody else had a place, so this time is free again.' : `It’s still on for everyone else: ${d.placesTaken} places are taken.`)
@@ -252,28 +234,6 @@ export function reconnectCalendarEmail(d: { name: string | null; url: string }):
     [], { label: 'Reconnect Google Calendar', url: d.url }) }
 }
 
-const possessive = (name: string) => `${name}’s`
-
-/**
- * D-073: a copy of a student's session email for a parent or guardian with family portal access. Written
- * about the student rather than to them, with a link to the portal instead of a manage link.
- */
-export function familySessionEmail(d: CallDetails & { portalUrl: string }, kind: 'booked' | 'moved' | 'reminder' | 'cancelled'): EmailMessage {
-  const student = possessive(d.guestName)
-  const copy = {
-    booked: { subject: `Booked: ${student} ${d.title}`, heading: `${student} session is booked`, line: `${student} ${d.title} with ${d.businessName} is confirmed.` },
-    moved: { subject: `New time: ${student} ${d.title}`, heading: `${student} session has a new time`, line: `${student} ${d.title} with ${d.businessName} has moved.` },
-    reminder: { subject: `Reminder: ${student} ${d.title}`, heading: `${student} session is coming up`, line: `This is a reminder of ${student} ${d.title} with ${d.businessName}.` },
-    cancelled: { subject: `Cancelled: ${student} ${d.title}`, heading: `${student} session is cancelled`, line: `${student} ${d.title} with ${d.businessName} was cancelled.` },
-  }[kind]
-  const rows = kind === 'cancelled' ? detailRows({ ...d, location: null, paymentLine: undefined }) : detailRows({ ...d, paymentLine: undefined })
-  return {
-    subject: copy.subject,
-    ...render(copy.heading, [copy.line], rows, { label: 'Open the family portal', url: d.portalUrl },
-      `You’re getting this because ${d.businessName} gave you access to ${student} family portal. Reply to this email to reach the coach.`, brandOf(d)),
-  }
-}
-
 /** D-060: an owner invites someone to join their business. */
 export function teamInviteEmail(d: { businessName: string; logoUrl?: string | null; inviterName: string; roleLabel: string; url: string; expires: Date }): EmailMessage {
   const until = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric' }).format(d.expires)
@@ -289,123 +249,6 @@ export function teamInviteEmail(d: { businessName: string; logoUrl?: string | nu
       { label: 'Accept the invitation', url: d.url },
       `The link works once and expires on ${until}. If you weren’t expecting this, you can ignore it.`,
       { name: d.businessName, logoUrl: d.logoUrl },
-    ),
-  }
-}
-
-/** D-073: a coaching business invites a parent or guardian to the family portal. */
-export function familyInviteEmail(d: { businessName: string; logoUrl?: string | null; inviterName: string; clientName: string; url: string; expires: Date }): EmailMessage {
-  const until = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric' }).format(d.expires)
-  return {
-    subject: `${d.businessName} invited you to follow ${d.clientName}’s coaching`,
-    ...render(
-      `Your family portal for ${d.businessName}`,
-      [
-        `${d.inviterName} at ${d.businessName} invited you to the family portal for ${d.clientName}.`,
-        'You’ll see upcoming sessions and meeting links, session credits and anything the coach shares with you. If you’re new to schedulefa.st, you’ll create a free account with this email first.',
-      ],
-      [['Business', d.businessName], ['Student', d.clientName]],
-      { label: 'Open the invitation', url: d.url },
-      `The link works once and expires on ${until}. If you weren’t expecting this, you can ignore it.`,
-      { name: d.businessName, logoUrl: d.logoUrl },
-    ),
-  }
-}
-
-// ── Package payments (D-076) ─────────────────────────────────────────────────────────────────────────
-
-const usd = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 === 0 ? 0 : 2 }).format(cents / 100)
-
-/** To the family: a link to pay for a package by card. */
-export function paymentRequestEmail(d: { businessName: string; logoUrl?: string | null; studentName: string; packageName: string; amountCents: number; instalments: string | null; url: string; senderName: string }): EmailMessage {
-  const rows: [string, string][] = [['Package', d.packageName], ['Student', d.studentName], ['Amount due', usd(d.amountCents)]]
-  if (d.instalments) rows.push(['Or pay in', d.instalments])
-  return {
-    subject: `Payment for ${d.studentName}’s ${d.packageName}`,
-    ...render(
-      `Pay for ${d.packageName}`,
-      [`${d.senderName} at ${d.businessName} sent you a link to pay for ${d.studentName}’s coaching by card.`],
-      rows,
-      { label: 'Pay securely', url: d.url },
-      'Payments go straight to the business through Stripe. Reply to this email with any questions.',
-      { name: d.businessName, logoUrl: d.logoUrl },
-    ),
-  }
-}
-
-/** To the family: we got your payment. */
-export function packageReceiptEmail(d: { businessName: string; logoUrl?: string | null; studentName: string; packageName: string; amountCents: number; remainingCents: number; nextLine: string | null }): EmailMessage {
-  const rows: [string, string][] = [['Package', d.packageName], ['Student', d.studentName], ['Paid', usd(d.amountCents)], ['Still to pay', d.remainingCents > 0 ? usd(d.remainingCents) : 'Nothing: it’s paid in full']]
-  if (d.nextLine) rows.push(['Next payment', d.nextLine])
-  return {
-    subject: `Payment received: ${d.packageName}`,
-    ...render(
-      `Thank you`,
-      [`${d.businessName} received your payment for ${d.studentName}’s ${d.packageName}.`, 'Stripe sends a separate card receipt.'],
-      rows,
-      undefined,
-      'Reply to this email to reach the business.',
-      { name: d.businessName, logoUrl: d.logoUrl },
-    ),
-  }
-}
-
-/** To the staff member who sent the link: the family paid. */
-export function packagePaidStaffEmail(d: { studentName: string; packageName: string; amountCents: number; remainingCents: number; url: string }): EmailMessage {
-  return {
-    subject: `${d.studentName} paid ${usd(d.amountCents)}`,
-    ...render(
-      `${d.studentName}’s family paid by card`,
-      [d.remainingCents > 0 ? `${usd(d.remainingCents)} is still to pay on ${d.packageName}.` : `${d.packageName} is paid in full.`, 'The credits are funded and ready to book.'],
-      [['Package', d.packageName], ['Paid', usd(d.amountCents)]],
-      { label: 'Open the client', url: d.url },
-    ),
-  }
-}
-
-// ── Intake (D-074) ───────────────────────────────────────────────────────────────────────────────────
-
-/** To the family: we got your inquiry. */
-export function inquiryReceivedEmail(d: { businessName: string; logoUrl?: string | null; contactName: string; studentName: string; self: boolean }): EmailMessage {
-  return {
-    subject: `${d.businessName} got your inquiry`,
-    ...render(
-      `Thanks, ${d.contactName.split(' ')[0]}`,
-      [
-        `${d.businessName} received your inquiry${d.self ? '' : ` about coaching for ${d.studentName}`}.`,
-        'Someone from the team will be in touch about next steps. You don’t need to do anything else for now.',
-      ],
-      [],
-      undefined,
-      'Reply to this email if you’d like to add anything.',
-      { name: d.businessName, logoUrl: d.logoUrl },
-    ),
-  }
-}
-
-/** To the staff who handle intake: a new inquiry arrived. */
-export function newInquiryEmail(d: { businessName: string; contactName: string; contactEmail: string; studentName: string; subjects: string[]; goals: string | null; url: string }): EmailMessage {
-  const rows: [string, string][] = [['Student', d.studentName], ['Contact', `${d.contactName} <${d.contactEmail}>`]]
-  if (d.subjects.length) rows.push(['Subjects', d.subjects.join(', ')])
-  if (d.goals) rows.push(['Goals', d.goals.length > 300 ? `${d.goals.slice(0, 300)}…` : d.goals])
-  return {
-    subject: `New inquiry: ${d.studentName}`,
-    ...render(`New inquiry for ${d.businessName}`, [`${d.contactName} filled in your inquiry form.`], rows, { label: 'Open the inquiry', url: d.url }, 'Reply to this email to answer the family directly.'),
-  }
-}
-
-/** To the proposed coach: you've been asked to take a first call. */
-export function firstCallCoachEmail(d: { businessName: string; assignerName: string; studentName: string; subjects: string[]; url: string }): EmailMessage {
-  const rows: [string, string][] = [['Student', d.studentName]]
-  if (d.subjects.length) rows.push(['Subjects', d.subjects.join(', ')])
-  return {
-    subject: `First call: ${d.studentName}`,
-    ...render(
-      `You’ve been matched with ${d.studentName}`,
-      [`${d.assignerName} proposed you as the coach for this family at ${d.businessName}. You’ll take the first call; once it’s booked it appears in your bookings and calendar.`],
-      rows,
-      { label: 'See the inquiry', url: d.url },
-      'After the call, record how it went on the inquiry.',
     ),
   }
 }

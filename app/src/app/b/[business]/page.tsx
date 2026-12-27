@@ -15,7 +15,6 @@ import { hostPreview } from '@/lib/booking/preview'
 import { listPublicPages } from '@/lib/booking/server'
 import { profilePhotoUrl } from '@/lib/profile-photo'
 import { workspacePlan } from '@/lib/billing/server'
-import { publicIntake } from '@/lib/intake/server'
 
 export async function generateMetadata({ params }: { params: Promise<{ business: string }> }): Promise<Metadata> {
   const found = await listPublicPages((await params).business)
@@ -29,9 +28,6 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
     await forwardOldLink(business, undefined, query)
     notFound()
   }
-  // The inquiry form (D-074), when the business has it on and its plan includes it.
-  const intake = await publicIntake(found.business.slug)
-  const takesInquiries = Boolean(intake?.settings?.enabled) && (await workspacePlan(found.business.id)).limits.teamDashboard
   const { name, about, websiteUrl, contactEmail } = found.business
   return (
     <GuestFrame side={
@@ -57,11 +53,10 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
         )}
       </>
     }>
-      {found.pages.length > 0 || takesInquiries ? (
+      {found.pages.length > 0 ? (
         <>
-          {found.pages.length > 0 && <h2 className="mb-4 text-lg font-semibold tracking-tight">Choose what you’d like to book</h2>}
+          <h2 className="mb-4 text-lg font-semibold tracking-tight">Choose what you’d like to book</h2>
           <ul className="-mx-3">
-            {takesInquiries && <Row href={bookingPath(found.business.slug, 'inquire')} title="Ask about coaching" text={`Tell ${name} what you’re looking for and they’ll get back to you. No account needed.`} />}
             {found.pages.map((p) => (
               <Row key={p.slug} href={`${bookingPath(found.business.slug, p.slug)}${prefillQuery(prefillFrom(query))}`} title={p.title} text={p.description}>
                 {lengthText(lengthOptions(p))}{p.places ? ` · Group event for up to ${p.places} guests` : ''}

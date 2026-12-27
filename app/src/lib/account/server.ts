@@ -1,9 +1,9 @@
 import 'server-only'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { and, count, eq, exists, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm'
+import { and, count, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
-import { bookingPages, bookings, businesses, coachingClients, invitations, memberships } from '@/db/schema'
+import { bookingPages, bookings, businesses, clientCreditEvents, invitations, memberships } from '@/db/schema'
 import { endBilling } from '@/lib/billing/server'
 import { accountDeletedEmail } from '@/lib/booking/emails'
 import { releaseMember } from '@/lib/booking/server'
@@ -11,11 +11,10 @@ import { BUSINESS_LOGOS } from '@/lib/business-logo'
 import { sendEmail } from '@/lib/email/server'
 import { disconnect } from '@/lib/google/server'
 import { PROFILE_PHOTOS } from '@/lib/profile-photo'
-import { CONTACT_EMAIL } from '@/lib/site'
 import { disconnectZoom } from '@/lib/zoom/server'
 
 // D-084: someone deletes their own account, and every account and business they own with it. Whatever could
-// hurt someone else (a team, families with credits, guests who have paid) has to be sorted out first. A team
+// hurt someone else (a team, guests who have paid) has to be sorted out first. A team
 // they only worked for keeps the bookings they hosted, without anything that says who they were (D-135).
 
 type Exec = AdminDb | Parameters<Parameters<AdminDb['transaction']>[0]>[0]
@@ -48,8 +47,6 @@ export async function checkDeletion(userId: string, db: Exec = adminDb(), now = 
   // One at a time: a transaction has a single connection.
   const teams = await db.select({ id: memberships.businessId, n }).from(memberships)
     .where(and(inArray(memberships.businessId, ids), eq(memberships.status, 'active'), ne(memberships.userId, userId))).groupBy(memberships.businessId)
-  // Skipped when they own nothing: it would have no values, and the pool needs every query to have one.
-  const clients = !ids.length ? [] : await db.select({ id: coachingClients.businessId, n }).from(coachingClients).where(inArray(coachingClients.businessId, ids)).groupBy(coachingClients.businessId)
   const paid = await db.selectDistinct({ id: bookings.businessId }).from(bookings).where(and(soon, eq(bookings.status, 'confirmed'), eq(bookings.paymentStatus, 'paid')))
   const held = and(theirs, eq(bookings.status, 'pending_payment'), gt(bookings.holdExpiresAt, now))
   const [paying] = await db.select({ n }).from(bookings).where(and(held, eq(bookings.needsApproval, false)))
@@ -64,7 +61,6 @@ export async function checkDeletion(userId: string, db: Exec = adminDb(), now = 
     upcoming: upcoming?.n ?? 0,
     blockers: [
       ...teams.map((t) => `${name(t.id)} still has ${people(t.n)} on the team. Remove them on its Team page first.`),
-      ...clients.map((c) => `${name(c.id)} has client records that other people may still rely on. Email ${CONTACT_EMAIL} and we’ll close it with you.`),
       ...(paid.some((b) => ids.includes(b.id)) ? ['Guests have paid for bookings that are still to come. Cancel those first, so you can see that each refund went through.'] : []),
       ...all.filter((b) => b.role !== 'owner' && paid.some((p) => p.id === b.id)).map((b) => `Guests have paid for bookings you’re hosting for ${b.name}. Cancel those first, or ask its owner to remove you from the team, which lets them give your bookings to someone else.`),
       ...(paying?.n ? ['A guest is paying for a booking right now. Try again in half an hour.'] : []),
@@ -137,7 +133,13 @@ export async function deleteAccount(user: { id: string; email: string; name: str
       const last = await checkDeletion(user.id, tx)
       if (last.blockers.length) throw new NotDeleted(last.blockers[0])
       if (last.upcoming || last.owned.some((b) => !ids.includes(b.id)) || last.elsewhere.some((b) => b.active || !others.includes(b.membershipId))) throw new NotDeleted(TRY_AGAIN)
-      if (ids.length) await tx.delete(businesses).where(inArray(businesses.id, ids))
+      if (ids.length) {
+        // Records from the old coaching features (D-136) hold on to each other, so the database won't delete a
+        // business that has them until these are gone. This can go when their tables do.
+        await tx.delete(clientCreditEvents).where(inArray(clientCreditEvents.businessId, ids))
+        await tx.delete(bookings).where(and(inArray(bookings.businessId, ids), isNotNull(bookings.coachingClientId)))
+        await tx.delete(businesses).where(inArray(businesses.id, ids))
+      }
       await leaveRecords(user.id, others, tx)
       // These have their email address on them.
       await tx.delete(invitations).where(eq(invitations.acceptedBy, user.id))

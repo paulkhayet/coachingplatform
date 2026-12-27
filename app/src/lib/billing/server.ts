@@ -27,7 +27,7 @@ export interface WorkspacePlan {
 
 export async function readPlan(businessId: string, db: Exec = adminDb()): Promise<WorkspacePlan> {
   const [[business], active, given] = await Promise.all([
-    db.select({ coaching: businesses.coachingEnabled, kind: businesses.kind }).from(businesses).where(eq(businesses.id, businessId)),
+    db.select({ kind: businesses.kind }).from(businesses).where(eq(businesses.id, businessId)),
     db.select({ product: licenses.product, source: licenses.source, amountCents: licenses.amountCents, seats: licenses.seats, since: licenses.createdAt }).from(licenses)
       .where(and(eq(licenses.businessId, businessId), eq(licenses.status, 'active'), or(eq(licenses.livemode, stripeLivemode), eq(licenses.source, 'complimentary'))))
       .orderBy(desc(licenses.createdAt)),
@@ -42,7 +42,7 @@ export async function readPlan(businessId: string, db: Exec = adminDb()): Promis
   return {
     plan, personal, seats,
     bought: owned.filter((row) => row.source === 'stripe').map(({ amountCents, seats, since }) => ({ amountCents, seats, since })),
-    limits: planLimits(plan, seats, business?.coaching ?? false),
+    limits: planLimits(plan, seats),
   }
 }
 
@@ -57,12 +57,6 @@ export const onPaidPlan = (businessId: PgColumn) => sql`(exists (select 1 from $
 export async function activeMemberCount(businessId: string, db: Exec = adminDb()) {
   const [r] = await db.select({ n: count() }).from(memberships).where(and(eq(memberships.businessId, businessId), eq(memberships.status, 'active')))
   return r?.n ?? 0
-}
-
-/** Null when allowed; otherwise the message to show. */
-export async function checkFeature(businessId: string, feature: 'zoom' | 'clients' | 'teamDashboard'): Promise<string | null> {
-  const { limits, personal } = await workspacePlan(businessId)
-  return limits[feature] ? null : upgradeMessage(feature, personal)
 }
 
 /** Whether one more active booking page fits the plan (excluding `exceptPageId`, the page being saved). */

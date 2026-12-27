@@ -2,38 +2,27 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { CalendarCheck, CalendarClock, ContactRound, Ellipsis, Home, Inbox, LayoutDashboard, Link2, Package, Settings, Sparkles, UsersRound } from 'lucide-react'
+import { CalendarCheck, CalendarClock, Ellipsis, Home, Link2, Settings, Sparkles, UsersRound } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { PLAN_PATH } from '@/lib/settings-paths'
 import { cn } from '@/lib/utils'
 import { AccountItems } from './account-menu'
 
-type Item = { href: string; label: string; icon: typeof Home; coaching?: boolean; pricing?: boolean; team?: boolean; /** In the bar on phones. The rest are under More. */ main?: boolean }
-
-/** The team dashboard (D-074): everything for owners and administrators, their own inquiries for coaches. */
-const dashboardItems: Record<'full' | 'intake', Item> = {
-  full: { href: '/app/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  intake: { href: '/app/dashboard/intake', label: 'Inquiries', icon: Inbox },
-}
+type Item = { href: string; label: string; icon: typeof Home; team?: boolean; /** In the bar on phones. The rest are under More. */ main?: boolean }
 
 const items: Item[] = [
   { href: '/app', label: 'Today', icon: Home, main: true },
   { href: '/app/bookings', label: 'Bookings', icon: CalendarCheck, main: true },
   { href: '/app/booking-pages', label: 'Event types', icon: Link2, main: true },
-  { href: '/app/clients', label: 'Clients', icon: ContactRound, coaching: true },
-  { href: '/app/coaching-packages', label: 'Coaching packages', icon: Package, coaching: true, pricing: true },
   { href: '/app/availability', label: 'Availability', icon: CalendarClock, main: true },
   { href: '/app/team', label: 'Team', icon: UsersRound, team: true },
 ]
 const settings: Item = { href: '/app/settings', label: 'Settings', icon: Settings }
 
-/** Coaching and Team appear only for workspaces that have them (D-077). */
-export type NavOptions = { coaching: boolean; team: boolean; showPricing?: boolean; dashboard?: 'full' | 'intake' | null }
+/** Team appears only for businesses: a personal account has nobody to add (D-077). */
+export type NavOptions = { team: boolean }
 
-function visible({ coaching, team, showPricing = false, dashboard = null }: NavOptions) {
-  const [today, ...rest] = items.filter((it) => (coaching || !it.coaching) && (team || !it.team) && (showPricing || !it.pricing))
-  return [today, ...(dashboard ? [dashboardItems[dashboard]] : []), ...rest]
-}
+const visible = ({ team }: NavOptions) => items.filter((it) => team || !it.team)
 
 const isActive = (path: string, item: Item) => (item.href === '/app' ? path === '/app' : path.startsWith(item.href))
 

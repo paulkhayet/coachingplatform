@@ -22,14 +22,12 @@ import { timeRange } from '@/lib/booking/when'
 import { zonedParts, zonedTime } from '@/lib/slots'
 import { InvitationActions, InviteForm, LeaveBusiness, RemoveMemberButton } from './forms'
 import { coachOptions } from '../booking-pages/hosts'
-import { saveCoachProfile } from '../dashboard/assignments/actions'
-import { CoachProfileForm } from '../dashboard/assignments/forms'
 
 export const metadata: Metadata = { title: 'Team' }
 // Removing someone moves or cancels their bookings one after another, telling each guest.
 export const maxDuration = 300
 
-type Row = { id: string; user_id: string; role: MemberRole; status: string; title: string | null; coaches: boolean; specialties: string[] }
+type Row = { id: string; user_id: string; role: MemberRole; status: string; title: string | null; coaches: boolean }
 
 export default async function TeamPage() {
   const { business, user, membership } = await requireWorkspace()
@@ -38,7 +36,7 @@ export default async function TeamPage() {
   const isOwner = canManageTeam(membership.role)
   const supabase = await createClient()
   // Row-level security limits both queries to this business and its members.
-  const { data: everyone } = await supabase.from('memberships').select('id, user_id, role, status, title, coaches, specialties').eq('business_id', business.id).order('created_at').returns<Row[]>()
+  const { data: everyone } = await supabase.from('memberships').select('id, user_id, role, status, title, coaches').eq('business_id', business.id).order('created_at').returns<Row[]>()
   const ids = (everyone ?? []).map((m) => m.user_id)
   const { data: profiles } = ids.length ? await supabase.from('profiles').select('id, full_name, email').in('id', ids) : { data: [] }
   const byId = new Map((profiles ?? []).map((p) => [p.id as string, p as { full_name: string | null; email: string | null }]))
@@ -108,24 +106,12 @@ export default async function TeamPage() {
           </CardHeader>
           <CardContent><InviteForm businessName={business.name} /></CardContent>
           <CardFooter className="text-muted-foreground border-t pt-4 text-sm">
-            <p>You’re using {active} of your {plan.seats} {plan.seats === 1 ? 'seat' : 'seats'}{held ? `, and ${held === 1 ? 'an invitation is' : `${held} invitations are`} holding ${held === 1 ? 'one' : held} more` : ''}. {business.coaching_enabled ? 'Parents and students never use one.' : 'Guests never use one.'} If someone leaves, their seat is free for the next person. <Link href={PLAN_PATH} className="text-primary font-medium whitespace-nowrap hover:underline">Add seats</Link></p>
+            <p>You’re using {active} of your {plan.seats} {plan.seats === 1 ? 'seat' : 'seats'}{held ? `, and ${held === 1 ? 'an invitation is' : `${held} invitations are`} holding ${held === 1 ? 'one' : held} more` : ''}. Guests never use one. If someone leaves, their seat is free for the next person. <Link href={PLAN_PATH} className="text-primary font-medium whitespace-nowrap hover:underline">Add seats</Link></p>
           </CardFooter>
         </Card>
       ) : (
         <UpgradeNotice title="Adding people comes with Team" owner>{formatCents(TEAM.first.cents)} for the first person and {formatCents(TEAM.extra.cents)} for each one after. You pay once, and your team keeps its seats.</UpgradeNotice>
       ))}
-      {/* D-074: what a coach teaches feeds the match suggestions on the dashboard. */}
-      {membership.coaches && plan.limits.teamDashboard && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Your coaching subjects</CardTitle>
-            <CardDescription>{business.name} uses these to suggest you for new families.</CardDescription>
-          </CardHeader>
-          <CardContent className="max-w-xl">
-            <CoachProfileForm action={saveCoachProfile.bind(null, business.id, membership.id)} specialties={members.find((m) => m.id === membership.id)?.specialties ?? []} maxClients={null} withLimit={false} />
-          </CardContent>
-        </Card>
-      )}
       {isOwner && <TeamFreeTimes coaches={members.filter((m) => m.coaches && m.status === 'active').map((m) => ({ id: m.id, name: byId.get(m.user_id)?.full_name ?? byId.get(m.user_id)?.email ?? 'Unknown' }))} businessName={business.name} timezone={business.timezone} />}
       {membership.role !== 'owner' && (
         <Card>

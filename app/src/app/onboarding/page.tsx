@@ -1,11 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { Button } from '@/components/ui/button'
 import { SiteCard, SitePage } from '@/components/site-frame'
-import { familyLinks } from '@/lib/family/access'
-import { openFamilyInvitesFor } from '@/lib/family/invitations'
-import { FamilyJoinButton } from '../(auth)/family/join/form'
 import { createClient } from '@/lib/supabase/server'
 import { getUser } from '@/lib/workspace'
 import { openInvitationsFor } from '@/lib/team/invitations'
@@ -40,25 +36,9 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const name = profile?.full_name ?? ''
   // D-060: someone invited by email who signed up without the link can still join from here.
   const confirmedEmail = user.email_confirmed_at && user.email ? user.email : null
-  const [invites, familyInvites, links] = await Promise.all([
-    confirmedEmail ? openInvitationsFor(confirmedEmail) : [],
-    confirmedEmail ? openFamilyInvitesFor(confirmedEmail) : [],
-    familyLinks(user.id),
-  ])
+  const invites = confirmedEmail ? await openInvitationsFor(confirmedEmail) : []
   return (
     <SitePage>
-        {(familyInvites.length > 0 || links.length > 0) && (
-          // D-073: parents and guardians usually just want their family portal, not a business.
-          <SiteCard as="h2" title="Your family portal" description="See sessions, meeting links and credits for the students you follow.">
-            {familyInvites.map((inv) => (
-              <div key={inv.id} className="grid gap-2">
-                <p className="text-sm"><strong>{inv.clientName}</strong> <span className="text-muted-foreground">with {inv.businessName}</span></p>
-                <FamilyJoinButton accessId={inv.id} label="Accept and open the portal" />
-              </div>
-            ))}
-            {links.length > 0 && <Button asChild variant="outline"><Link href="/family">Go to your family portal</Link></Button>}
-          </SiteCard>
-        )}
         {invites.length > 0 && (
           <SiteCard as="h2" title="You’ve been invited" description={<>Join a business that invited {user.email}. You can still create your own as well.</>}>
             {invites.map((inv) => (

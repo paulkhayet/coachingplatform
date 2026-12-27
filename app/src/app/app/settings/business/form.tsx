@@ -5,11 +5,7 @@ import { BusinessMark } from '@/components/business-mark'
 import { ImageUpload } from '@/components/image-upload'
 import { Choice } from '@/components/ui/choice'
 import { Textarea } from '@/components/ui/textarea'
-import { FormMessage } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Field, TextField } from '@/components/ui/field'
-import { Label } from '@/components/ui/label'
 import { SaveField } from '@/components/ui/save-field'
 import { SaveRow } from '@/components/ui/save-row'
 import type { WeeklyWindow } from '@/db/schema'
@@ -32,43 +28,6 @@ export function OpeningHoursForm({ initial, businessName }: { initial: WeeklyWin
       </fieldset>
       {mode === 'some' && <DayRows days={days} update={update} toggle={toggle} offLabel="Closed" />}
       <SaveRow state={state} pending={pending} />
-    </form>
-  )
-}
-
-export function ReservationSettingsForm({ initial, save }: {
-  initial: { enabled: boolean; reminder: number | null; cutoff: number | null }
-  save: (state: OpeningHoursState, form: FormData) => Promise<OpeningHoursState>
-}) {
-  const [state, action, pending] = useActionState(save, {})
-  const [enabled, setEnabled] = useState(initial.enabled)
-  const [reminder, setReminder] = useState(initial.reminder?.toString() ?? '')
-  const [cutoff, setCutoff] = useState(initial.cutoff?.toString() ?? '')
-  // Submit through a transition rather than `action={...}`: React resets a form after an action prop runs,
-  // which unticks the controlled checkbox on screen while its state stays on, so a second save turned it off.
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    startTransition(() => action(form))
-  }
-  return (
-    <form onSubmit={submit} className="grid grid-cols-1 gap-4">
-      <Choice name="advanceReservations" checked={enabled} onChange={(event) => setEnabled(event.target.checked)}>Allow reservations before payment</Choice>
-      <div className="grid max-w-lg gap-3 sm:grid-cols-2">
-        <div className="grid gap-1.5">
-          <Label htmlFor="payment-reminder-hours">Remind before session (hours)</Label>
-          <Input id="payment-reminder-hours" name="paymentReminderHours" type="number" min={1} max={720} step={1}
-            value={reminder} onChange={(event) => setReminder(event.target.value)} />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="unpaid-cancellation-hours">Cancel before session (hours)</Label>
-          <Input id="unpaid-cancellation-hours" name="unpaidCancellationHours" type="number" min={1} max={720} step={1}
-            value={cutoff} onChange={(event) => setCutoff(event.target.value)} />
-        </div>
-      </div>
-      <p className="text-muted-foreground text-xs">Leave either field blank to turn it off. Payment reminders go to the selected client or guardian. These settings apply to new reservations.</p>
-      <FormMessage state={state} />
-      <Button type="submit" className="justify-self-start" disabled={pending}>{pending ? 'Saving…' : 'Save reservation settings'}</Button>
     </form>
   )
 }

@@ -66,14 +66,13 @@ type Row = {
   cancelled_at: string | null
   cancellation_note: string | null
   created_at: string
-  coaching_client_id: string | null
   main_booking_id: string | null
   places: number | null
   session_id: string | null
   business: { name: string; timezone: string; kind: 'personal' | 'business' } | null
 }
 
-const COLUMNS = 'id, added_by, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, coaching_client_id, main_booking_id, business:businesses(name, timezone, kind)'
+const COLUMNS = 'id, added_by, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, main_booking_id, business:businesses(name, timezone, kind)'
 
 type Guest = Pick<Row, 'id' | 'guest_name' | 'guest_email' | 'guest_phone' | 'payment_status' | 'cancelled_by'> & { status: 'confirmed' | 'cancelled' | 'pending_payment' }
 
@@ -86,17 +85,16 @@ function Detail({ label, wide, children }: { label: string; wide?: boolean; chil
   )
 }
 
-/** One booking made through a booking page (D-082). Coaching sessions have their own page. */
+/** One booking (D-082). */
 export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string; move?: string }> }) {
   const { user, business, workspaces } = await requireWorkspace()
   const [{ id }, { done, move }] = await Promise.all([params, searchParams])
   if (!z.uuid().safeParse(id).success) notFound()
   const supabase = await createClient()
-  // Row-level security decides who can see it: people in its business.
-  const { data: b, error } = await supabase.from('bookings').select(COLUMNS).eq('id', id).or('status.in.(confirmed,cancelled),needs_approval.is.true').maybeSingle<Row>()
+  // Row-level security decides who can see it: people in its business. Sessions from the old coaching tools have no page (D-136).
+  const { data: b, error } = await supabase.from('bookings').select(COLUMNS).eq('id', id).is('coaching_client_id', null).or('status.in.(confirmed,cancelled),needs_approval.is.true').maybeSingle<Row>()
   if (error) return <Alert variant="destructive"><AlertDescription>Couldn’t load this booking. Refresh the page to try again.</AlertDescription></Alert>
   if (!b?.business) notFound()
-  if (b.coaching_client_id) redirect(`/app/bookings/coaching/${b.id}`)
   // One of several hosts' own row (D-095). Everything about the booking is on the main one.
   if (b.main_booking_id) redirect(`/app/bookings/${b.main_booking_id}`)
   const { data: others } = await supabase.from('bookings').select('host_membership_id, host_user_id, calendar_sync_error').eq('main_booking_id', b.session_id ?? b.id).order('id').returns<Pick<Row, 'host_membership_id' | 'host_user_id' | 'calendar_sync_error'>[]>()

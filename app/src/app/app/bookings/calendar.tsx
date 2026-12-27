@@ -14,7 +14,7 @@ export interface CalendarEvent extends Interval {
   detail: string
   /** Where clicking the event goes, if anywhere. */
   href?: string
-  tone: 'call' | 'coaching' | 'unpaid' | 'request'
+  tone: 'call' | 'request'
 }
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -27,12 +27,10 @@ const GRID_HEIGHT = 'h-[28rem] md:h-auto md:min-h-[16rem] md:flex-1'
 const toneClass: Record<CalendarEvent['tone'], string> = {
   // Solid tints (mixed with the card colour) so Google busy stripes don't show through.
   call: 'bg-[color-mix(in_oklab,var(--primary)_14%,var(--card))] border-primary text-foreground hover:bg-[color-mix(in_oklab,var(--primary)_22%,var(--card))]',
-  coaching: 'bg-[color-mix(in_oklab,var(--color-violet-500)_14%,var(--card))] border-violet-500 text-foreground hover:bg-[color-mix(in_oklab,var(--color-violet-500)_22%,var(--card))]',
-  unpaid: 'bg-[color-mix(in_oklab,var(--color-amber-500)_16%,var(--card))] border-amber-500 text-foreground hover:bg-[color-mix(in_oklab,var(--color-amber-500)_24%,var(--card))]',
   // Not booked yet (D-105).
   request: 'bg-card border border-dashed border-l-solid border-amber-500 text-foreground hover:bg-muted',
 }
-const dotClass: Record<CalendarEvent['tone'], string> = { call: 'bg-primary', coaching: 'bg-violet-500', unpaid: 'bg-amber-500', request: 'border border-amber-500' }
+const dotClass: Record<CalendarEvent['tone'], string> = { call: 'bg-primary', request: 'border border-amber-500' }
 const busyClass = 'bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)] border border-dashed border-muted-foreground/30'
 
 function EventChip({ event, timeZone, className, style, children }: { event: CalendarEvent; timeZone: string; className?: string; style?: React.CSSProperties; children: React.ReactNode }) {

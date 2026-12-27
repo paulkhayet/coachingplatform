@@ -1,9 +1,8 @@
 import 'server-only'
 import { cache } from 'react'
 import { cookies } from 'next/headers'
-import { notFound, redirect } from 'next/navigation'
+import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { familyLinks } from '@/lib/family/access'
 import type { MemberRole } from '@/db/schema'
 
 /** Remembers which business the person last switched to (D-057). Not a security boundary: every query is
@@ -18,15 +17,12 @@ export interface Workspace {
     name: string
     slug: string
     timezone: string
-    allow_advance_reservations: boolean
     logo_path: string | null
     /** D-077: one person's own page, or a named business that can have a team. */
     kind: 'personal' | 'business'
-    /** The coaching suite: clients, packages, family portal, intake, coach pay. */
-    coaching_enabled: boolean
   }
   /** Every business this person is an active member of, for the switcher. */
-  workspaces: { businessId: string; name: string; role: MemberRole; kind: 'personal' | 'business'; coaching: boolean }[]
+  workspaces: { businessId: string; name: string; role: MemberRole; kind: 'personal' | 'business' }[]
 }
 
 type MembershipRow = {
@@ -53,7 +49,7 @@ export const requireWorkspace = cache(async (): Promise<Workspace> => {
   const supabase = await createClient()
   const [{ data, error }, { data: profile }] = await Promise.all([
     supabase.from('memberships')
-      .select('id, role, coaches, financial, title, business:businesses(id, name, slug, timezone, allow_advance_reservations, logo_path, kind, coaching_enabled)')
+      .select('id, role, coaches, financial, title, business:businesses(id, name, slug, timezone, logo_path, kind)')
       .eq('user_id', user.id)
       .eq('status', 'active')
       .order('created_at', { ascending: true })
@@ -63,10 +59,7 @@ export const requireWorkspace = cache(async (): Promise<Workspace> => {
   ])
   if (error) throw new Error(`Couldn't load your workspace: ${error.message}`)
   const rows = (data ?? []).filter((r) => r.business)
-  if (rows.length === 0) {
-    // Parents and guardians with portal access (D-073) and no business of their own go to their portal.
-    redirect((await familyLinks(user.id)).length ? '/family' : '/onboarding')
-  }
+  if (rows.length === 0) redirect('/onboarding')
   const chosen = (await cookies()).get(BUSINESS_COOKIE)?.value
   const row = rows.find((r) => r.business!.id === chosen) ?? rows[0]
   return {
@@ -75,13 +68,6 @@ export const requireWorkspace = cache(async (): Promise<Workspace> => {
       avatarPath: profile?.avatar_path ?? null },
     membership: { id: row.id, role: row.role, coaches: row.coaches, financial: row.financial, title: row.title },
     business: row.business!,
-    workspaces: rows.map((r) => ({ businessId: r.business!.id, name: r.business!.name, role: r.role, kind: r.business!.kind, coaching: r.business!.coaching_enabled })),
+    workspaces: rows.map((r) => ({ businessId: r.business!.id, name: r.business!.name, role: r.role, kind: r.business!.kind })),
   }
 })
-
-/** For coaching screens (D-077): a workspace without the coaching suite doesn't have these pages at all. */
-export async function requireCoaching(): Promise<Workspace> {
-  const workspace = await requireWorkspace()
-  if (!workspace.business.coaching_enabled) notFound()
-  return workspace
-}

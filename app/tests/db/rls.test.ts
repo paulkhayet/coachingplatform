@@ -2,12 +2,7 @@ import postgres from 'postgres'
 import { randomUUID } from 'node:crypto'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import * as schema from '@/db/schema'
-import { assignClientPackage, recordClientPayment } from '@/lib/clients/finance'
-import { cancelCoachingForDepartedHost, cancelUnpaidReservation, familyBookingContext, familyCanMove, finishCoachingSession, moveCoachingSession, reserveCoachingSeries, reserveCoachingSession } from '@/lib/clients/sessions'
-import { familyCancellationOutcome } from '@/lib/clients/session-policy'
 import { acceptInvitation, findInvitation, hashToken, sendInvitation } from '@/lib/team/invitations'
-import { acceptFamilyInvite, revokeFamilyAccess, sendFamilyInvite, setFamilyPermissions } from '@/lib/family/invitations'
-import { CardPaymentError, applyPackageRefund, cancelPaymentRequest, createPaymentRequest, findPaymentRequest, recordCardPayment } from '@/lib/clients/card-payments'
 import { RESERVED_SLUGS } from '@/lib/booking/links'
 import { NO_MEET_LINK, READY_MADE_NOTE } from '@/lib/booking/meeting'
 import { adminDb } from '@/db/server'
@@ -22,7 +17,6 @@ import { refreshLicenses } from '@/lib/billing/license'
 import { processStripeEvent } from '@/lib/stripe/events'
 import type { EmailMessage } from '@/lib/booking/emails'
 import { brandColorOf, afterBookingMoved, afterConfirmed, cancelBooking, expireOldHolds, findPublicPage, listPublicPages, rescheduleBooking, sendDueReminders, switchReadyMadeToMeet, turnedOffPage } from '@/lib/booking/server'
-import { MAX_INQUIRIES_PER_BUSINESS_PER_HOUR, addInquiry, addInquiryNote, assignInquiry, convertInquiry, moveInquiry, recordFirstCallOutcome, reserveFirstCall, setNextAction, submitInquiry } from '@/lib/intake/server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
@@ -62,6 +56,19 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     await financeSql?.end()
     await sql?.end()
   })
+
+  /** A client with a package, a part-paid term and its credits, as the coaching features left them (D-136). */
+  const clientWithCredits = async (business: string, name: string, coach: string | null = null) => {
+    const [client] = await sql<{ id: string }[]>`INSERT INTO public.coaching_clients (business_id, name, coach_membership_id) VALUES (${business}, ${name}, ${coach}) RETURNING id`
+    const [pkg] = await sql<{ id: string }[]>`INSERT INTO public.client_packages (business_id, client_id, terms) VALUES (${business}, ${client.id}, '{}') RETURNING id`
+    const [period] = await sql<{ id: string }[]>`
+      INSERT INTO public.client_credit_periods (business_id, client_id, client_package_id, name, kind, starts_on, ends_on, credit_units, expiration)
+      VALUES (${business}, ${client.id}, ${pkg.id}, 'Twelve weeks', 'fixed', '2026-11-11', '2027-02-03', 1200, 'inherit') RETURNING id`
+    const payment = randomUUID()
+    await sql`INSERT INTO public.client_credit_payments (id, business_id, client_id, period_id, amount_cents, method, received_on) VALUES (${payment}, ${business}, ${client.id}, ${period.id}, 40000, 'check', '2026-11-11')`
+    await sql`INSERT INTO public.client_credit_events (business_id, client_id, period_id, kind, credit_units, payment_id) VALUES (${business}, ${client.id}, ${period.id}, 'funded', 400, ${payment})`
+    return { client: client.id, pkg: pkg.id, period: period.id, payment }
+  }
 
   it('creates a profile for every new user', async () => {
     const [p] = await sql`SELECT full_name, email FROM public.profiles WHERE id = ${eleni}`
@@ -233,11 +240,11 @@ describe.skipIf(!DB_URL)('row-level security', () => {
         expect((await run('wrong')).status).toBe(401)
         await sql`INSERT INTO public.bookings (business_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, location_type, status, payment_status, price_cents, hold_expires_at)
           VALUES (${account}, ${host}, ${rosa}, 'Chat', now() + interval '3 days', now() + interval '3 days 30 minutes', 'Guest', 'g@example.com', 'phone', 'pending_payment', 'pending', 5000, now() - interval '1 minute')`
-        // Break only the unpaid reservations job.
-        await sql`ALTER TABLE public.bookings RENAME COLUMN unpaid_cancellation_hours TO broken_for_test`
-        const broken = await run('test-secret').finally(() => sql`ALTER TABLE public.bookings RENAME COLUMN broken_for_test TO unpaid_cancellation_hours`)
+        // Break only the job that sends emails again.
+        await sql`ALTER TABLE public.unsent_emails RENAME COLUMN next_try_at TO broken_for_test`
+        const broken = await run('test-secret').finally(() => sql`ALTER TABLE public.unsent_emails RENAME COLUMN broken_for_test TO next_try_at`)
         expect(broken.status).toBe(500)
-        expect(await broken.json()).toMatchObject({ ok: false, reservations: null, expiredHolds: 1 })
+        expect(await broken.json()).toMatchObject({ ok: false, unsent: null, reminders: { failed: 0 }, expiredHolds: 1 })
         const fine = await run('test-secret')
         expect(fine.status).toBe(200)
         expect(await fine.json()).toMatchObject({ ok: true, expiredHolds: 0 })
@@ -537,7 +544,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(await checkCanInvite(team, 'ada@seats.test')).toContain('Get Team')
       await buy('evt_team_1', session('cs_team_1', '2', 7300))
       await buy('evt_team_1b', session('cs_team_1', '2', 7300))
-      expect(await plan()).toMatchObject({ plan: 'team', seats: 2, bought: [{ amountCents: 7300, seats: 2 }], limits: { people: 2, bookingPages: null, feePercent: 0, zoom: true, teamDashboard: false } })
+      expect(await plan()).toMatchObject({ plan: 'team', seats: 2, bought: [{ amountCents: 7300, seats: 2 }], limits: { people: 2, bookingPages: null, feePercent: 0, zoom: true } })
       await buy('evt_team_2', session('cs_team_2', '1', 2400))
       expect(await plan()).toMatchObject({ seats: 3, bought: [{ seats: 1 }, { seats: 2 }] })
       // The way plans were given away before licenses had seats. An old subscription counts for nothing.
@@ -716,17 +723,13 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     })
     afterAll(() => { vi.mocked(console.error).mockRestore() })
 
-    it('waits while a team, clients or paid guests depend on it', async () => {
+    it('waits while a team or paid guests depend on it', async () => {
       const blockers = async () => (await checkDeletion(ivy)).blockers
       expect(await checkDeletion(ivy)).toMatchObject({ owned: [{ name: 'Ivy Lang', kind: 'personal' }, { name: 'Ivy Studio', kind: 'business' }], upcoming: 0, blockers: [] })
 
       const [member] = await sql`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${studio}, ${outsider}, 'coach') RETURNING id`
       expect(await blockers()).toEqual([expect.stringContaining('Ivy Studio still has 1 other person')])
       await sql`DELETE FROM public.memberships WHERE id = ${member.id}`
-
-      const [client] = await sql`INSERT INTO public.coaching_clients (business_id, name) VALUES (${studio}, 'Sam') RETURNING id`
-      expect(await blockers()).toEqual([expect.stringContaining('client records')])
-      await sql`DELETE FROM public.coaching_clients WHERE id = ${client.id}`
 
       const paid = await book(studio, owner[studio], ivy, '09', { payment_status: 'paid', price_cents: 5000 })
       expect(await blockers()).toEqual([expect.stringContaining('refund')])
@@ -787,6 +790,26 @@ describe.skipIf(!DB_URL)('row-level security', () => {
         sql`SELECT 1 FROM public.bookings WHERE host_user_id = ${ivy}`, sql`SELECT 1 FROM public.inquiries WHERE business_id = ${studio}`, sql`SELECT 1 FROM public.google_calendar_tokens WHERE user_id = ${ivy}`]) expect(await gone).toHaveLength(0)
       expect(await sql`SELECT status FROM public.bookings WHERE id = ${kept}`).toEqual([{ status: 'confirmed' }])
       await sql`DELETE FROM public.bookings WHERE id = ${kept}`
+    })
+
+    it('takes old coaching records with it (D-136)', async () => {
+      const ada = await createUser(sql, 'ada-coach@example.com', 'Ada Coach')
+      const old = await as(sql, ada, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_business('Ada Tutoring', 'ada-tutoring') AS id`)[0].id)
+      const [me] = await sql`UPDATE public.memberships SET coaches = true WHERE business_id = ${old} RETURNING id`
+      const { client, period } = await clientWithCredits(old, 'Old Client', me.id)
+      const coaching = { coaching_client_id: client, credit_period_id: period, credit_units: 100, credit_notice_hours: 24, credit_late_cancellation: 'forfeit' }
+      const attended = await book(old, me.id, ada, '09', { ...coaching, starts_at: '2024-05-02T09:00:00Z', ends_at: '2024-05-02T10:00:00Z', attended_at: '2024-05-02T10:01:00Z', guest_email: null })
+      const coming = await book(old, me.id, ada, '15', { ...coaching, guest_email: 'old-client@example.com' })
+      await sql`INSERT INTO public.client_credit_events (business_id, client_id, period_id, kind, credit_units, booking_id) VALUES
+        (${old}, ${client}, ${period}, 'used', 100, ${attended}), (${old}, ${client}, ${period}, 'reserved', 100, ${coming})`
+      outside.sendEmail.mockClear()
+      outside.checkoutSessions.mockResolvedValue({ data: [] })
+
+      expect(await checkDeletion(ada)).toMatchObject({ upcoming: 1, blockers: [] })
+      expect(await deleteAccount({ id: ada, email: 'ada-coach@example.com', name: 'Ada Coach' }, storage)).toBeNull()
+      expect(outside.sendEmail.mock.calls.map(([to]) => to)).toEqual(['old-client@example.com', 'ada-coach@example.com'])
+      for (const gone of [sql`SELECT 1 FROM auth.users WHERE id = ${ada}`, sql`SELECT 1 FROM public.businesses WHERE id = ${old}`, sql`SELECT 1 FROM public.coaching_clients WHERE business_id = ${old}`,
+        sql`SELECT 1 FROM public.client_credit_events WHERE business_id = ${old}`, sql`SELECT 1 FROM public.bookings WHERE business_id = ${old}`]) expect(await gone).toHaveLength(0)
     })
 
     it('leaves a team its past bookings, without who hosted them (D-135)', async () => {
@@ -1157,46 +1180,19 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     expect(await as(sql, coachUser, (tx) => tx`SELECT id FROM public.client_files WHERE id = ${fileId}`)).toEqual([])
   })
 
-  it('snapshots package terms and funds credits once per verified offline payment', async () => {
-    // Drizzle configures JSON encoding on its connection. Keep the raw SQL test client separate.
-    financeSql = postgres(DB_URL!, { max: 1, prepare: false, onnotice: () => {} })
-    const db = drizzle(financeSql, { schema })
+  it('keeps package credits and payments to people who may see them, and lets nobody change them', async () => {
     const coachUser = await createUser(sql, 'credit-coach@example.com', 'Credit Coach')
     const [coach] = await sql<{ id: string }[]>`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${willow}, ${coachUser}, 'coach', true) RETURNING id`
-    const [client] = await as(sql, eleni, (tx) => tx<{ id: string }[]>`
-      INSERT INTO public.coaching_clients (business_id, name, coach_membership_id) VALUES (${willow}, 'Credit Client', ${coach.id}) RETURNING id`)
-    const formats = [{ name: 'Standard', durationMinutes: 60, creditUnits: 100 }]
-    const [source] = await sql<{ id: string }[]>`
-      INSERT INTO public.coaching_packages (business_id, name, kind, term_weeks, credit_units, price_cents, session_formats, updated_at)
-      VALUES (${willow}, 'Test package', 'fixed', 12, 1200, 120000, ${sql.json(formats)}, '2026-11-11T12:00:00.123456Z') RETURNING id`
-    const actor = { businessId: willow, clientId: client.id, userId: eleni }
-    const input = { id: randomUUID(), packageId: source.id, packageVersion: '2026-11-11T12:00:00.123456Z', startsOn: '2026-11-11' }
-    const periodId = await assignClientPackage(db, actor, input)
-    expect(await assignClientPackage(db, actor, input)).toBe(periodId)
-    expect(await as(sql, coachUser, (tx) => tx`SELECT funded_units, paid_cents FROM public.client_credit_balances(${willow}, ${client.id})`)).toEqual([{ funded_units: 0, paid_cents: null }])
-    await sql`UPDATE public.coaching_packages SET price_cents = 180000, updated_at = now() WHERE id = ${source.id}`
-    await expect(assignClientPackage(db, actor, { ...input, id: randomUUID() })).rejects.toThrow(/changed or is unavailable/)
-    const payment = { id: randomUUID(), periodId, amountCents: 40000, method: 'check' as const, receivedOn: '2026-11-11', reference: 'Test receipt' }
-    await expect(recordClientPayment(db, { ...actor, userId: coachUser }, payment)).rejects.toThrow(/financial permission/)
-    await recordClientPayment(db, actor, payment)
-    await recordClientPayment(db, actor, payment)
-    await expect(recordClientPayment(db, actor, { ...payment, id: randomUUID(), amountCents: 90000 })).rejects.toThrow(/remaining balance/)
-    await expect(as(sql, eleni, (tx) => tx`UPDATE public.client_credit_payments SET amount_cents = 1 WHERE id = ${payment.id}`)).rejects.toThrow(/permission denied/)
-    await expect(as(sql, eleni, (tx) => tx`INSERT INTO public.client_credit_events (business_id, client_id, period_id, kind, credit_units) VALUES (${willow}, ${client.id}, ${periodId}, 'used', 100)`)).rejects.toThrow(/permission denied/)
+    const { client, pkg, period, payment } = await clientWithCredits(willow, 'Credit Client', coach.id)
+    await expect(as(sql, eleni, (tx) => tx`UPDATE public.client_credit_payments SET amount_cents = 1 WHERE id = ${payment}`)).rejects.toThrow(/permission denied/)
+    await expect(as(sql, eleni, (tx) => tx`INSERT INTO public.client_credit_events (business_id, client_id, period_id, kind, credit_units) VALUES (${willow}, ${client}, ${period}, 'used', 100)`)).rejects.toThrow(/permission denied/)
     await sql`INSERT INTO public.client_credit_events (business_id, client_id, period_id, kind, credit_units) VALUES
-      (${willow}, ${client.id}, ${periodId}, 'reserved', 100), (${willow}, ${client.id}, ${periodId}, 'used', 50)`
-    expect(await as(sql, eleni, (tx) => tx`SELECT paid_cents, funded_units FROM public.client_credit_balances(${willow}, ${client.id})`)).toEqual([{ paid_cents: 40000, funded_units: 400 }])
-    expect(await as(sql, coachUser, (tx) => tx`SELECT paid_cents, funded_units, reserved_units, used_units FROM public.client_credit_balances(${willow}, ${client.id})`)).toEqual([{ paid_cents: null, funded_units: 400, reserved_units: 100, used_units: 50 }])
-    expect(await as(sql, coachUser, (tx) => tx`SELECT terms FROM public.client_packages WHERE id = ${input.id}`)).toEqual([])
-    expect(await as(sql, outsider, (tx) => tx`SELECT * FROM public.client_credit_balances(${willow}, ${client.id})`)).toEqual([])
-
-    const [monthly] = await sql<{ id: string }[]>`
-      INSERT INTO public.coaching_packages (business_id, name, kind, credit_units, price_cents, session_formats, updated_at)
-      VALUES (${willow}, 'Monthly test package', 'monthly', 400, 40000, ${sql.json(formats)}, '2026-11-11T12:00:00.123456Z') RETURNING id`
-    const monthlyPeriod = await assignClientPackage(db, actor, { ...input, id: randomUUID(), packageId: monthly.id, startsOn: '2026-01-31' })
-    await expect(recordClientPayment(db, actor, { ...payment, id: randomUUID(), periodId: monthlyPeriod, amountCents: 20000 })).rejects.toThrow(/full payment/)
-    await recordClientPayment(db, actor, { ...payment, id: randomUUID(), periodId: monthlyPeriod })
-    expect(await as(sql, eleni, (tx) => tx`SELECT funded_units, ends_on::text AS ends_on FROM public.client_credit_balances(${willow}, ${client.id}) WHERE id = ${monthlyPeriod}`)).toEqual([{ funded_units: 400, ends_on: '2026-02-28' }])
+      (${willow}, ${client}, ${period}, 'reserved', 100), (${willow}, ${client}, ${period}, 'used', 50)`
+    // The client's coach sees the credits, but not the money or the terms.
+    expect(await as(sql, eleni, (tx) => tx`SELECT paid_cents, funded_units FROM public.client_credit_balances(${willow}, ${client})`)).toEqual([{ paid_cents: 40000, funded_units: 400 }])
+    expect(await as(sql, coachUser, (tx) => tx`SELECT paid_cents, funded_units, reserved_units, used_units FROM public.client_credit_balances(${willow}, ${client})`)).toEqual([{ paid_cents: null, funded_units: 400, reserved_units: 100, used_units: 50 }])
+    expect(await as(sql, coachUser, (tx) => tx`SELECT terms FROM public.client_packages WHERE id = ${pkg}`)).toEqual([])
+    expect(await as(sql, outsider, (tx) => tx`SELECT * FROM public.client_credit_balances(${willow}, ${client})`)).toEqual([])
   })
 
   it('keeps contact requests away from the API (D-067)', async () => {
@@ -1207,21 +1203,12 @@ describe.skipIf(!DB_URL)('row-level security', () => {
   })
 
   it('shows a guardian only their own student, within their switches, after they accept (D-073)', async () => {
-    financeSql ??= postgres(DB_URL!, { max: 1, prepare: false, onnotice: () => {} })
-    const db = drizzle(financeSql, { schema })
     const parent = await createUser(sql, 'family-parent@example.com', 'Family Parent')
     const stranger = await createUser(sql, 'family-stranger@example.com', 'Family Stranger')
-    await sql`UPDATE auth.users SET email = 'family-parent@example.com' WHERE id = ${parent}`
-    const [client, otherClient] = await as(sql, eleni, (tx) => tx<{ id: string }[]>`
-      INSERT INTO public.coaching_clients (business_id, name) VALUES (${willow}, 'Family Student'), (${willow}, 'Someone Else') RETURNING id`)
+    const client = { id: (await clientWithCredits(willow, 'Family Student')).client }
+    const otherClient = { id: (await clientWithCredits(willow, 'Someone Else')).client }
     const [guardian] = await as(sql, eleni, (tx) => tx<{ id: string }[]>`
       INSERT INTO public.client_guardians (business_id, client_id, name, email) VALUES (${willow}, ${client.id}, 'Family Parent', 'Family-Parent@example.com') RETURNING id`)
-    const [pkg] = await sql<{ id: string }[]>`
-      INSERT INTO public.coaching_packages (business_id, name, kind, term_weeks, credit_units, price_cents, session_formats, updated_at)
-      VALUES (${willow}, 'Family Package', 'fixed', 4, 400, 40000, ${sql.json([{ name: 'Standard', durationMinutes: 60, creditUnits: 100 }])}, '2026-11-11T12:00:00Z') RETURNING id`
-    const actor = { businessId: willow, clientId: client.id, userId: eleni }
-    const periodId = await assignClientPackage(db, actor, { id: randomUUID(), packageId: pkg.id, packageVersion: '2026-11-11T12:00:00Z', startsOn: '2026-11-11' })
-    await recordClientPayment(db, actor, { id: randomUUID(), periodId, amountCents: 20000, method: 'check', receivedOn: '2026-11-11', reference: null })
     const ids = [randomUUID(), randomUUID()]
     await sql`
       INSERT INTO public.client_files (id, business_id, client_id, file_name, path, mime_type, status, size_bytes, shared_with_family)
@@ -1236,21 +1223,18 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     }))
     const nothing = { clients: [], business: 0, periods: 0, payments: 0, files: [] }
 
-    // Invited but not accepted: nothing yet. Only the invited email can accept.
-    const sent = await sendFamilyInvite({ businessId: willow, guardianId: guardian.id, inviter: { id: eleni, name: 'Eleni Morgan', email: 'eleni@example.com' } }, db)
-    if ('error' in sent) throw new Error(sent.error)
-    const token = sent.url.split('/family/join/')[1]
+    // Invited but not accepted: nothing yet.
+    const [access] = await sql<{ id: string }[]>`INSERT INTO public.family_access (business_id, client_id, guardian_id, email, token_hash, expires_at)
+      VALUES (${willow}, ${client.id}, ${guardian.id}, 'family-parent@example.com', 'family-hash', now() + interval '1 day') RETURNING id`
     expect(await visibleTo(parent)).toEqual(nothing)
-    expect(await acceptFamilyInvite({ token }, { id: stranger, email: 'family-stranger@example.com', emailConfirmed: true }, db)).toEqual({ ok: false, reason: 'wrong-email' })
-    expect(await acceptFamilyInvite({ token }, { id: parent, email: 'family-parent@example.com', emailConfirmed: true }, db)).toEqual({ ok: true, clientId: client.id })
-    expect(await acceptFamilyInvite({ token }, { id: parent, email: 'family-parent@example.com', emailConfirmed: true }, db)).toEqual({ ok: false, reason: 'gone' })
+    await sql`UPDATE public.family_access SET user_id = ${parent}, accepted_at = now(), token_hash = null, expires_at = null WHERE id = ${access.id}`
 
     // Accepted: their student, the business, credits and shared files only. Never the other client.
     expect(await visibleTo(parent)).toEqual({ clients: ['Family Student'], business: 1, periods: 1, payments: 1, files: ['shared.pdf'] })
     expect(await visibleTo(stranger)).toEqual(nothing)
     expect(await as(sql, parent, (tx) => tx`SELECT id FROM public.coaching_clients WHERE id = ${otherClient.id}`)).toEqual([])
     expect(await as(sql, parent, (tx) => tx`SELECT id FROM public.client_guardians`)).toEqual([])
-    expect(await as(sql, parent, (tx) => tx`SELECT funded_units FROM public.client_credit_balances(${willow}, ${client.id})`)).toEqual([{ funded_units: 200 }])
+    expect(await as(sql, parent, (tx) => tx`SELECT funded_units FROM public.client_credit_balances(${willow}, ${client.id})`)).toEqual([{ funded_units: 400 }])
     expect(await as(sql, parent, (tx) => tx`SELECT email FROM public.family_access`)).toEqual([{ email: 'family-parent@example.com' }])
     // Downloads follow the same rule: the shared file's stored object, never the private one.
     await sql`INSERT INTO storage.objects (bucket_id, name) VALUES ('client-files', ${`${willow}/${client.id}/${ids[0]}`}), ('client-files', ${`${willow}/${client.id}/${ids[1]}`})`
@@ -1263,10 +1247,9 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     expect(await as(sql, parent, (tx) => tx`UPDATE public.coaching_clients SET name = 'Changed' WHERE id = ${client.id} RETURNING id`)).toEqual([])
 
     // Switching off credits hides credits and payments; turning access off hides everything.
-    const [access] = await sql<{ id: string }[]>`SELECT id FROM public.family_access WHERE guardian_id = ${guardian.id}`
-    await setFamilyPermissions(willow, access.id, { canViewSessions: true, canViewCredits: false, canReschedule: true, canBook: true }, db)
+    await sql`UPDATE public.family_access SET can_view_credits = false WHERE id = ${access.id}`
     expect(await visibleTo(parent)).toMatchObject({ clients: ['Family Student'], periods: 0, payments: 0 })
-    expect(await revokeFamilyAccess(willow, access.id, db)).toBe(true)
+    await sql`UPDATE public.family_access SET revoked_at = now() WHERE id = ${access.id}`
     expect(await visibleTo(parent)).toEqual(nothing)
 
     // The guardian contact has to belong to the client the access is for.
@@ -1274,111 +1257,15 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       .rejects.toThrow(/must belong to this client/)
   })
 
-  it('takes card payments for packages once, within the price, and keeps links and fees from families (D-076)', async () => {
-    financeSql ??= postgres(DB_URL!, { max: 1, prepare: false, onnotice: () => {} })
-    const db = drizzle(financeSql, { schema })
-    const parent = await createUser(sql, 'card-parent@example.com', 'Card Parent')
-    const coachUser = await createUser(sql, 'card-coach@example.com', 'Card Coach')
-    const adminUser = await createUser(sql, 'card-admin@example.com', 'Card Admin')
-    const [coach] = await sql<{ id: string }[]>`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${willow}, ${coachUser}, 'coach', true) RETURNING id`
-    await sql`INSERT INTO public.memberships (business_id, user_id, role, financial) VALUES (${willow}, ${adminUser}, 'admin', false)`
-    const [client] = await as(sql, eleni, (tx) => tx<{ id: string }[]>`
-      INSERT INTO public.coaching_clients (business_id, name, coach_membership_id) VALUES (${willow}, 'Card Student', ${coach.id}) RETURNING id`)
-    const [guardian] = await as(sql, eleni, (tx) => tx<{ id: string }[]>`
-      INSERT INTO public.client_guardians (business_id, client_id, name, email) VALUES (${willow}, ${client.id}, 'Card Parent', 'Card-Parent@example.com') RETURNING id`)
-    const [pkg] = await sql<{ id: string }[]>`
-      INSERT INTO public.coaching_packages (business_id, name, kind, term_weeks, credit_units, price_cents, installment_count, installment_cadence, session_formats, updated_at)
-      VALUES (${willow}, 'Card Package', 'fixed', 12, 1200, 100000, 3, 'monthly', ${sql.json([{ name: 'Standard', durationMinutes: 60, creditUnits: 100 }])}, '2026-11-11T12:00:00Z') RETURNING id`
-    const actor = { businessId: willow, clientId: client.id, userId: eleni }
-    const periodId = await assignClientPackage(db, actor, { id: randomUUID(), packageId: pkg.id, packageVersion: '2026-11-11T12:00:00Z', startsOn: '2026-11-11' })
-
-    // Only staff trusted with money can send a payment link; the link is shown once and only its hash kept.
-    const input = { clientId: client.id, periodId, contact: { guardianId: guardian.id }, invite: true, allowInstalments: true, stripeAccountId: 'acct_test' }
-    await expect(createPaymentRequest(db, { businessId: willow, userId: coachUser }, input)).rejects.toThrow(CardPaymentError)
-    await expect(createPaymentRequest(db, { businessId: willow, userId: adminUser }, input)).rejects.toThrow(/financial permission/)
-    await expect(createPaymentRequest(db, { businessId: willow, userId: eleni }, { ...input, contact: 'client' })).rejects.toThrow(/Add an email address to the client/)
-    const link = await createPaymentRequest(db, { businessId: willow, userId: eleni }, input)
-    expect(link.sentTo).toBe('card-parent@example.com')
-    const token = link.url.split('/pay/')[1]
-    const [row] = await sql<{ token_hash: string; invite_guardian_id: string }[]>`SELECT token_hash, invite_guardian_id FROM public.client_payment_requests WHERE id = ${link.id}`
-    expect(row.token_hash).toBe(hashToken(token))
-    expect(row.invite_guardian_id).toBe(guardian.id)
-    const page = await findPaymentRequest(token, db)
-    expect(page).toMatchObject({ status: 'open', remainingCents: 100000, paidCents: 0 })
-    expect(page!.options.map((o) => o.kind)).toEqual(['full', 'instalments'])
-    expect(await findPaymentRequest('x'.repeat(43), db)).toBeNull()
-
-    // Owners and administrators can see links but never their token; coaches, families and visitors see nothing.
-    expect(await as(sql, adminUser, (tx) => tx`SELECT id, sent_to FROM public.client_payment_requests WHERE id = ${link.id}`)).toEqual([{ id: link.id, sent_to: 'card-parent@example.com' }])
-    await expect(as(sql, eleni, (tx) => tx`SELECT token_hash FROM public.client_payment_requests`)).rejects.toThrow(/permission denied/)
-    expect(await as(sql, coachUser, (tx) => tx`SELECT id FROM public.client_payment_requests`)).toEqual([])
-    expect(await as(sql, parent, (tx) => tx`SELECT id FROM public.client_payment_requests`)).toEqual([])
-    await expect(as(sql, null, (tx) => tx`SELECT id FROM public.client_payment_requests`)).rejects.toThrow(/permission denied/)
-    await expect(as(sql, eleni, (tx) => tx`UPDATE public.client_payment_requests SET allow_instalments = false`)).rejects.toThrow(/permission denied/)
-    await expect(as(sql, eleni, (tx) => tx`
-      INSERT INTO public.client_payment_requests (business_id, client_id, period_id, token_hash) VALUES (${willow}, ${client.id}, ${periodId}, 'x')`)).rejects.toThrow(/permission denied/)
-    // A link can only invite a guardian of the same client.
-    const [other] = await sql<{ id: string }[]>`SELECT id FROM public.client_guardians WHERE client_id <> ${client.id} LIMIT 1`
-    await expect(sql`UPDATE public.client_payment_requests SET invite_guardian_id = ${other.id} WHERE id = ${link.id}`).rejects.toThrow(/must belong to this client/)
-
-    // The first instalment funds a third of the credits; the same Stripe payment never records twice.
-    await sql`UPDATE public.client_payment_requests SET stripe_account_id = 'acct_test', stripe_subscription_id = 'sub_card1', plan_instalments = 3, plan_cadence = 'monthly', plan_status = 'active' WHERE id = ${link.id}`
-    const pay = (amountCents: number, ids: { pi?: string; inv?: string }) => db.transaction((tx) => recordCardPayment(tx, {
-      requestId: link.id, amountCents, paymentIntentId: ids.pi ?? null, invoiceId: ids.inv ?? null, paidAt: new Date('2026-11-12T20:00:00Z') }))
-    const first = await pay(33334, { pi: 'pi_card1', inv: 'in_card1' })
-    expect(first).toMatchObject({ amountCents: 33334, overpaidCents: 0, remainingCents: 66666, fullyPaid: false, firstPayment: true })
-    expect(await pay(33334, { pi: 'pi_card1', inv: 'in_card1' })).toBeNull()
-    expect(await pay(33334, { inv: 'in_card1' })).toBeNull()
-    expect(await sql`SELECT amount_cents, method, reference, received_on::text FROM public.client_credit_payments WHERE request_id = ${link.id}`)
-      .toEqual([{ amount_cents: 33334, method: 'card', reference: 'Instalment 1 of 3', received_on: '2026-11-12' }])
-    expect(await as(sql, eleni, (tx) => tx`SELECT funded_units, paid_cents FROM public.client_credit_balances(${willow}, ${client.id}) WHERE id = ${periodId}`)).toEqual([{ funded_units: 400, paid_cents: 33334 }])
-    expect((await findPaymentRequest(token, db))?.status).toBe('plan')
-
-    // Nothing is ever recorded beyond the price: the excess is reported so it can be refunded.
-    await recordClientPayment(db, actor, { id: randomUUID(), periodId, amountCents: 50000, method: 'check', receivedOn: '2026-11-13', reference: null })
-    const last = await pay(33333, { pi: 'pi_card2', inv: 'in_card2' })
-    expect(last).toMatchObject({ amountCents: 16666, overpaidCents: 16667, remainingCents: 0, fullyPaid: true, paymentIntentId: 'pi_card2' })
-    expect(await pay(33333, { pi: 'pi_card3', inv: 'in_card3' })).toMatchObject({ paymentId: null, amountCents: 0, overpaidCents: 33333, fullyPaid: true })
-    expect(await as(sql, eleni, (tx) => tx`SELECT funded_units, paid_cents FROM public.client_credit_balances(${willow}, ${client.id}) WHERE id = ${periodId}`)).toEqual([{ funded_units: 1200, paid_cents: 100000 }])
-    await sql`UPDATE public.client_payment_requests SET plan_status = 'completed' WHERE id = ${link.id}`
-    expect((await findPaymentRequest(token, db))?.status).toBe('paid')
-
-    // A refund in Stripe is noted on the payment (never more than was recorded); funded credits stay.
-    await db.transaction((tx) => applyPackageRefund(tx, { payment_intent: 'pi_card2', amount_refunded: 33333 } as Parameters<typeof applyPackageRefund>[1]))
-    expect(await sql`SELECT refunded_cents, refunded_at IS NOT NULL AS noted FROM public.client_credit_payments WHERE stripe_payment_intent_id = 'pi_card2'`).toEqual([{ refunded_cents: 16666, noted: true }])
-
-    // Card rows need a Stripe id, offline rows can't have one, and staff can't write either through the API.
-    await expect(sql`INSERT INTO public.client_credit_payments (id, business_id, client_id, period_id, amount_cents, method, received_on) VALUES (${randomUUID()}, ${willow}, ${client.id}, ${periodId}, 1, 'card', '2026-11-13')`).rejects.toThrow(/client_credit_payments_card/)
-    await expect(sql`INSERT INTO public.client_credit_payments (id, business_id, client_id, period_id, amount_cents, method, received_on, stripe_payment_intent_id) VALUES (${randomUUID()}, ${willow}, ${client.id}, ${periodId}, 1, 'cash', '2026-11-13', 'pi_x')`).rejects.toThrow(/client_credit_payments_card/)
-
-    // Families who can see payments see the card payment, but not Stripe's fee.
-    await sql`UPDATE public.client_credit_payments SET stripe_fee_cents = 1000 WHERE stripe_payment_intent_id = 'pi_card1'`
-    await sql`INSERT INTO public.family_access (business_id, client_id, guardian_id, email, user_id, accepted_at) VALUES (${willow}, ${client.id}, ${guardian.id}, 'card-parent@example.com', ${parent}, now())`
-    expect((await as(sql, parent, (tx) => tx`SELECT method, amount_cents FROM public.client_credit_payments WHERE client_id = ${client.id} AND method = 'card'`)).length).toBe(2)
-    await expect(as(sql, parent, (tx) => tx`SELECT stripe_fee_cents FROM public.client_credit_payments`)).rejects.toThrow(/permission denied/)
-
-    // A paid package takes no new links; turning a link off is once, and only for staff trusted with money.
-    await expect(createPaymentRequest(db, { businessId: willow, userId: eleni }, { ...input, contact: null, invite: false })).rejects.toThrow(/nothing left to pay/)
-    await expect(cancelPaymentRequest(db, { businessId: willow, userId: coachUser }, link.id)).rejects.toThrow(/financial permission/)
-    await cancelPaymentRequest(db, { businessId: willow, userId: eleni }, link.id)
-    await expect(cancelPaymentRequest(db, { businessId: willow, userId: eleni }, link.id)).rejects.toThrow(/already turned off/)
-    await sql`DELETE FROM public.memberships WHERE user_id IN (${coachUser}, ${adminUser})` // later tests count Willow's team
-  })
-
   describe('team dashboard (D-074)', () => {
-    let db: ReturnType<typeof drizzle<typeof schema>>
     let admin: string
     let coachA: string
     let coachB: string
     let coachAMember: string
     let coachBMember: string
     let adminMember: string
-    let ownerMember: string
-    const family = { contactName: 'Dana Reed', contactEmail: 'dana.reed@example.com', contactPhone: '555 0100', relationship: 'Parent', studentName: 'Maya Reed', studentGrade: '9', subjects: ['Algebra', 'SAT Math'], goals: 'Catch up before finals', availabilityNotes: '', timezone: 'America/Chicago' }
 
     beforeAll(async () => {
-      financeSql ??= postgres(DB_URL!, { max: 1, prepare: false, onnotice: () => {} })
-      db = drizzle(financeSql, { schema })
       admin = await createUser(sql, 'dash-admin@example.com', 'Dash Admin')
       coachA = await createUser(sql, 'dash-coach-a@example.com', 'Coach Ana')
       coachB = await createUser(sql, 'dash-coach-b@example.com', 'Coach Ben')
@@ -1387,7 +1274,6 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       adminMember = await member(admin, 'admin', false)
       coachAMember = await member(coachA, 'coach', true)
       coachBMember = await member(coachB, 'coach', true)
-      ownerMember = (await sql<{ id: string }[]>`SELECT id FROM public.memberships WHERE business_id = ${willow} AND user_id = ${eleni}`)[0].id
     })
 
     it('keeps coach pay to the owner alone', async () => {
@@ -1431,36 +1317,20 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       await sql`UPDATE public.memberships SET status = 'active' WHERE id = ${coachBMember}`
     })
 
-    it('takes public inquiries only through the server, when the form is on, at a limited rate', async () => {
+    it('keeps the inquiry form and its settings away from the public and from coaches', async () => {
       await expect(as(sql, null, (tx) => tx`SELECT id FROM public.inquiries`)).rejects.toThrow(/permission denied/)
       await expect(as(sql, null, (tx) => tx`
         INSERT INTO public.inquiries (business_id, contact_name, contact_email, student_name, source) VALUES (${willow}, 'Bot', 'bot@example.com', 'Bot Student', 'form')`)).rejects.toThrow(/permission denied/)
       await expect(as(sql, null, (tx) => tx`SELECT business_id FROM public.intake_settings`)).rejects.toThrow(/permission denied/)
-      expect(await submitInquiry(db, willow, family, [])).toEqual({ closed: true })
-
-      // Coaches can't see or switch on the form; administrators can.
       await expect(as(sql, coachA, (tx) => tx`INSERT INTO public.intake_settings (business_id, enabled) VALUES (${willow}, true)`)).rejects.toThrow(/row-level security/)
       await as(sql, admin, (tx) => tx`INSERT INTO public.intake_settings (business_id, enabled, intro) VALUES (${willow}, true, 'Tell us about your student.')`)
       expect(await as(sql, coachA, (tx) => tx`SELECT enabled FROM public.intake_settings`)).toEqual([])
       expect(await as(sql, eleni, (tx) => tx`SELECT enabled FROM public.intake_settings`)).toEqual([{ enabled: true }])
-
-      const first = await submitInquiry(db, willow, family, [{ questionId: 'abc123', label: 'How did you hear about us?', value: 'A friend' }])
-      expect(first).toHaveProperty('id')
-      expect(await sql`SELECT kind, actor_id, data FROM public.inquiry_events WHERE inquiry_id = ${(first as { id: string }).id}`).toEqual([{ kind: 'created', actor_id: null, data: { source: 'form' } }])
-      await submitInquiry(db, willow, { ...family, studentName: 'Leo Reed' }, [])
-      await submitInquiry(db, willow, { ...family, studentName: 'Ivy Reed' }, [])
-      expect(await submitInquiry(db, willow, { ...family, studentName: 'One Too Many' }, [])).toEqual({ limited: 'email' })
-      expect(await submitInquiry(db, willow, { ...family, contactEmail: 'someone.else@example.com' }, [])).toHaveProperty('id')
-      // Lower-cased on the way in, so the limit can't be dodged with capitals.
-      expect(await submitInquiry(db, willow, { ...family, contactEmail: 'Dana.Reed@Example.com' }, [])).toEqual({ limited: 'email' })
-      await sql`INSERT INTO public.inquiries (business_id, contact_name, contact_email, student_name, source)
-        SELECT ${willow}, 'Flood', 'flood' || n || '@example.com', 'Flood Student', 'form' FROM generate_series(1, ${MAX_INQUIRIES_PER_BUSINESS_PER_HOUR}) n`
-      expect(await submitInquiry(db, willow, { ...family, contactEmail: 'late@example.com' }, [])).toEqual({ limited: 'business' })
-      await sql`DELETE FROM public.inquiries WHERE contact_name = 'Flood'`
     })
 
     it('shows inquiries to owners and administrators, and to a coach only when they are proposed', async () => {
-      const [inquiry] = await sql<{ id: string }[]>`SELECT id FROM public.inquiries WHERE business_id = ${willow} AND student_name = 'Maya Reed'`
+      const [inquiry] = await sql<{ id: string }[]>`INSERT INTO public.inquiries (business_id, contact_name, contact_email, student_name, source)
+        VALUES (${willow}, 'Dana Reed', 'dana.reed@example.com', 'Maya Reed', 'form') RETURNING id`
       const visible = (user: string) => as(sql, user, (tx) => tx`SELECT id FROM public.inquiries WHERE id = ${inquiry.id}`)
       expect(await visible(eleni)).toEqual([{ id: inquiry.id }])
       expect(await visible(admin)).toEqual([{ id: inquiry.id }])
@@ -1514,78 +1384,6 @@ describe.skipIf(!DB_URL)('row-level security', () => {
         INSERT INTO public.inquiries (business_id, contact_name, contact_email, student_name, source) VALUES (${willow}, 'Out', 'out@example.com', 'Out Sider', 'staff')`)).rejects.toThrow(/row-level security/)
     })
 
-    it('runs intake changes as checked transactions that keep the timeline', async () => {
-      const owner = { businessId: willow, userId: eleni }
-      await expect(addInquiry(db, { businessId: willow, userId: coachA }, family)).rejects.toThrow(/Only owners and administrators/)
-      await expect(addInquiry(db, { businessId: willow, userId: outsider }, family)).rejects.toThrow(/no longer have access/)
-      const id = await addInquiry(db, owner, { ...family, contactEmail: 'walk.in@example.com', studentName: 'Sam Walker', relationship: 'Self', contactName: 'Sam Walker' })
-      expect(await sql`SELECT stage, source, owner_membership_id FROM public.inquiries WHERE id = ${id}`).toEqual([{ stage: 'new', source: 'staff', owner_membership_id: ownerMember }])
-      expect(await sql`SELECT kind, actor_id FROM public.inquiry_events WHERE inquiry_id = ${id}`).toEqual([{ kind: 'created', actor_id: eleni }])
-
-      // Proposing a coach for a new inquiry starts matching, and reports the change for the email.
-      expect(await assignInquiry(db, owner, id, { coachId: coachAMember })).toEqual({ newCoachId: coachAMember })
-      expect(await assignInquiry(db, owner, id, { coachId: coachAMember })).toEqual({ newCoachId: null })
-      expect(await sql`SELECT stage, coach_membership_id FROM public.inquiries WHERE id = ${id}`).toEqual([{ stage: 'matching', coach_membership_id: coachAMember }])
-      await expect(assignInquiry(db, owner, id, { coachId: adminMember })).rejects.toThrow(/Choose an active coach/)
-      await expect(assignInquiry(db, { businessId: willow, userId: coachA }, id, { coachId: coachBMember })).rejects.toThrow(/Only owners and administrators/)
-
-      await expect(moveInquiry(db, owner, id, 'lost')).rejects.toThrow(/Choose why/)
-      await moveInquiry(db, owner, id, 'lost', { lostReason: 'Price' })
-      await expect(assignInquiry(db, owner, id, { coachId: coachBMember })).rejects.toThrow(/closed/)
-      await expect(convertInquiry(db, owner, id)).rejects.toThrow(/Reopen it/)
-      await moveInquiry(db, owner, id, 'matching')
-      expect(await sql`SELECT stage, lost_reason FROM public.inquiries WHERE id = ${id}`).toEqual([{ stage: 'matching', lost_reason: null }])
-
-      // The first call: a plain guest booking with the proposed coach, linked both ways.
-      const soon = new Date(Date.now() + 3 * 86_400_000)
-      const call = { startsAt: soon, durationMinutes: 30, locationType: 'video_link' as const, locationDetail: 'https://meet.example.com/first' }
-      await expect(reserveFirstCall(db, { businessId: willow, userId: coachA }, id, call)).rejects.toThrow(/Only owners and administrators/)
-      await expect(reserveFirstCall(db, owner, id, { ...call, startsAt: new Date(Date.now() - 60_000) })).rejects.toThrow(/in the future/)
-      const bookingId = await reserveFirstCall(db, owner, id, call)
-      expect(await sql`SELECT title, status, guest_name, guest_email, host_membership_id, inquiry_id, booking_page_id, coaching_client_id, payment_status FROM public.bookings WHERE id = ${bookingId}`).toEqual([{
-        title: 'First call', status: 'confirmed', guest_name: 'Sam Walker', guest_email: 'walk.in@example.com', host_membership_id: coachAMember, inquiry_id: id,
-        booking_page_id: null, coaching_client_id: null, payment_status: 'not_required' }])
-      expect(await sql`SELECT stage, first_call_booking_id FROM public.inquiries WHERE id = ${id}`).toEqual([{ stage: 'first_call', first_call_booking_id: bookingId }])
-      await expect(reserveFirstCall(db, owner, id, { ...call, startsAt: new Date(soon.getTime() + 86_400_000) })).rejects.toThrow(/already booked/)
-      // A second family can't be given the same coach at the same time: the database refuses the overlap.
-      const other = await addInquiry(db, owner, { ...family, contactEmail: 'second@example.com', studentName: 'Second Student' })
-      await assignInquiry(db, owner, other, { coachId: coachAMember })
-      await expect(reserveFirstCall(db, owner, other, call)).rejects.toThrow(/just taken/)
-      // The link can't be pointed at a booking that isn't this inquiry's call.
-      await expect(sql`UPDATE public.inquiries SET first_call_booking_id = ${bookingId} WHERE id = ${other}`).rejects.toThrow(/booking made for this inquiry/)
-
-      // The outcome: the coach who took the call, or a manager; not another coach.
-      await expect(recordFirstCallOutcome(db, { businessId: willow, userId: coachB }, id, 'good_fit', null)).rejects.toThrow(/proposed coach/)
-      await expect(addInquiryNote(db, { businessId: willow, userId: coachB }, id, 'Not mine')).rejects.toThrow(/proposed coach/)
-      await recordFirstCallOutcome(db, { businessId: willow, userId: coachA }, id, 'good_fit', 'Keen to start.')
-      await addInquiryNote(db, { businessId: willow, userId: coachA }, id, 'Prefers evenings.')
-      await setNextAction(db, owner, id, 'Send pricing', '2026-12-01')
-      await moveInquiry(db, owner, id, 'offer')
-
-      // Enrolling: one client, no guardian for a student who wrote in themself, history linked. Once.
-      const clientId = await convertInquiry(db, owner, id)
-      expect(await sql`SELECT name, email, coach_membership_id FROM public.coaching_clients WHERE id = ${clientId}`).toEqual([{ name: 'Sam Walker', email: 'walk.in@example.com', coach_membership_id: coachAMember }])
-      expect(await sql`SELECT 1 FROM public.client_guardians WHERE client_id = ${clientId}`).toEqual([])
-      expect(await sql`SELECT stage, client_id, next_action FROM public.inquiries WHERE id = ${id}`).toEqual([{ stage: 'enrolled', client_id: clientId, next_action: null }])
-      await expect(convertInquiry(db, owner, id)).rejects.toThrow(/already enrolled/)
-      await expect(moveInquiry(db, owner, id, 'offer')).rejects.toThrow(/already enrolled/)
-      // Even the server can't undo or repoint an enrolment, and the same client can't be claimed twice.
-      await expect(sql`UPDATE public.inquiries SET stage = 'offer', client_id = null WHERE id = ${id}`).rejects.toThrow(/already enrolled as a client/)
-      await expect(sql`UPDATE public.inquiries SET stage = 'enrolled', client_id = ${clientId} WHERE id = ${other}`).rejects.toThrow(/inquiries_client_key/)
-      expect(await as(sql, eleni, (tx) => tx`DELETE FROM public.inquiries WHERE id = ${id} RETURNING id`)).toEqual([])
-      expect((await sql`SELECT kind FROM public.inquiry_events WHERE inquiry_id = ${id} ORDER BY created_at, kind`).map((e) => e.kind)).toEqual([
-        'created', 'assigned', 'stage', 'stage', 'stage', 'first_call_booked', 'stage', 'first_call_outcome', 'note', 'stage', 'converted', 'stage'])
-      // The coach keeps seeing the family they were matched with, now as their client.
-      expect(await as(sql, coachA, (tx) => tx`SELECT id FROM public.inquiries WHERE id = ${id}`)).toEqual([{ id }])
-      expect(await as(sql, coachB, (tx) => tx`SELECT id FROM public.inquiries WHERE id = ${id}`)).toEqual([])
-
-      // A family inquiry brings its contact along as the guardian.
-      const familyClient = await convertInquiry(db, owner, other)
-      expect(await sql`SELECT name, relationship, email, phone FROM public.client_guardians WHERE client_id = ${familyClient}`).toEqual([{ name: 'Dana Reed', relationship: 'Parent', email: 'second@example.com', phone: '555 0100' }])
-      expect(await sql`SELECT email FROM public.coaching_clients WHERE id = ${familyClient}`).toEqual([{ email: null }])
-      await sql`UPDATE public.bookings SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'business' WHERE id = ${bookingId}`
-    })
-
     it('validates coach subjects and keeps them editable only by the owner through the API', async () => {
       await expect(sql`UPDATE public.memberships SET specialties = ${sql.array(['ok', ''])} WHERE id = ${coachAMember}`).rejects.toThrow(/1 to 40 characters/)
       await expect(sql`UPDATE public.memberships SET specialties = ${sql.array(['x'.repeat(41)])} WHERE id = ${coachAMember}`).rejects.toThrow(/1 to 40 characters/)
@@ -1597,216 +1395,6 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       await sql`DELETE FROM public.inquiries WHERE business_id = ${willow} AND client_id IS NULL`
       await sql`UPDATE public.memberships SET status = 'inactive' WHERE id IN (${adminMember}, ${coachAMember}, ${coachBMember})`
     })
-  })
-
-  it('holds funded credits for coaching and settles each session outcome once', async () => {
-    financeSql ??= postgres(DB_URL!, { max: 1, prepare: false, onnotice: () => {} })
-    const db = drizzle(financeSql, { schema })
-    const hostUser = await createUser(sql, 'session-host@example.com', 'Session Host')
-    const otherUser = await createUser(sql, 'session-other@example.com', 'Other Coach')
-    const [host, other] = await sql<{ id: string }[]>`
-      INSERT INTO public.memberships (business_id, user_id, role, coaches)
-      VALUES (${willow}, ${hostUser}, 'coach', true), (${willow}, ${otherUser}, 'coach', true) RETURNING id`
-    const [client] = await as(sql, eleni, (tx) => tx<{ id: string }[]>`
-      INSERT INTO public.coaching_clients (business_id, name) VALUES (${willow}, 'Session Client') RETURNING id`)
-    const [pkg] = await sql<{ id: string }[]>`
-      INSERT INTO public.coaching_packages (business_id, name, kind, term_weeks, credit_units, price_cents, session_formats, cancellation_notice_hours, late_cancellation, updated_at)
-      VALUES (${willow}, 'Coaching Sessions', 'fixed', 12, 1200, 120000,
-        ${sql.json([{ name: 'Standard', durationMinutes: 60, creditUnits: 100 }])}, 24, 'forfeit', '2026-11-11T12:00:00Z') RETURNING id`
-    const actor = { businessId: willow, clientId: client.id, userId: eleni }
-    const periodId = await assignClientPackage(db, actor, { id: randomUUID(), packageId: pkg.id, packageVersion: '2026-11-11T12:00:00Z', startsOn: '2026-11-11' })
-    const scope = { ...actor, periodId }
-    const now = new Date('2026-11-11T12:00:00Z')
-    const session = { id: randomUUID(), coachId: host.id, formatIndex: 0, startsAt: new Date('2026-11-12T16:00:00Z'),
-      locationType: 'phone' as const, locationDetail: 'Coach calls the client', contact: 'none', noticeHours: null, lateCancellation: null }
-    await expect(reserveCoachingSession(db, scope, session, now)).rejects.toThrow(/funded credits/)
-    await recordClientPayment(db, actor, { id: randomUUID(), periodId, amountCents: 40000, method: 'check', receivedOn: '2026-11-11', reference: null })
-    expect(await reserveCoachingSession(db, scope, session, now)).toEqual({ id: session.id, coveredIds: [session.id], created: true })
-    expect(await reserveCoachingSession(db, scope, session, now)).toEqual({ id: session.id, coveredIds: [], created: false })
-    await expect(reserveCoachingSession(db, scope, { ...session, id: randomUUID(), coachId: other.id }, now)).rejects.toMatchObject({ cause: { code: '23P01' } })
-    expect(await as(sql, hostUser, (tx) => tx`SELECT id FROM public.bookings WHERE id = ${session.id}`)).toEqual([{ id: session.id }])
-    expect(await as(sql, otherUser, (tx) => tx`SELECT id FROM public.bookings WHERE id = ${session.id}`)).toEqual([])
-    expect(await as(sql, eleni, (tx) => tx`SELECT reserved_units, used_units FROM public.client_credit_balances(${willow}, ${client.id})`)).toEqual([{ reserved_units: 100, used_units: 0 }])
-    await expect(finishCoachingSession(db, { ...actor, userId: otherUser }, session.id, { action: 'attend' }, now)).rejects.toThrow(/access to manage/)
-    await expect(finishCoachingSession(db, actor, session.id, { action: 'attend' }, now)).rejects.toThrow(/after the session ends/)
-    const newStart = new Date('2026-11-12T18:00:00Z')
-    await expect(moveCoachingSession(db, { ...actor, userId: otherUser }, session.id, session.startsAt, newStart, now)).rejects.toThrow(/access to manage/)
-    await sql`UPDATE public.bookings SET reminder_sent_at = now() WHERE id = ${session.id}`
-    const moved = await moveCoachingSession(db, { ...actor, userId: hostUser }, session.id, session.startsAt, newStart, now)
-    expect(moved).toMatchObject({ startsAt: newStart, endsAt: new Date('2026-11-12T19:00:00Z'), reminderSentAt: null, creditUnits: 100 })
-    await expect(moveCoachingSession(db, actor, session.id, session.startsAt, new Date('2026-11-12T20:00:00Z'), now)).rejects.toThrow(/session changed/)
-    expect(await sql`SELECT kind, credit_units FROM public.client_credit_events WHERE booking_id = ${session.id}`).toEqual([{ kind: 'reserved', credit_units: 100 }])
-    const afterSession = new Date('2026-11-12T19:01:00Z')
-    await finishCoachingSession(db, { ...actor, userId: hostUser }, session.id, { action: 'attend' }, afterSession)
-    await expect(finishCoachingSession(db, actor, session.id, { action: 'attend' }, afterSession)).rejects.toThrow(/already has an outcome/)
-
-    const late = { ...session, id: randomUUID(), startsAt: new Date('2026-11-13T16:00:00Z') }
-    await reserveCoachingSession(db, scope, late, now)
-    const lateTime = new Date('2026-11-13T12:00:00Z')
-    await expect(finishCoachingSession(db, actor, late.id, { action: 'cancel', by: 'guest', expectedOutcome: 'released' }, lateTime)).rejects.toThrow(/notice cutoff/)
-    const cancelled = await finishCoachingSession(db, actor, late.id, { action: 'cancel', by: 'guest', expectedOutcome: 'forfeited' }, lateTime)
-    expect(cancelled.creditCancellationOutcome).toBe('forfeited')
-    const departure = { ...session, id: randomUUID(), startsAt: new Date('2026-11-16T16:00:00Z') }
-    await reserveCoachingSession(db, scope, departure, now)
-    expect((await cancelCoachingForDepartedHost(db, departure.id, host.id, now))?.creditCancellationOutcome).toBe('released')
-    expect(await as(sql, eleni, (tx) => tx`SELECT funded_units, reserved_units, used_units, forfeited_units FROM public.client_credit_balances(${willow}, ${client.id})`))
-      .toEqual([{ funded_units: 400, reserved_units: 0, used_units: 100, forfeited_units: 100 }])
-
-    const starts = ['2026-11-16T16:00:00Z', '2026-11-23T16:00:00Z', '2026-11-30T16:00:00Z'].map((day) => new Date(day))
-    const seriesId = randomUUID()
-    await expect(reserveCoachingSeries(db, scope, { ...session, id: seriesId, starts }, now)).rejects.toThrow(/funded credits/)
-    await sql`INSERT INTO public.bookings (business_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, location_type)
-      VALUES (${willow}, ${host.id}, ${hostUser}, 'Existing consultation', ${starts[1]}, '2026-11-23T17:00:00Z', 'Guest', 'guest@example.com', 'phone')`
-    await expect(reserveCoachingSeries(db, scope, { ...session, id: seriesId, starts: starts.slice(0, 2) }, now)).rejects.toMatchObject({ cause: { code: '23P01' } })
-    expect(await sql`SELECT id FROM public.bookings WHERE coaching_series_id = ${seriesId}`).toEqual([])
-    const selected = [starts[0], starts[2]]
-    const series = await reserveCoachingSeries(db, scope, { ...session, id: seriesId, starts: selected }, now)
-    expect(series.created).toBe(true)
-    expect(series.ids).toHaveLength(2)
-    expect((await reserveCoachingSeries(db, scope, { ...session, id: seriesId, starts: selected }, now)).created).toBe(false)
-    const movedOccurrence = await moveCoachingSession(db, actor, series.ids[0], starts[0], new Date('2026-11-16T17:00:00Z'), now)
-    expect(movedOccurrence.coachingSeriesId).toBe(seriesId)
-    expect(await sql`SELECT starts_at FROM public.bookings WHERE id = ${series.ids[1]}`).toEqual([{ starts_at: starts[2] }])
-    expect(await as(sql, eleni, (tx) => tx`SELECT reserved_units, used_units, forfeited_units FROM public.client_credit_balances(${willow}, ${client.id})`))
-      .toEqual([{ reserved_units: 200, used_units: 100, forfeited_units: 100 }])
-  })
-
-  it('holds package capacity, keeps details private, and settles advance reservations in order', async () => {
-    financeSql ??= postgres(DB_URL!, { max: 1, prepare: false, onnotice: () => {} })
-    const db = drizzle(financeSql, { schema })
-    const [business] = await as(sql, eleni, (tx) => tx<{ id: string }[]>`
-      SELECT public.create_business('Advance Coaching', 'advance-coaching') AS id`)
-    const coachUser = await createUser(sql, 'advance-coach@example.com', 'Advance Coach')
-    const [coach] = await sql<{ id: string }[]>`
-      INSERT INTO memberships (business_id, user_id, role, coaches) VALUES (${business.id}, ${coachUser}, 'coach', true) RETURNING id`
-    expect(await as(sql, coachUser, (tx) => tx`UPDATE businesses SET allow_advance_reservations = true WHERE id = ${business.id} RETURNING id`)).toHaveLength(0)
-    expect(await as(sql, eleni, (tx) => tx`UPDATE businesses SET allow_advance_reservations = true,
-      payment_reminder_hours = 48, unpaid_cancellation_hours = 24 WHERE id = ${business.id} RETURNING id`)).toHaveLength(1)
-    await expect(sql`UPDATE businesses SET payment_reminder_hours = 24 WHERE id = ${business.id}`).rejects.toThrow(/businesses_reservation_hours/)
-
-    const [client] = await sql<{ id: string }[]>`INSERT INTO coaching_clients (business_id, name) VALUES (${business.id}, 'Advance Client') RETURNING id`
-    const [pkg] = await sql<{ id: string }[]>`
-      INSERT INTO coaching_packages (business_id, name, kind, term_weeks, credit_units, price_cents, session_formats, cancellation_notice_hours, late_cancellation, updated_at)
-      VALUES (${business.id}, 'Five Sessions', 'fixed', 5, 500, 50000,
-        ${sql.json([{ name: 'Standard', durationMinutes: 60, creditUnits: 100 }])}, 24, 'forfeit', '2026-11-11T12:00:00Z') RETURNING id`
-    const actor = { businessId: business.id, clientId: client.id, userId: eleni }
-    const periodId = await assignClientPackage(db, actor, { id: randomUUID(), packageId: pkg.id, packageVersion: '2026-11-11T12:00:00Z', startsOn: '2026-11-11' })
-    const scope = { ...actor, periodId }
-    const now = new Date('2026-11-11T12:00:00Z')
-    const payment = { id: randomUUID(), periodId, amountCents: 10000, method: 'check' as const, receivedOn: '2026-11-11', reference: null }
-    await recordClientPayment(db, actor, payment, now)
-    const starts = ['12', '13', '15', '18', '20'].map((day) => new Date(`2026-11-${day}T16:00:00Z`))
-    const details = { id: randomUUID(), coachId: coach.id, formatIndex: 0, locationType: 'video_link' as const,
-      locationDetail: 'https://example.com/private-meeting', contact: 'none', noticeHours: null, lateCancellation: null }
-    await expect(reserveCoachingSeries(db, scope, { ...details, starts: [new Date('2026-11-11T16:00:00Z'), new Date('2026-11-12T10:00:00Z')] }, now))
-      .rejects.toThrow(/inside the payment cutoff/)
-    const { ids: [first, second, third, fourth, fifth], coveredIds } = await reserveCoachingSeries(db, scope, { ...details, starts: [...starts].reverse() }, now)
-    expect(coveredIds).toEqual([first])
-    await expect(reserveCoachingSession(db, scope, { ...details, id: randomUUID(), startsAt: new Date('2026-11-21T16:00:00Z') }, now))
-      .rejects.toThrow(/package allowance/)
-    expect(await as(sql, coachUser, (tx) => tx`SELECT location_detail, credit_covered_at FROM bookings WHERE id = ${second}`))
-      .toEqual([{ location_detail: null, credit_covered_at: null }])
-    await expect(as(sql, eleni, (tx) => tx`SELECT detail FROM coaching_reservation_locations`)).rejects.toThrow(/permission denied/)
-    await expect(finishCoachingSession(db, actor, second, { action: 'attend' }, new Date('2026-11-13T18:00:00Z')))
-      .rejects.toThrow(/paid credit coverage/)
-
-    const installment = { ...payment, id: randomUUID() }
-    expect(await recordClientPayment(db, actor, installment, now)).toEqual([second])
-    expect(await recordClientPayment(db, actor, installment, now)).toEqual([])
-    expect(await as(sql, coachUser, (tx) => tx`SELECT location_detail, credit_covered_at FROM bookings WHERE id = ${second}`))
-      .toEqual([{ location_detail: details.locationDetail, credit_covered_at: now }])
-    expect(await cancelUnpaidReservation(db, second, new Date('2026-11-12T16:00:00Z'))).toBeNull()
-    const cancelled = await finishCoachingSession(db, actor, first, { action: 'cancel', by: 'business' }, now)
-    expect(cancelled.coveredIds).toEqual([third])
-    await finishCoachingSession(db, actor, second, { action: 'attend' }, new Date('2026-11-13T17:01:00Z'))
-
-    const deadline = new Date('2026-11-17T16:00:00Z')
-    expect(await cancelUnpaidReservation(db, fourth, new Date(deadline.getTime() - 1))).toBeNull()
-    expect(await recordClientPayment(db, actor, { ...payment, id: randomUUID() }, deadline)).toEqual([fifth])
-    expect(await cancelUnpaidReservation(db, fourth, deadline)).toMatchObject({ unpaidCancelled: true, creditCancellationOutcome: 'released', status: 'cancelled' })
-    expect(await cancelUnpaidReservation(db, fourth, deadline)).toBeNull()
-    expect(await sql`SELECT detail FROM coaching_reservation_locations WHERE booking_id = ${fourth}`).toHaveLength(0)
-    expect(await as(sql, eleni, (tx) => tx`SELECT funded_units, reserved_units, unpaid_reserved_units, used_units, forfeited_units
-      FROM client_credit_balances(${business.id}, ${client.id})`))
-      .toEqual([{ funded_units: 300, reserved_units: 200, unpaid_reserved_units: 0, used_units: 100, forfeited_units: 0 }])
-  })
-
-  it('lets a guardian book, move and cancel within their switches and the package rules (D-073 slices 2–3)', async () => {
-    financeSql ??= postgres(DB_URL!, { max: 1, prepare: false, onnotice: () => {} })
-    const db = drizzle(financeSql, { schema })
-    const coachUser = await createUser(sql, 'portal-coach@example.com', 'Portal Coach')
-    const otherCoachUser = await createUser(sql, 'portal-other@example.com', 'Portal Other')
-    const parent = await createUser(sql, 'portal-parent@example.com', 'Portal Parent')
-    const [coach, otherCoach] = await sql<{ id: string }[]>`
-      INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${willow}, ${coachUser}, 'coach', true), (${willow}, ${otherCoachUser}, 'coach', true) RETURNING id`
-    const [client] = await sql<{ id: string }[]>`INSERT INTO public.coaching_clients (business_id, name, coach_membership_id) VALUES (${willow}, 'Portal Student', ${coach.id}) RETURNING id`
-    const [guardian] = await sql<{ id: string }[]>`
-      INSERT INTO public.client_guardians (business_id, client_id, name, email) VALUES (${willow}, ${client.id}, 'Portal Parent', 'portal-parent@example.com') RETURNING id`
-    const [pkg] = await sql<{ id: string }[]>`
-      INSERT INTO public.coaching_packages (business_id, name, kind, term_weeks, credit_units, price_cents, session_formats, cancellation_notice_hours, late_cancellation, updated_at)
-      VALUES (${willow}, 'Portal Package', 'fixed', 12, 1200, 120000,
-        ${sql.json([{ name: 'Standard', durationMinutes: 60, creditUnits: 100 }, { name: 'Long', durationMinutes: 120, creditUnits: 200 }])}, 24, 'forfeit', '2026-11-11T12:00:00Z') RETURNING id`
-    const actor = { businessId: willow, clientId: client.id, userId: eleni }
-    const periodId = await assignClientPackage(db, actor, { id: randomUUID(), packageId: pkg.id, packageVersion: '2026-11-11T12:00:00Z', startsOn: '2026-11-11' })
-    await recordClientPayment(db, actor, { id: randomUUID(), periodId, amountCents: 20000, method: 'check', receivedOn: '2026-11-11', reference: null })
-    const [access] = await sql<{ id: string }[]>`
-      INSERT INTO public.family_access (business_id, client_id, guardian_id, email, user_id, accepted_at, can_book, can_reschedule)
-      VALUES (${willow}, ${client.id}, ${guardian.id}, 'portal-parent@example.com', ${parent}, now(), false, false) RETURNING id`
-    const family = { businessId: willow, userId: parent, family: true as const }
-    const scope = { ...family, clientId: client.id, periodId }
-    const now = new Date('2026-11-11T12:00:00Z')
-    const details = { coachId: coach.id, formatIndex: 0, locationType: 'phone' as const, locationDetail: 'Coach calls the family', contact: 'none', noticeHours: null, lateCancellation: null }
-
-    // The switches are off: nothing to book.
-    await expect(familyBookingContext(db, family, client.id, now)).rejects.toThrow(/Booking from the portal isn’t turned on/)
-    await expect(reserveCoachingSession(db, scope, { ...details, id: randomUUID(), startsAt: new Date('2026-11-14T16:00:00Z') }, now)).rejects.toThrow(/isn’t turned on/)
-    await sql`UPDATE public.family_access SET can_book = true WHERE id = ${access.id}`
-    expect(await familyBookingContext(db, family, client.id, now)).toEqual({ reason: expect.stringMatching(/coach books the first session/) })
-
-    // The coach books the first session; the family books more like it, from paid credits only.
-    const first = { ...details, id: randomUUID(), startsAt: new Date('2026-11-12T16:00:00Z') }
-    await reserveCoachingSession(db, { ...actor, periodId }, first, now)
-    const context = await familyBookingContext(db, family, client.id, now)
-    expect(context).toMatchObject({ coachId: coach.id, locationType: 'phone', locationDetail: 'Coach calls the family', noticeHours: 24, lateCancellation: 'forfeit',
-      periods: [{ id: periodId, availableUnits: 100, formats: [{ index: 0, name: 'Standard', durationMinutes: 60, creditUnits: 100 }] }] })
-    await expect(reserveCoachingSession(db, scope, { ...details, id: randomUUID(), coachId: otherCoach.id, startsAt: new Date('2026-11-14T16:00:00Z') }, now)).rejects.toThrow(/student’s coach/)
-    await expect(reserveCoachingSession(db, scope, { ...details, id: randomUUID(), startsAt: new Date('2026-11-11T20:00:00Z') }, now)).rejects.toThrow(/at least 12 hours/)
-    await expect(reserveCoachingSeries(db, scope, { ...details, id: randomUUID(), starts: [new Date('2026-11-14T16:00:00Z'), new Date('2026-11-21T16:00:00Z')] }, now)).rejects.toThrow(/one session at a time/)
-    await expect(reserveCoachingSession(db, scope, { ...details, id: randomUUID(), formatIndex: 1, startsAt: new Date('2026-11-14T16:00:00Z') }, now)).rejects.toThrow(/funded credits/)
-    const booked = { ...details, id: randomUUID(), startsAt: new Date('2026-11-14T16:00:00Z') }
-    expect(await reserveCoachingSession(db, scope, booked, now)).toEqual({ id: booked.id, coveredIds: [booked.id], created: true })
-    // The confirmation goes to the guardian who booked, and the session uses the package's rule.
-    expect(await sql`SELECT guest_email, credit_notice_hours, credit_late_cancellation, host_membership_id FROM public.bookings WHERE id = ${booked.id}`)
-      .toEqual([{ guest_email: 'portal-parent@example.com', credit_notice_hours: 24, credit_late_cancellation: 'forfeit', host_membership_id: coach.id }])
-    expect(await familyBookingContext(db, family, client.id, now)).toEqual({ reason: expect.stringMatching(/no paid credits left/) })
-    await expect(reserveCoachingSession(db, scope, { ...details, id: randomUUID(), startsAt: new Date('2026-11-15T16:00:00Z') }, now)).rejects.toThrow(/funded credits/)
-
-    // Moving needs its own switch, and closes 24 hours before (the package's notice, longer than 12).
-    const newStart = new Date('2026-11-14T18:00:00Z')
-    await expect(moveCoachingSession(db, family, booked.id, booked.startsAt, newStart, now)).rejects.toThrow(/Changing sessions from the portal isn’t turned on/)
-    await sql`UPDATE public.family_access SET can_reschedule = true WHERE id = ${access.id}`
-    const tooLate = new Date('2026-11-13T20:00:00Z')
-    expect(familyCanMove({ startsAt: booked.startsAt, creditNoticeHours: 24 }, tooLate)).toBe(false)
-    await expect(moveCoachingSession(db, family, booked.id, booked.startsAt, newStart, tooLate)).rejects.toThrow(/too close to the session/)
-    await expect(moveCoachingSession(db, family, booked.id, booked.startsAt, new Date('2026-11-11T22:00:00Z'), now)).rejects.toThrow(/at least 12 hours/)
-    expect(await moveCoachingSession(db, family, booked.id, booked.startsAt, newStart, now)).toMatchObject({ startsAt: newStart })
-
-    // Families only cancel, as the guest, under the late rule they were shown.
-    const late = new Date('2026-11-14T10:00:00Z')
-    await expect(finishCoachingSession(db, family, booked.id, { action: 'attend' }, new Date('2026-11-14T19:01:00Z'))).rejects.toThrow()
-    await expect(finishCoachingSession(db, family, booked.id, { action: 'cancel', by: 'business' }, late)).rejects.toThrow()
-    expect(familyCancellationOutcome({ startsAt: newStart, creditNoticeHours: 24, creditLateCancellation: 'forfeit', creditCoveredAt: now }, late)).toBe('forfeited')
-    expect(familyCancellationOutcome({ startsAt: newStart, creditNoticeHours: 24, creditLateCancellation: 'forfeit', creditCoveredAt: now }, now)).toBe('released')
-    await expect(finishCoachingSession(db, family, booked.id, { action: 'cancel', by: 'guest', expectedOutcome: 'released' }, late)).rejects.toThrow(/notice cutoff/)
-    expect(await finishCoachingSession(db, family, booked.id, { action: 'cancel', by: 'guest', expectedOutcome: 'forfeited' }, late))
-      .toMatchObject({ status: 'cancelled', cancelledBy: 'guest', creditCancellationOutcome: 'forfeited' })
-
-    // Once revoked, nothing works; staff still manage the student as before.
-    await sql`UPDATE public.family_access SET revoked_at = now() WHERE id = ${access.id}`
-    await expect(moveCoachingSession(db, family, first.id, first.startsAt, new Date('2026-11-12T18:00:00Z'), now)).rejects.toThrow(/isn’t turned on/)
-    await expect(familyBookingContext(db, family, client.id, now)).rejects.toThrow(/isn’t turned on/)
-    expect(await moveCoachingSession(db, actor, first.id, first.startsAt, new Date('2026-11-12T18:00:00Z'), now)).toMatchObject({ startsAt: new Date('2026-11-12T18:00:00Z') })
-    await sql`UPDATE public.memberships SET status = 'inactive' WHERE user_id IN (${coachUser}, ${otherCoachUser})` // later tests count Willow's team
   })
 
   it('validates new businesses', async () => {

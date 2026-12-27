@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { BookingQuestion } from '@/db/schema'
 import { parseQuestions, questionsSchema, readAnswers } from './questions'
 import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, parseDollars, payBy, refundOnCancel, verifyManageToken } from './policy'
-import { familySessionEmail, guestCancelled, guestConfirmation, guestRequestClosed, guestRequested, whenText } from './emails'
+import { guestCancelled, guestConfirmation, guestRequestClosed, guestRequested, whenText } from './emails'
 
 const q = (over: Partial<BookingQuestion>): BookingQuestion => ({ id: 'abc123', label: 'Goals?', type: 'short', options: [], required: false, ...over })
 
@@ -154,13 +154,6 @@ describe('emails', () => {
     // Once, not again in the list under it.
     expect(html).not.toContain('>When</td>')
     expect(text).toContain('When: Monday, November 9, 2026, 10:00 AM – 10:30 AM PST')
-  })
-  it('writes family copies about the student, with the portal link and no manage link (D-073)', () => {
-    const m = familySessionEmail({ ...d, guestName: 'Maya', portalUrl: 'https://www.schedulefa.st/family' }, 'reminder')
-    expect(m.subject).toBe('Reminder: Maya’s Intro call')
-    expect(m.text).toContain('Open the family portal: https://www.schedulefa.st/family')
-    expect(m.text).not.toContain('/m/x')
-    expect(familySessionEmail({ ...d, guestName: 'Maya', portalUrl: 'https://www.schedulefa.st/family', location: 'https://zoom.us/j/1' }, 'cancelled').text).not.toContain('zoom.us')
   })
 })
 

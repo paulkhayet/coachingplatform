@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { authCallbackUrl, businessSchema, emailLinkSchema, safeNext, signUpSchema, slugify, SLUG_PATTERN } from './validation'
-import { canManageTeam, canSeePricing } from './roles'
+import { canManageTeam } from './roles'
 
 describe('slugify', () => {
   it('makes a link the database accepts', () => {
@@ -61,7 +61,5 @@ describe('roles', () => {
   it('matches the confirmed permission defaults', () => {
     expect(canManageTeam('owner')).toBe(true)
     expect(canManageTeam('admin')).toBe(false)
-    expect(canSeePricing('admin')).toBe(true)
-    expect(canSeePricing('coach')).toBe(false)
   })
 })

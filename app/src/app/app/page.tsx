@@ -56,10 +56,9 @@ export default async function TodayPage() {
   const managesPayments = canManagePayments(membership)
   const googleOpen = isGoogleCalendarConfigured && calendarAllowed(user.email)
 
-  // Everything below is read through row-level security as the signed-in person. Coaching sessions count only
-  // where coaching is on (D-085).
-  const listable = business.coaching_enabled ? `business_id.eq.${business.id}` : 'coaching_client_id.is.null'
-  const mine = () => supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', business.id).is('session_id', null).or(listable).eq('host_user_id', user.id).eq('status', 'confirmed').gt('ends_at', now.toISOString())
+  // Everything below is read through row-level security as the signed-in person. Sessions from the old coaching
+  // tools aren't bookings, and have no page (D-136).
+  const mine = () => supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', business.id).is('session_id', null).is('coaching_client_id', null).eq('host_user_id', user.id).eq('status', 'confirmed').gt('ends_at', now.toISOString())
   const [schedule, pages, requests, calls, todayCount, weekCount, stripe, members, invites, google, zoom] = await Promise.all([
     supabase.from('availability_schedules').select('timezone').eq('user_id', user.id).maybeSingle<{ timezone: string }>(),
     supabase.from('booking_pages').select('id, title, slug').eq('business_id', business.id).eq('active', true).order('created_at').returns<{ id: string; title: string; slug: string }[]>(),
@@ -72,7 +71,7 @@ export default async function TodayPage() {
       .eq('business_id', business.id)
       // A group session counts once, however many are coming (D-102).
       .is('session_id', null)
-      .or(listable)
+      .is('coaching_client_id', null)
       .eq('host_user_id', user.id)
       .eq('status', 'confirmed')
       .gt('ends_at', now.toISOString())
@@ -97,7 +96,7 @@ export default async function TodayPage() {
   if (googleOpen) steps.push({ label: 'Connect Google Calendar', detail: 'Your busy times block bookings, and each booking can get its own Google Meet link.', done: google.connection?.status === 'active', href: '/app/settings/integrations', action: 'Connect' })
   if (zoom.available) steps.push({ label: 'Connect Zoom', detail: 'Give each booking its own meeting link.', done: zoom.connected, href: '/app/settings/integrations', action: 'Connect', optional: true })
   if (managesPayments) steps.push({ label: 'Connect Stripe to take payments', detail: 'Charge for bookings, paid straight to your account.', done: Boolean(stripe.data?.charges_enabled && !stripe.data.disconnected_at), href: '/app/settings/integrations#stripe-connect', action: 'Set up', optional: true })
-  if (isOwner) steps.push({ label: 'Invite your team', detail: business.coaching_enabled ? 'Add coaches and administrators by email.' : 'Add people by email.', done: (members.count ?? 0) > 1 || (invites.count ?? 0) > 0, href: '/app/team', action: 'Invite', optional: true })
+  if (isOwner) steps.push({ label: 'Invite your team', detail: 'Add people by email.', done: (members.count ?? 0) > 1 || (invites.count ?? 0) > 0, href: '/app/team', action: 'Invite', optional: true })
   const doneCount = steps.filter((s) => s.done).length
   const setupDone = steps.every((s) => s.done || s.optional)
 

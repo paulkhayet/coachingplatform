@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { expireOldHolds, processUnpaidReservations, retryCalendarChanges, retryZoomChanges, sendDueReminders, sendUnsentEmails, tellLapsedRequests } from '@/lib/booking/server'
+import { expireOldHolds, retryCalendarChanges, retryZoomChanges, sendDueReminders, sendUnsentEmails, tellLapsedRequests } from '@/lib/booking/server'
 import { clearOldLimits } from '@/lib/rate-limit'
 
 // Sends booking reminders and emails that couldn't go out before, repairs calendars and tidies up (D-056, D-079, D-092, D-123). Call it every 15 minutes with "Authorization: Bearer <CRON_SECRET>"
@@ -35,14 +35,13 @@ async function run(request: Request) {
   // First, so a confirmation comes before its reminder.
   const unsent = await attempt('unsent emails', () => sendUnsentEmails(now))
   const reminders = await attempt('reminders', () => sendDueReminders(now))
-  const reservations = await attempt('unpaid reservations', () => processUnpaidReservations(now))
   const expiredHolds = await attempt('expired holds', () => expireOldHolds(now))
   const lapsedRequests = await attempt('requests that ran out', () => tellLapsedRequests(now))
   // Before the calendars, so a new link is on them too.
   const zoom = await attempt('Zoom changes', () => retryZoomChanges(now))
   const calendars = await attempt('calendar changes', () => retryCalendarChanges(now))
   await attempt('old limits', () => clearOldLimits())
-  return Response.json({ ok, unsent, reminders, reservations, expiredHolds, lapsedRequests, zoom, calendars }, { status: ok ? 200 : 500 })
+  return Response.json({ ok, unsent, reminders, expiredHolds, lapsedRequests, zoom, calendars }, { status: ok ? 200 : 500 })
 }
 
 export const GET = run

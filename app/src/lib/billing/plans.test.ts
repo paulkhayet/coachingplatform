@@ -3,14 +3,13 @@ import { FREE_FEE_PERCENT, MAX_TEAM_SEATS, PRO, TEAM, chosenSeats, feeCents, pla
 
 describe('plans', () => {
   it('limits Free to one person and one event type, and keeps 1% of payments (D-124)', () => {
-    expect(planLimits('free')).toEqual({ people: 1, bookingPages: 1, feePercent: 1, zoom: false, clients: false, reminders: false, teamDashboard: false, severalLengths: false, hideBranding: false, brandColor: false })
+    expect(planLimits('free')).toEqual({ people: 1, bookingPages: 1, feePercent: 1, zoom: false, reminders: false, severalLengths: false, hideBranding: false, brandColor: false })
   })
 
   it('gives Pro and Team the same things, and Team its people too (D-086)', () => {
     const paid = { bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, hideBranding: true, brandColor: true }
-    expect(planLimits('pro')).toEqual({ ...paid, people: 1, clients: false, teamDashboard: false })
-    expect(planLimits('team', 4)).toEqual({ ...paid, people: 4, clients: true, teamDashboard: true })
-    expect(planLimits('team', 4, false)).toEqual({ ...paid, people: 4, clients: false, teamDashboard: false })
+    expect(planLimits('pro')).toEqual({ ...paid, people: 1 })
+    expect(planLimits('team', 4)).toEqual({ ...paid, people: 4 })
     expect(planLimits('team', 0).people).toBe(1)
   })
 

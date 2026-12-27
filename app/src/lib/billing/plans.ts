@@ -53,12 +53,8 @@ export interface PlanLimits {
   /** What we keep of each payment from guests, in percent (D-124). Charging for bookings is on every plan. */
   feePercent: number
   zoom: boolean
-  /** Clients, packages and credits, client files. */
-  clients: boolean
   /** Reminder emails to guests, when and with what words the host chooses (D-104). Confirmations are sent on every plan. */
   reminders: boolean
-  /** The team dashboard (D-074): intake, assignments, the attention queue and finances. */
-  teamDashboard: boolean
   /** Event types where guests choose from several lengths (D-100). */
   severalLengths: boolean
   /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
@@ -67,17 +63,10 @@ export interface PlanLimits {
   brandColor: boolean
 }
 
-/**
- * What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. The
- * coaching parts also need the workspace's coaching switch (D-077).
- */
-export function planLimits(plan: PlanId, seats = 1, coaching = true): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, clients: false, reminders: false, teamDashboard: false, severalLengths: false, hideBranding: false, brandColor: false }
-  const team = plan === 'team'
-  return {
-    people: team ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, hideBranding: true, brandColor: true,
-    clients: team && coaching, teamDashboard: team && coaching,
-  }
+/** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
+export function planLimits(plan: PlanId, seats = 1): PlanLimits {
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, severalLengths: false, hideBranding: false, brandColor: false }
+  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, hideBranding: true, brandColor: true }
 }
 
 /** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
@@ -103,8 +92,6 @@ const BLOCKED = {
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
   brandColor: ['Your own color is part of {plan}.', ''],
   people: ['Adding people is part of {plan}.', ''],
-  clients: ['Clients, packages and files are part of {plan}.', ''],
-  teamDashboard: ['The team dashboard is part of {plan}.', ''],
 } as const
 
 /** Shown wherever the free plan stops someone. Personal accounts are pointed at Pro, businesses at Team. */

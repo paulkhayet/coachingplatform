@@ -13,9 +13,9 @@ import { BusinessMark } from '@/components/business-mark'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
-import { saveBookingLink, saveBrandColor, saveBusinessLogo, saveBusinessName, saveBusinessProfile, saveReservationSettings } from './actions'
+import { saveBookingLink, saveBrandColor, saveBusinessLogo, saveBusinessName, saveBusinessProfile } from './actions'
 import { BrandColorForm } from './color-form'
-import { BookingLinkForm, BusinessLogoForm, BusinessNameForm, BusinessProfileForm, OpeningHoursForm, ReservationSettingsForm } from './form'
+import { BookingLinkForm, BusinessLogoForm, BusinessNameForm, BusinessProfileForm, OpeningHoursForm } from './form'
 
 export const metadata: Metadata = { title: 'Business settings' }
 
@@ -23,9 +23,8 @@ export default async function BusinessSettingsPage() {
   const { business, membership } = await requireWorkspace()
   const supabase = await createClient()
   const { data, error } = await supabase.from('businesses')
-    .select('opening_hours, payment_reminder_hours, unpaid_cancellation_hours, logo_path, about, website_url, contact_email, brand_color').eq('id', business.id)
-    .maybeSingle<{ opening_hours: unknown; payment_reminder_hours: number | null; unpaid_cancellation_hours: number | null
-      logo_path: string | null; about: string | null; website_url: string | null; contact_email: string | null; brand_color: string | null }>()
+    .select('opening_hours, logo_path, about, website_url, contact_email, brand_color').eq('id', business.id)
+    .maybeSingle<{ opening_hours: unknown; logo_path: string | null; about: string | null; website_url: string | null; contact_email: string | null; brand_color: string | null }>()
   const logoUrl = businessLogoUrl(data?.logo_path)
   const hours = data?.opening_hours ? parseWeeklyHours(data.opening_hours) : null
   const zone = timeZoneLabel(business.timezone)
@@ -119,18 +118,6 @@ export default async function BusinessSettingsPage() {
           )}
         </CardContent>
       </Card>
-      {business.coaching_enabled && <Card>
-        <CardHeader>
-          <CardTitle>Coaching reservations</CardTitle>
-          <CardDescription>Hold times against a client’s package allowance. Meeting details go out once the session is covered by payment.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {error ? <p className="text-sm">Couldn’t load the reservation settings. Refresh the page to try again.</p>
-            : owner ? <ReservationSettingsForm save={saveReservationSettings.bind(null, business.id)}
-              initial={{ enabled: business.allow_advance_reservations, reminder: data?.payment_reminder_hours ?? null, cutoff: data?.unpaid_cancellation_hours ?? null }} />
-              : <p className="text-sm">Advance reservations are {business.allow_advance_reservations ? 'enabled' : 'disabled'}. Only the owner can change this.</p>}
-        </CardContent>
-      </Card>}
     </div>
   )
 }
