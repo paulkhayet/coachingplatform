@@ -6,11 +6,16 @@ import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { copySlug, copyTitle } from '@/lib/booking/copies'
+import { sampleReminder, sampleSchema, type ReminderSample } from '@/lib/booking/reminder-sample'
 import { parseLengths } from '@/lib/booking/lengths'
 import { canAssignHosts } from '@/lib/roles'
 import { upgradeMessage } from '@/lib/billing/plans'
-import { pagesInTheWay, swapActivePages, type ActivePage } from '@/lib/billing/server'
+import { pagesInTheWay, swapActivePages, workspacePlan, type ActivePage } from '@/lib/billing/server'
+import { deliverEmail } from '@/lib/email/server'
+import { siteUrl } from '@/lib/env'
+import { allow } from '@/lib/rate-limit'
 import { sharedHosts, swapsWith } from './hosts'
+import { senderLook } from './look'
 import { columns, planErrors, read, readHosts, saveHosts, type BookingPageState } from './save'
 
 // Booking pages are written with the signed-in user's Supabase client, so row-level security decides
@@ -175,4 +180,16 @@ async function setArchived(id: string, archived: boolean): Promise<BookingPageSt
   if (!data?.length) return notAllowed
   revalidatePath('/app/booking-pages')
   redirect(archived ? `/app/booking-pages?archived=${id}` : `/app/booking-pages/${id}?restored=1`)
+}
+
+/** Emails the reminder, as it's typed in the form right now, to whoever asks for it and nobody else (D-141). */
+export async function sendTestReminder(input: ReminderSample): Promise<{ ok?: boolean; message: string }> {
+  const { user, business } = await requireWorkspace()
+  if (!(await workspacePlan(business.id)).limits.reminders) return { message: upgradeMessage('reminders', business.kind === 'personal') }
+  const sample = sampleSchema.safeParse(input)
+  if (!sample.success) return { message: 'We couldn’t make a test from this. Check what you’ve typed, then try again.' }
+  if (!(await allow('testEmailsPerPerson', user.id))) return { message: 'That’s a lot of tests for one day. You can send more tomorrow.' }
+  const email = sampleReminder(await senderLook(business), sample.data, { manageUrl: `${siteUrl}/app/booking-pages`, test: true })
+  const delivery = await deliverEmail(user.email, email, { replyTo: user.email })
+  return delivery === 'sent' ? { ok: true, message: `Sent to ${user.email}. It can take a minute to arrive.` } : { message: `We couldn’t send it to ${user.email}. Try again in a moment.` }
 }

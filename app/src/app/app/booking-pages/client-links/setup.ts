@@ -10,13 +10,15 @@ import { zoomForHost } from '@/lib/zoom/server'
 import type { PageRow } from '../defaults'
 import type { HostChoice } from '../host-picker'
 import { coachOptions, sharedHosts, usualHours } from '../hosts'
+import { senderLook } from '../look'
 
 /** What the form needs to know about whoever is filling it in, for a new link and for an existing one. */
 export async function formSetup({ user, business, membership }: Workspace) {
   const personal = business.kind === 'personal'
   // A personal account has one host: its owner.
   const manager = canAssignHosts(membership.role) && !personal
-  const [meet, zoom, { plan }, account, hours, options, shared] = await Promise.all([
+  const [look, meet, zoom, { plan }, account, hours, options, shared] = await Promise.all([
+    senderLook(business),
     meetForHost(user), zoomForHost(user), workspacePlan(business.id), paymentAccount(business.id), usualHours(user.id, membership.id),
     manager ? coachOptions(business.id) : [], manager ? sharedHosts(business.id) : new Map<string, string[]>(),
   ])
@@ -33,7 +35,7 @@ export async function formSetup({ user, business, membership }: Workspace) {
     hostChoice,
     meetConnected: meet.connected,
     fields: {
-      usualHours: hours, paymentsReady: Boolean(account), zoomAvailable: zoom.available, meetAvailable: meet.available, connectGoogle: !manager && !meet.connected, connectZoom: !manager && !zoom.connected,
+      look, hostName: user.fullName, usualHours: hours, paymentsReady: Boolean(account), zoomAvailable: zoom.available, meetAvailable: meet.available, connectGoogle: !manager && !meet.connected, connectZoom: !manager && !zoom.connected,
       upgradeTo: plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name, today: localDay(new Date(), business.timezone),
     },
   }

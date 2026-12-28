@@ -23,6 +23,7 @@ import { PRO, TEAM } from '@/lib/billing/plans'
 import { pagesInTheWay, workspacePlan } from '@/lib/billing/server'
 import { coachOptions, sharedHosts, swapsWith, usualHours } from '../hosts'
 import { LimitText, SwappedOff } from '../limit-text'
+import { senderLook } from '../look'
 import { MissingConnections } from '../missing-connections'
 
 export const metadata: Metadata = { title: 'Edit event type' }
@@ -97,7 +98,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
       )}
       <MissingConnections page={p} personal={personal} />
       {/* Starts again after each save, with nothing left over from a mistake before it. */}
-      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaultsFrom(p)} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} connectZoom={!hostChoice && !zoom.connected} status={p.active ? 'on' : 'off'} full={!canTurnOn} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaultsFrom(p)} usualHours={await usualHours(user.id, membership.id)} look={await senderLook(business)} hostName={user.fullName} businessSlug={business.slug} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} connectZoom={!hostChoice && !zoom.connected} status={p.active ? 'on' : 'off'} full={!canTurnOn} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
       {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} />}
     </div>
   )

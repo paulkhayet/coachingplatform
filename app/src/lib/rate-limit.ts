@@ -31,6 +31,8 @@ export const LIMITS = {
   othersPerAddress: { max: 20, seconds: DAY },
   /** The same for one page, however many addresses it comes from. */
   othersPerPage: { max: 60, seconds: DAY },
+  /** Reminders a host sends themselves to see what guests get (D-141). */
+  testEmailsPerPerson: { max: 20, seconds: DAY },
   contactPerAddress: { max: 5, seconds: HOUR },
 } as const
 

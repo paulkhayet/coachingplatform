@@ -13,6 +13,7 @@ import { PRO, TEAM } from '@/lib/billing/plans'
 import { pagesInTheWay, workspacePlan } from '@/lib/billing/server'
 import { coachOptions, swapsWith, usualHours } from '../hosts'
 import { LimitText } from '../limit-text'
+import { senderLook } from '../look'
 
 export const metadata: Metadata = { title: 'New event type' }
 
@@ -38,7 +39,7 @@ export default async function NewBookingPage() {
           <AlertDescription><p><LimitText titles={inTheWay.map((o) => o.title)} swaps={swaps} plan={personal ? PRO.name : TEAM.name} owner={membership.role === 'owner'} /> {swaps ? 'Create it first, then turn it on when you’re ready.' : 'You can still create it now, turned off.'}</p></AlertDescription>
         </Alert>
       )}
-      <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} usualHours={await usualHours(user.id, membership.id)} businessSlug={business.slug} submitLabel={<span>Create<span className="max-sm:sr-only"> event type</span></span>} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} connectZoom={!hostChoice && !zoom.connected} status="new" full={Boolean(inTheWay)} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      <BookingPageForm action={createBookingPage} defaults={{ ...NEW_PAGE, locationType: meet.connected ? 'google_meet' : NEW_PAGE.locationType }} usualHours={await usualHours(user.id, membership.id)} look={await senderLook(business)} hostName={user.fullName} businessSlug={business.slug} submitLabel={<span>Create<span className="max-sm:sr-only"> event type</span></span>} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} connectZoom={!hostChoice && !zoom.connected} status="new" full={Boolean(inTheWay)} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
     </div>
   )
 }

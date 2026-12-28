@@ -100,10 +100,10 @@ export function hostMeetingLink(d: CallDetails, kind: 'Zoom' | 'Google Meet'): E
   return { subject, ...render(subject, [`This booking has its ${kind} link now. We’ve emailed it to ${d.guestName}, so you don’t need to send one.`], detailRows(d)) }
 }
 
-/** `note` is the host's own words for this event type (D-104). */
-export function guestReminder(d: CallDetails, note?: string | null): EmailMessage {
+/** `note` is the host's own words for this event type (D-104). `ending` goes last, for a test they send themselves (D-141). */
+export function guestReminder(d: CallDetails, note?: string | null, ending?: string): EmailMessage {
   const subject = `Reminder: ${d.title} with ${d.businessName}`
-  return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`, ...(note ?? '').split('\n').map((line) => line.trim()).filter(Boolean)], detailRows(d), changeButton(d), changeFooter(d), brandOf(d)) }
+  return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`, ...(note ?? '').split('\n').map((line) => line.trim()).filter(Boolean)], detailRows(d), changeButton(d), [changeFooter(d), ending].filter(Boolean).join(' '), brandOf(d)) }
 }
 
 export function guestCancelled(d: CallDetails, by: 'guest' | 'business', refund: 'full' | 'none' | 'not_paid', note?: string | null): EmailMessage {

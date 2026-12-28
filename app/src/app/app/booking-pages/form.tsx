@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useEffect, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { Plus, Trash2 } from 'lucide-react'
 import { Alert, AlertDescription, FormMessage } from '@/components/ui/alert'
@@ -21,6 +22,7 @@ import { MAX_LENGTHS } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { MAX_OTHERS } from '@/lib/booking/others'
+import type { ReminderSample, SenderLook } from '@/lib/booking/reminder-sample'
 import { MAX_REMINDERS, MAX_REMINDER_NOTE, REMINDER_TIMES, reminderLabel } from '@/lib/booking/reminders'
 import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
 import { daysText, guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary, type Rules } from '@/lib/booking/summaries'
@@ -32,11 +34,14 @@ import type { FieldErrors } from '@/lib/validation'
 import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { DayRows, useDays } from '../availability/forms'
 import type { PageDefaults } from './defaults'
-import { HostPicker, type HostChoice } from './host-picker'
+import { HostPicker, firstPick, pickedNames, type HostChoice } from './host-picker'
 import { QuestionsEditor } from './questions-editor'
 import type { BookingPageState } from './save'
 
 export type { HostChoice }
+
+// Only loaded once someone opens Reminder emails.
+const ReminderPreview = dynamic(() => import('./reminder-preview').then((m) => m.ReminderPreview), { ssr: false })
 
 /** Who books it: any guest, or the one client a link is for (D-138). `Who` starts a sentence. */
 interface Words { Who: string; who: string; them: string }
@@ -135,17 +140,19 @@ function Rule({ id, label, hint, error, children }: { id: string; label: React.R
   )
 }
 
-export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, connectZoom, upgradeTo, status, full = false, client }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** The same for Zoom. */ connectZoom: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts }) {
+export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, connectZoom, upgradeTo, status, full = false, client, look, hostName }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** The same for Zoom. */ connectZoom: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts; /** How their emails look, for the reminder preview. */ look: SenderLook; /** Who hosts, when there's nobody to choose from. */ hostName: string }) {
   const words = client ? CLIENT : GUESTS
   const { Who, who, them } = words
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
-  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders'>) => state.values?.[k] ?? String(defaults[k])
+  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders' | 'reminderNote' | 'locationDetail'>) => state.values?.[k] ?? String(defaults[k])
   const [title, setTitle] = useState(defaults.title)
   const [slug, setSlug] = useState(defaults.slug)
   const [slugEdited, setSlugEdited] = useState(Boolean(defaults.slug))
   const [minutes, setMinutes] = useState(String(defaults.durationMinutes))
   const [lengths, setLengths] = useState<Length[]>(defaults.lengths)
   const [locationType, setLocationType] = useState(defaults.locationType)
+  const [locationDetail, setLocationDetail] = useState(defaults.locationDetail)
+  const [pick, setPick] = useState(hostChoice && firstPick(hostChoice))
   const [ownHours, setOwnHours] = useState(Boolean(defaults.hours))
   const { days, update, toggle, weekly } = useDays(defaults.hours ?? usualHours)
   const [rules, setRules] = useState<Rules>({ minNoticeMinutes: String(defaults.minNoticeMinutes), windowDays: String(defaults.windowDays), bufferBeforeMinutes: String(defaults.bufferBeforeMinutes), bufferAfterMinutes: String(defaults.bufferAfterMinutes), maxPerDay: defaults.maxPerDay })
@@ -159,6 +166,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [questions, setQuestions] = useState<BookingQuestion[]>(defaults.questions)
   const [note, setNote] = useState(defaults.askNotes)
   const [reminders, setReminders] = useState<number[]>(defaults.reminders)
+  const [reminderNote, setReminderNote] = useState(defaults.reminderNote)
   const [changed, setChanged] = useState(false)
 
   const e = state.errors ?? {}
@@ -193,6 +201,23 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const locked = Boolean(upgradeTo)
   // Pressing the main button makes it bookable, unless it already is or can't be (D-129).
   const turnsOn = status !== 'on' && !full && !state.full
+  /** What a reminder would say as the form is now. Anything missing or half-typed gets a stand-in. */
+  const sample = (): ReminderSample => {
+    const length = Number(several ? lengths[0].minutes : minutes)
+    return {
+      title: title.trim().slice(0, 80) || (client ? 'Coaching session' : '30-minute meeting'),
+      hosts: (hostChoice && pick && pickedNames(hostChoice, pick)) || hostName,
+      minutes: Number.isInteger(length) && length >= 5 && length <= 480 ? length : 30,
+      severalLengths: several,
+      locationType: locationType as ReminderSample['locationType'],
+      locationDetail: locationDetail.slice(0, 500),
+      makesLink: locationType === 'zoom' ? !connectZoom : !connectGoogle,
+      group,
+      needsApproval: approval && !group,
+      price: (several ? lengths[0].price : price).slice(0, 20),
+      note: reminderNote,
+    }
+  }
   const badge = locked && <Badge variant="accent">{upgradeTo}</Badge>
 
   // One length has its price under Price; several have theirs beside each length. Changing between them keeps it.
@@ -239,7 +264,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
                 </Hint>
               ) : (
                 <div className="grid gap-1.5">
-                  <Input name="locationDetail" aria-label="Location details" defaultValue={v('locationDetail')} placeholder={locationType === 'video_link' ? 'https://' : locationType === 'phone' ? 'I’ll call you' : 'Address'} aria-invalid={!!e.locationDetail || undefined} aria-describedby="where-note" />
+                  <Input name="locationDetail" aria-label="Location details" value={locationDetail} onChange={(ev) => setLocationDetail(ev.target.value)} placeholder={locationType === 'video_link' ? 'https://' : locationType === 'phone' ? 'I’ll call you' : 'Address'} aria-invalid={!!e.locationDetail || undefined} aria-describedby="where-note" />
                   {e.locationDetail ? <FieldError id="where-note">{e.locationDetail}</FieldError> : <Hint id="where-note">{locationHint(locationType, words)}</Hint>}
                 </div>
               )}
@@ -248,7 +273,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           <Field id="description" label="Description" optional error={e.description}>
             <Textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder={`What it’s for, and anything ${who} should bring.`} aria-invalid={!!e.description || undefined} />
           </Field>
-          {hostChoice && <HostPicker choice={hostChoice} values={state.values} error={e.host} />}
+          {hostChoice && pick && <HostPicker choice={hostChoice} pick={pick} onPick={(change) => setPick({ ...pick, ...change })} error={e.host} />}
         </CardContent>
       </Card>
 
@@ -317,7 +342,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           <input type="hidden" name="reminders" value={JSON.stringify(reminders)} />
           {locked ? (
             <p className="text-sm">
-              <input type="hidden" name="reminderNote" value={v('reminderNote')} />
+              <input type="hidden" name="reminderNote" value={reminderNote} />
               {Who} get a confirmation when they book. With {upgradeTo}, they’re also reminded before it starts.
             </p>
           ) : <>
@@ -336,13 +361,14 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
                 <Button type="button" variant="ghost" size="sm" className="text-primary -ml-2.5 justify-self-start" onClick={() => setReminders([...reminders, [1440, 60, 10080].find((m) => !reminders.includes(m))!])}><Plus /> Add a reminder</Button>
               )}
             </div>
-            {reminders.length > 0 ? (
+            {reminders.length > 0 ? <>
               <div className="grid gap-1.5">
                 <Label htmlFor="reminderNote">Your own words <Optional /></Label>
-                <Textarea id="reminderNote" name="reminderNote" defaultValue={v('reminderNote')} rows={2} maxLength={MAX_REMINDER_NOTE} placeholder="What to bring, or where to park." aria-invalid={!!e.reminderNote || undefined} />
+                <Textarea id="reminderNote" name="reminderNote" value={reminderNote} onChange={(ev) => setReminderNote(ev.target.value)} rows={2} maxLength={MAX_REMINDER_NOTE} placeholder="What to bring, or where to park." aria-invalid={!!e.reminderNote || undefined} />
                 {e.reminderNote ? <FieldError>{e.reminderNote}</FieldError> : <Hint>Added to each reminder, with the time and place. {client ? 'If they book after a reminder’s time has passed, they don’t get that one.' : 'Guests who book after a reminder’s time has passed don’t get that one.'}</Hint>}
               </div>
-            ) : <input type="hidden" name="reminderNote" value={v('reminderNote')} />}
+              {open.has('reminders') && <ReminderPreview look={look} sample={sample()} />}
+            </> : <input type="hidden" name="reminderNote" value={reminderNote} />}
           </>}
           {e.reminders && <FieldError>{e.reminders}</FieldError>}
         </Fold>

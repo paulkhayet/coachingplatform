@@ -10,21 +10,23 @@ Until Zoom approves schedulefa.st, only the Zoom account that owns the app can c
 | A way for reviewers to see Zoom while it's hidden | Done: `ZOOM_TESTERS`. The account isn't made yet |
 | Pictures, cover image and diagram | Done: `docs/zoom` |
 | Text for every form | Below |
-| Production form | Filled in on 2026-12-26, except the app-removed address and the EU section |
-| Production details in Vercel, reviewers' account | To do |
-| Submit | Zoom takes no submissions from December 19 to 27, 2026 |
+| Production form | Filled in, except the EU section |
+| Production details in Vercel | Done on 2026-12-28 |
+| Tried with a real Zoom account | Done on 2026-12-28, on the live site: booking, rescheduling, cancelling, a real call with the waiting room, removing the app in Zoom and connecting again |
+| Reviewers' account | To do |
+| Submit | Open again since December 28, 2026 |
 
 ## Steps
 
 1. **Put the pages Zoom links to live.** Done on 2026-12-26.
-2. **Fill in Zoom's Production pages** from the answers below. Done on 2026-12-26. Zoom still lists two things as missing: the app-removed address (step 3) and the EU section (see Decisions).
-3. **Paul: switch the live site to the Production details.** Never paste them in chat.
+2. **Fill in Zoom's Production pages** from the answers below. Done. Zoom only lists the EU section as missing (see Decisions).
+3. **Paul: switch the live site to the Production details.** Done on 2026-12-28. Never paste them in chat.
    - On Zoom's Production tab, copy the client ID and client secret from Basic information, and the secret token from Features → Access.
    - In Vercel, for Production, put them in `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` and `ZOOM_WEBHOOK_SECRET_TOKEN`, then redeploy.
    - Back on Features → Access, set the event notification endpoint to `https://www.schedulefa.st/api/zoom/webhook` and validate it. This only works after the redeploy, because Zoom signs its check with the Production token.
    - If Zoom was already connected on the live site, connect it again. The old connection was made with the Development details.
 4. **Paul: make the reviewers' account.** Sign up on the live site with an address you can open, such as your own with `+zoom` before the @, and a password used nowhere else. It needs Pro. Add the address to `ZOOM_TESTERS` in Vercel and redeploy.
-5. **Try it on the live site with your own Zoom account.** In Zoom, Beta Test → Add App Now adds the Production app to your account without a review. Then follow the test plan below.
+5. **Try it on the live site with your own Zoom account.** Done on 2026-12-28. In Zoom, Beta Test → Add App Now adds the Production app to your account without a review. Then follow the test plan below.
 6. **Verify the domain** `www.schedulefa.st`, with a TXT record where the domain is managed.
 7. **Submit.** Paul reads and accepts Zoom's developer agreement.
 8. **Regenerate the Development secret token** (Development → Access), once step 3 is done.
