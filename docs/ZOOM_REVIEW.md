@@ -4,20 +4,25 @@ Until Zoom approves schedulefa.st, only the Zoom account that owns the app can c
 
 | What Zoom needs | Where it stands |
 |---|---|
-| The four permissions, and nothing extra | Done on Zoom (Development) |
+| The four permissions, and nothing extra | Done on Zoom |
 | Guide to adding, using and removing the app | Done: `/help/zoom` |
 | Support page with hours and reply time | Done: `/support` |
 | A way for reviewers to see Zoom while it's hidden | Done: `ZOOM_TESTERS`. The account isn't made yet |
 | Pictures, cover image and diagram | Done: `docs/zoom` |
 | Text for every form | Below |
-| Production details, test account, form filled in | To do |
+| Production form | Filled in on 2026-12-26, except the app-removed address and the EU section |
+| Production details in Vercel, reviewers' account | To do |
 | Submit | Zoom takes no submissions from December 19 to 27, 2026 |
 
 ## Steps
 
 1. **Put the pages Zoom links to live.** Done on 2026-12-26.
-2. **Fill in Zoom's Production pages** from the answers below. Redirect URL: `https://www.schedulefa.st/api/zoom/callback`. On Access, the address for events and for "app removed" is `https://www.schedulefa.st/api/zoom/webhook`.
-3. **Paul: switch the live site to the Production details.** In Vercel, for Production, replace `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` and `ZOOM_WEBHOOK_SECRET_TOKEN` with the ones on Zoom's Production tab, then redeploy. Zoom's first review uses the Production ones. Never paste them in chat. If Zoom was already connected, it will say "Needs reconnecting", because that connection was made with the Development ones.
+2. **Fill in Zoom's Production pages** from the answers below. Done on 2026-12-26. Zoom still lists two things as missing: the app-removed address (step 3) and the EU section (see Decisions).
+3. **Paul: switch the live site to the Production details.** Never paste them in chat.
+   - On Zoom's Production tab, copy the client ID and client secret from Basic information, and the secret token from Features → Access.
+   - In Vercel, for Production, put them in `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` and `ZOOM_WEBHOOK_SECRET_TOKEN`, then redeploy.
+   - Back on Features → Access, set the event notification endpoint to `https://www.schedulefa.st/api/zoom/webhook` and validate it. This only works after the redeploy, because Zoom signs its check with the Production token.
+   - If Zoom was already connected on the live site, connect it again. The old connection was made with the Development details.
 4. **Paul: make the reviewers' account.** Sign up on the live site with an address you can open, such as your own with `+zoom` before the @, and a password used nowhere else. It needs Pro. Add the address to `ZOOM_TESTERS` in Vercel and redeploy.
 5. **Try it on the live site with your own Zoom account.** In Zoom, Beta Test → Add App Now adds the Production app to your account without a review. Then follow the test plan below.
 6. **Verify the domain** `www.schedulefa.st`, with a TXT record where the domain is managed.
@@ -33,7 +38,10 @@ Watch for Zoom's notes: they appear in a speech bubble on the app's page. Answer
 
 ## Decisions for Paul
 
-- **European Union.** To let people there connect Zoom, Zoom has to collect a business name, address, phone number and email, which the listing shows to everyone, plus a bank name, the last 4 digits of the account and an identity document, which it keeps private. Suggested: turn the EU off for now and turn it on later. People in the EU can use everything else on schedulefa.st, but not connect Zoom.
+- **European Union: stays on.** Decided on 2026-12-26, so that everyone can connect Zoom. Paul fills in App listing → EU & discoverability himself, because it asks for bank and identity details.
+  - Shown to everyone on Zoom's listing: business name, address, phone number and email. Zoom checks that the name matches the privacy policy, which says Paul Khayet.
+  - Kept private by Zoom: the bank's name, the last 4 digits of the account, a trade register number, an identity document, and a statement that the app follows EU rules.
+  - The trade register number can be a D-U-N-S number, which is free from Dun & Bradstreet. If it isn't here when the rest is ready, submit with the EU off, then turn it on and submit again.
 - **Listed or unlisted.** Both get the same review. Suggested: listed, so people searching Zoom's marketplace can find it.
 - **Support hours.** The support page says Monday to Friday, 9 AM to 5 PM Pacific, with an answer within 2 business days. Change `SUPPORT` in `app/src/lib/site.ts` if that isn't right.
 
@@ -41,12 +49,13 @@ Watch for Zoom's notes: they appear in a speech bubble on the app's page. Answer
 
 - **App name:** schedulefa.st
 - **Company name:** Paul Khayet, the name in the privacy policy and terms. Zoom checks that they match.
-- **Icon:** `app/public/brand/app-icon-512.png`
+- **Icon:** `app/public/brand/app-icon-512.png` for light mode, `docs/zoom/icon-dark-mode.png` for dark mode
 - **Cover image:** `docs/zoom/cover.png`
 - **Gallery, in this order:** the four numbered pictures in `docs/zoom`
 - **Adding your app:** From your site. Landing URL `https://www.schedulefa.st/help/zoom`. It can't be "From Marketplace", because connecting has to start in schedulefa.st.
 - **On other app marketplaces:** No
-- **Category:** Scheduling & Calendar, or the closest one Zoom offers
+- **Category:** Scheduling
+- **Industry:** Other, because any kind of business can use it
 
 **Short description** (120 of 150 characters)
 
@@ -117,6 +126,10 @@ Replaces the saved text, which still talks about coaching and tutoring.
 | TLS 1.2 or above only? | Yes | Checked on the live site on 2026-12-26: 1.0 and 1.1 are refused |
 | Checks x-zm-signature? | Yes | Every event is checked against the secret token, and refused if it's more than 5 minutes old |
 | Stores Zoom user data or tokens? | Yes | Listed under Permissions above |
+
+**How stored data is protected**
+
+> In a Supabase Postgres database in the United States, which is encrypted at rest. OAuth access and refresh tokens are also encrypted by our app with AES-256-GCM before they are saved, using a key kept outside the database. Tokens are in a separate table that only our server can read. A signed-in user can only read their own Zoom connection, never the tokens. When someone disconnects Zoom or removes the app, their Zoom user ID, email and tokens are deleted straight away.
 
 Zoom's documentation says scan results and the written process aren't required for publication, only for beta sharing. Reviewers can still ask.
 

@@ -9,6 +9,8 @@ Google has to approve schedulefa.st before everyone can connect Google Calendar 
 | Why we need it | Done. The new text below was sent |
 | Demo video | Done, unlisted on YouTube. The link is on Google Cloud, not here, because this project is public and the video shows private details. It doesn’t show a busy time blocking a booking, so Google may ask for that |
 | Submit | Done on 2026-12-26 |
+| Google’s first email | Came on 2026-12-28: a general checklist that needs a reply. Home page and branding have passed; the privacy policy is next |
+| Reviewers’ test account | Made on 2026-12-28, and allowed to connect Google Calendar |
 
 Google says the review can take up to 4 to 6 weeks, and to expect its first email within 3 to 5 days. Questions come to the contact address on the Branding page, so watch for them. Progress is on Google Cloud, under Verification Center.
 
@@ -17,6 +19,18 @@ While it’s under review:
 - Leave the app’s name, logo, links, permissions and publishing status on Google Cloud alone.
 - Avoid visible changes to sign-in, the Google Calendar card in Settings and booking pages, because Google compares the video with the live site.
 - Keep the video up. Make it private once Google approves.
+
+## Answering the first email
+
+The reply is a draft in Gmail. Everything on the checklist was compared with the code, the live site and Google Cloud on 2026-12-28. Send it only after these are done, in this order:
+
+1. **Put the updated privacy policy live.** Done on 2026-12-28. It now says which providers handle Google Calendar data, that we store the Google account’s ID, and what’s deleted on disconnecting. The reply mentions this.
+2. **Paul: make the reviewers’ account.** Done on 2026-12-28. Sign up on the live site with an address you can open, such as your own with `+google` before the @, and a password used nowhere else. Confirm the email and finish the setup. Don’t connect a calendar.
+3. **Paul: let that account connect Google Calendar.** Done on 2026-12-28. In Vercel, for Production, add the address to `GOOGLE_CALENDAR_TESTERS`, after a comma, keeping your own. Then redeploy.
+4. **Check it works.** Done by Paul on 2026-12-28. Signed in to that account, Settings → Integrations shows “Connect Google Calendar”, not “coming soon”.
+5. **Paul: put the address and password in the draft, then send it.** Never put them in this file: this project is public.
+
+Keep that account until Google approves.
 
 The two sections about recording are kept in case Google asks for another video.
 

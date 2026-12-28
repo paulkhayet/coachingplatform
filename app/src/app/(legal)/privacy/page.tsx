@@ -73,16 +73,22 @@ export default function PrivacyPage() {
         <li><strong>Reads busy times</strong> from the calendars you select, so guests can’t book over existing commitments. We see only that a time is busy, not the event’s title, attendees or details, and we don’t save these busy times. We check them when availability is shown, keep them in memory for up to a minute so pages load quickly, and check them again when a booking is made.</li>
         <li><strong>Reads the list of your calendars</strong> (names and IDs), so you can choose which calendars to check and which one receives bookings.</li>
         <li><strong>Adds, updates and removes events for bookings made in schedulefa.st</strong>, on a calendar you own and choose, with a Google Meet link when you ask for one. We never read, change or delete other events.</li>
-        <li><strong>Stores</strong> the connected Google account’s email address, the calendars you chose, and an access token, which is encrypted. We also store the ID and Google Meet link of each event we add, so we can update it.</li>
+        <li><strong>Stores</strong> the connected Google account’s email address and account ID, the calendars you chose, and an access token, which is encrypted. We also store the ID and Google Meet link of each event we add, so we can update it.</li>
       </ul>
       <p>
         Google user data is used only to provide these features to the person who connected it. We do not sell it, share it with anyone except
         the service providers listed below who help us run schedulefa.st, use it for advertising, or use it to train AI models, and no person
-        at schedulefa.st reads it unless you ask us to for support or the law requires it. You can disconnect Google Calendar at any time in
-        Settings → Integrations, which deletes the stored token and revokes our access. Our use of information received from Google APIs
-        adheres to the{' '}
+        at schedulefa.st reads it unless you ask us to for support or the law requires it. Of those providers, Supabase stores Google
+        Calendar data, Vercel processes it while running the website, and Resend sends the emails that carry Google Meet links. Our use of
+        information received from Google APIs adheres to the{' '}
         <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer">Google API Services User Data Policy</a>,
         including the Limited Use requirements.
+      </p>
+      <p>
+        We keep Google Calendar data until you disconnect Google Calendar in Settings → Integrations, or delete your account. Either one
+        revokes our access and deletes the Google account’s email address and ID, your calendar choices and the token straight away. If you
+        only disconnect, the ID and Google Meet link of each event we added stay with that booking, so your guests can still join. You can
+        also ask us to delete your Google data by emailing {email}.
       </p>
 
       <h2>Who can see information</h2>
@@ -109,8 +115,8 @@ export default function PrivacyPage() {
 
       <h2>Where information is stored and how it is protected</h2>
       <p>
-        Information is stored in the United States. It is encrypted in transit; connection tokens for Google and Zoom are also encrypted at
-        rest. Each account can see only its own data, and only the photos and logos hosts choose to publish are public. No service can promise
+        Information is stored in the United States. It is encrypted in transit (HTTPS), and our database is encrypted at rest. Connection
+        tokens for Google and Zoom are encrypted again before we save them. Each account can see only its own data, and only the photos and logos hosts choose to publish are public. No service can promise
         perfect security. If a breach affects your information, we will tell you as the law requires.
       </p>
 
