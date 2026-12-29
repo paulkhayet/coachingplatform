@@ -10,8 +10,10 @@ import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor, type CancelOnly } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
+import { countVisit } from '@/lib/booking/visits'
 import { allow, visitorAddress } from '@/lib/rate-limit'
-import { report } from '@/lib/report'
+import { inBackground, report } from '@/lib/report'
+import { visitorId } from '@/lib/workspace'
 
 export interface GuestBookingState {
   errors?: FieldErrors
@@ -71,6 +73,9 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
     return { message: 'Something went wrong with your booking. Please try again.', values }
   }
   if (!result.ok) return { message: REASONS[result.reason], taken: result.reason === 'taken', values }
+  // For Analytics (D-146). A booking is fine without it, so nobody waits for it and it can't stop one.
+  const visitor = { headers: await headers() }
+  inBackground('Counting a booked visit failed', visitorId().then((userId) => countVisit({ businessId: pub.business.id, pageId: pub.page.id, bookingId: result.bookingId }, { ...visitor, userId })))
   const confirmation = `${bookingPath(pub.business.slug, pub.page.slug)}/booked/${result.bookingId}`
   // Only this browser gets to see the details there (D-079). Everyone else has to have the email.
   const token = guestToken(result.bookingId)

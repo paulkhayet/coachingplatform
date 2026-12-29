@@ -20,6 +20,8 @@ import { DB_URL, as, createUser, resetDatabase } from './helpers'
 // The scheduler's server functions against a real database (D-087 on). Row-level security is in rls.test.ts.
 
 // Nothing here may reach Google, or send email.
+/** What the guest's browser sends along. */
+const browser = vi.hoisted(() => ({ headers: {} as Record<string, string> }))
 const outside = vi.hoisted(() => {
   process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = 'A'.repeat(43) + '='
   return {
@@ -39,7 +41,7 @@ vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outsi
 /** Whether the site has Stripe’s live key (D-122). */
 const site = vi.hoisted(() => ({ live: false }))
 vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), get stripeLivemode() { return site.live }, stripe: () => ({ accounts: { create: outside.newAccount }, checkout: { sessions: { create: outside.checkout, retrieve: outside.openPage, expire: outside.closePage } }, refunds: { create: outside.refund }, applicationFees: { retrieve: outside.fee, createRefund: outside.returnFee } }) }))
-vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ set: outside.setCookie }) }))
+vi.mock('next/headers', () => ({ headers: async () => new Headers(browser.headers), cookies: async () => ({ set: outside.setCookie }) }))
 
 describe.skipIf(!DB_URL)('scheduler', () => {
   let sql: postgres.Sql
@@ -166,6 +168,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(emailTo(vera.email)!.attachments![0].content).not.toContain('Reschedule or cancel')
 
       expect(await rescheduleBooking(id, new Date('2031-06-05T11:00:00Z'), now)).toEqual({ ok: true })
+      expect((await sql`SELECT moves FROM public.bookings WHERE id = ${id}`)[0].moves).toBe(1)
       expect(methods()).toEqual({ 'gus@example.com': 'REQUEST', [vera.email]: 'PUBLISH' })
       expect(emailTo('gus@example.com')!.attachments![0].content).toContain('DTSTART:20310605T110000Z')
       expect(await guestCalendarFile(id)).toContain('DTSTART:20310605T110000Z')
@@ -2266,6 +2269,16 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     it('still goes to the confirmation page on our own site', async () => {
       await expect(submit(false)).rejects.toMatchObject({ digest: expect.stringContaining(`/${emi.slug}/${emi.pageSlug}/booked/`) })
       expect(outside.setCookie).toHaveBeenCalledOnce()
+    })
+
+    it('counts the visit as one that booked (D-146)', async () => {
+      browser.headers = { 'x-forwarded-for': '203.0.113.9', 'user-agent': 'Mozilla/5.0 (iPhone) Safari/605' }
+      const { booked } = await submit(true).finally(() => { browser.headers = {} })
+      expect(booked).toBeDefined()
+      const [b] = await sql`SELECT id FROM public.bookings WHERE host_user_id = ${emi.id}`
+      // It's counted in the background, so the guest doesn't wait.
+      await vi.waitFor(async () => expect(await sql`SELECT booking_page_id, chose_time, booking_id FROM public.page_visits WHERE business_id = ${emi.account}`).toHaveLength(1))
+      expect(await sql`SELECT booking_page_id, chose_time, booking_id FROM public.page_visits WHERE business_id = ${emi.account}`).toEqual([{ booking_page_id: emi.page, chose_time: true, booking_id: b.id }])
     })
 
     it('hands over Stripe’s page to open on its own when there’s something to pay', async () => {

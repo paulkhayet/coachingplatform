@@ -6,6 +6,7 @@ import { Avatar } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Bar } from '@/components/ui/loading'
+import { CountVisit } from '@/components/booking/count-visit'
 import { GuestFrame } from '@/components/booking/guest-frame'
 import { SlotsLoading } from '@/components/booking/time-grid'
 import { businessLogoUrl } from '@/lib/business-logo'
@@ -88,6 +89,9 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
   )
   // Checking calendars can take a moment, so the rest of the page doesn't wait for it.
   return (
+    <>
+    {/* Client links are for one person, so there's nothing to learn from counting them. */}
+    {!client && <CountVisit business={pub.business.slug} page={pub.page.slug} />}
     <Suspense fallback={
       <GuestFrame boxed={embedded} side={<>{info}{details}</>}>
         <div className="grid grid-cols-1 gap-5">
@@ -99,6 +103,7 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
     }>
       <Times {...{ pub, prefill, paymentCancelled, embedded, client, paymentsOff, asks, info, details }} />
     </Suspense>
+    </>
   )
 }
 
@@ -136,6 +141,7 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
       info={info}
       details={details}
       embedded={embedded}
+      visit={client ? undefined : { business: pub.business.slug, page: pub.page.slug }}
       lengths={options.map((o, i) => ({ minutes: o.minutes, priceLabel: o.priceCents === null ? undefined : formatCents(o.priceCents), starts: found[i].starts.map((s) => s.toISOString()) }))}
       left={group ? Object.fromEntries([...group.left].map(([start, n]) => [new Date(start).toISOString(), n])) : undefined}
       questions={parseQuestions(pub.page.questions)}

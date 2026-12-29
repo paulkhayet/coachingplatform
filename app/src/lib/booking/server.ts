@@ -1718,7 +1718,7 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
     const result = await withinDailyLimit(limit, at, newStart, now, (tx) => tx
       .update(bookings)
       // The guest didn't choose this time, so they can always cancel it for a full refund.
-      .set({ startsAt: newStart, endsAt: newEnd, ...remindersFrom(newStart, now), ...(host ? { refundCutoffHours: 0 } : {}) })
+      .set({ startsAt: newStart, endsAt: newEnd, moves: sql`${bookings.moves} + 1`, ...remindersFrom(newStart, now), ...(host ? { refundCutoffHours: 0 } : {}) })
       // If someone else moved it a moment ago, this person was looking at the old time.
       .where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.startsAt, b.startsAt)))
       .returning(), b.id)

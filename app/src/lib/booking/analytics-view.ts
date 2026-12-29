@@ -22,6 +22,16 @@ export function whoseBookings({ personal, managesHosts, membershipId, asked, peo
   return people.length > 1 && people.some((p) => p.id === asked) ? asked! : null
 }
 
+/** When we began counting visits and moved bookings (D-146). Before this there's nothing to show or compare with. */
+export const VISITS_SINCE = new Date('2026-12-29T08:00:00Z')
+
+/** Said while the page looks back further than we've been counting. */
+export const countedSince = (period: Pick<Period, 'from'>): string | null =>
+  period.from < VISITS_SINCE ? `Visitors and moved bookings are counted from ${words({ month: 'long', day: 'numeric', year: 'numeric' }).format(VISITS_SINCE)}.` : null
+
+/** Whether the time before was counted from start to end, so comparing with it means something. */
+export const visitsCompare = (period: Pick<Period, 'before'>) => period.before.from >= VISITS_SINCE
+
 /** One column of a chart. `tick` goes under it: always, or only where there's room. */
 export interface Column {
   label: string
@@ -114,11 +124,29 @@ export function byHour(rows: { hour: number; n: number }[]): Column[] {
   return ticked(columns, every, every)
 }
 
-/** The most booked, with what's left added up under one name. */
-export function topTypes(rows: { title: string; n: number }[], most = 6): { title: string; n: number; rest?: boolean }[] {
+/** A row in a list of the most booked or most used. */
+export interface Ranked { title: string; n: number; visitors: number; booked: number; rest?: boolean }
+
+/** The first few, with what's left added up under one name. */
+export function topFew(rows: Ranked[], most = 6): Ranked[] {
   if (rows.length <= most) return rows
   const rest = rows.slice(most - 1)
-  return [...rows.slice(0, most - 1), { title: `${rest.length} others`, n: rest.reduce((sum, r) => sum + r.n, 0), rest: true }]
+  const total = (of: 'n' | 'visitors' | 'booked') => rest.reduce((sum, r) => sum + r[of], 0)
+  return [...rows.slice(0, most - 1), { title: `${rest.length} others`, n: total('n'), visitors: total('visitors'), booked: total('booked'), rest: true }]
+}
+
+/** A file of what happened each day, for a spreadsheet. */
+export function dailyRows(period: Period, timeZone: string, days: { day: string; n: number; cancelled: number }[], visitDays: { day: string; n: number; chose: number; booked: number }[]): (string | number)[][] {
+  const today = (d: Date) => { const { year, month, day } = zonedParts(d, timeZone); return new Date(Date.UTC(year, month - 1, day)) }
+  const rows: (string | number)[][] = [['Date', 'Visitors', 'Visitors who chose a time', 'Visitors who booked', 'Bookings made', 'Of those, later cancelled']]
+  for (let d = today(period.from); d <= today(period.to); d = new Date(d.getTime() + DAY_MS)) {
+    const v = visitDays.find((x) => x.day === key(d))
+    const b = days.find((x) => x.day === key(d))
+    // Blank rather than 0 before we were counting.
+    const seen = d.getTime() + DAY_MS > VISITS_SINCE.getTime()
+    rows.push([key(d), ...(seen ? [v?.n ?? 0, v?.chose ?? 0, v?.booked ?? 0] : ['', '', '']), b?.n ?? 0, b?.cancelled ?? 0])
+  }
+  return rows
 }
 
 /** Round numbers up the side of a chart, from 0 to at least `max`, in no more than four steps. */
@@ -130,7 +158,7 @@ export function ticksFor(max: number): number[] {
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
-export const bookingsText = (n: number) => count(n, 'booking')
+export const countText = count
 
 /** "8 more than the 30 days before". Nothing when there was nothing before, which says little about now. */
 export function comparedText(n: number, before: number, range: Range): string | null {
@@ -144,6 +172,11 @@ export function shareText(part: number, whole: number): string {
   const percent = Math.round((part / whole) * 100)
   return percent ? `${percent}%` : 'Under 1%'
 }
+
+/** How many of the people who looked went on to book. */
+export const rateText = (booked: number, visitors: number) => (visitors ? shareText(booked, visitors) : '–')
+
+export const lengthName = (minutes: number) => (minutes < 60 || minutes % 30 ? `${minutes} minutes` : count(minutes / 60, 'hour'))
 
 export function hoursText(minutes: number): string {
   if (minutes < 60) return `${Math.round(minutes)} min`

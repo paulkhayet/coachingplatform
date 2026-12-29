@@ -29,6 +29,16 @@ export function report(what: string, error?: unknown, { times = 1 }: { times?: n
   }
 }
 
+/** Lets something finish without anyone waiting for it, and reports it if it fails. */
+export function inBackground(what: string, work: Promise<unknown>) {
+  const done = work.catch((error) => report(what, error))
+  try {
+    after(() => done)
+  } catch {
+    // Not answering a request, so nothing is about to stop.
+  }
+}
+
 const UNCAUGHT = { render: 'A page failed to load', action: 'Something someone pressed failed', route: 'An address the site or another service calls failed', proxy: 'Every page may be failing: the step before them did' }
 
 /** For what nothing caught. Next.js has logged it already. */

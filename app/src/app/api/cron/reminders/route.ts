@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { expireOldHolds, retryCalendarChanges, retryZoomChanges, sendDueReminders, sendUnsentEmails, tellLapsedRequests } from '@/lib/booking/server'
 import { scheduleRan } from '@/lib/health'
+import { clearVisitKeys } from '@/lib/booking/visits'
 import { clearOldLimits } from '@/lib/rate-limit'
 import { report } from '@/lib/report'
 
@@ -43,6 +44,7 @@ async function run(request: Request) {
   const zoom = await attempt('Zoom changes', () => retryZoomChanges(now))
   const calendars = await attempt('calendar changes', () => retryCalendarChanges(now))
   await attempt('old limits', () => clearOldLimits())
+  await attempt('old visits', () => clearVisitKeys(now))
   // For /api/health. What went wrong has been reported by now; this only says that it ran.
   await attempt('saying it ran', () => scheduleRan())
   return Response.json({ ok, unsent, reminders, expiredHolds, lapsedRequests, zoom, calendars }, { status: ok ? 200 : 500 })

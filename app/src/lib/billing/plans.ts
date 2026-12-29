@@ -90,7 +90,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     ...(CLIENT_LINKS ? [{ feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' }] : []),
-    { feature: 'Analytics', free: 'No', paid: `Yes: your bookings, cancellations and most popular times${personal ? '' : ', for the team and each person'}` },
+    { feature: 'Analytics', free: 'No', paid: `Yes: visitors, how many book, and your most popular times${personal ? '' : ', for the team and each person'}` },
     { feature: 'Your own color on booking pages and emails', free: 'No', paid: 'Yes' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
   ]

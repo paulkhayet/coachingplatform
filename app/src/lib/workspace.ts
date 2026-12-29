@@ -2,6 +2,7 @@ import 'server-only'
 import { cache } from 'react'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { isSupabaseConfigured } from '@/lib/env'
 import { createClient } from '@/lib/supabase/server'
 import type { MemberRole } from '@/db/schema'
 
@@ -40,6 +41,9 @@ export const getUser = cache(async () => {
   const { data } = await supabase.auth.getUser()
   return data.user
 })
+
+/** Who's looking at a public page, if they're signed in. Asks nobody when they aren't. */
+export const visitorId = async () => (isSupabaseConfigured ? (await getUser())?.id : undefined)
 
 /** The signed-in user's current business: the one they last switched to, or their first.
  *  Redirects to sign-in or onboarding when either is missing. */

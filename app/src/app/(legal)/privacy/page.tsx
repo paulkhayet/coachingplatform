@@ -43,6 +43,7 @@ export default function PrivacyPage() {
         <li><strong>Booking details:</strong> your name and email address, your time zone, the time you booked, your phone number if the booking is a phone call, your answers to the host’s questions, and a note if you add one. The host can see all of this.</li>
         <li><strong>If a host adds you:</strong> a host can book a time for you, or make you a private link to book with. To do that, they give us your name and email address, and your phone number if it’s a phone call.</li>
         <li><strong>People you bring:</strong> if you add someone else to a booking, their email address. We use it to send them the invitation and any changes, and the host can see it.</li>
+        <li><strong>Visits to booking pages:</strong> when you open a host’s booking page, we count the visit: which page, when, the website or campaign that sent you (such as “Instagram”), and whether you chose a time or booked. To count you only once a day, we compare a scrambled form of your IP address and browser type, and delete it after about a day. We don’t save anything in your browser for this. Hosts see totals, not who visited. If you book, the visit is linked to your booking so those totals are right.</li>
         <li><strong>Payments to a host:</strong> if a booking is paid, the payment is made to the host through Stripe. We receive the payment’s status, not your card details.</li>
       </ul>
 
@@ -56,6 +57,7 @@ export default function PrivacyPage() {
       <h2>How we use information</h2>
       <ul>
         <li>To provide the service: show booking pages, prevent double-booking, add bookings to calendars and create meeting links.</li>
+        <li>To show hosts how many people visit their booking pages, where they come from and how many book.</li>
         <li>To send emails about bookings to hosts and guests: confirmations, reminders, changes, cancellations and links to book with.</li>
         <li>To send emails you need, such as confirming your email address, sign-in and password links, and warnings that a calendar has stopped working.</li>
         <li>To take payment for paid plans.</li>
@@ -130,6 +132,7 @@ export default function PrivacyPage() {
         their links stay on those bookings so your guests can still join. Stripe keeps payment records for as long as the law
         requires.
       </p>
+      <p>We keep counts of visits to booking pages for about two years, so hosts can compare one year with the next.</p>
       <p>
         If you write to us, we keep your message so we can follow up, until it is no longer needed or you ask us to delete it. Deleting an
         account doesn’t delete messages sent through the contact form.
@@ -147,7 +150,7 @@ export default function PrivacyPage() {
       <ul>
         <li><strong>our agreement with you</strong>, to run your account, bookings and payments;</li>
         <li><strong>your consent</strong>, to connect Google Calendar or Zoom, which you can withdraw by disconnecting them;</li>
-        <li><strong>our legitimate interests</strong>, to keep the service secure, prevent spam, fix problems and answer messages;</li>
+        <li><strong>our legitimate interests</strong>, to keep the service secure, prevent spam, fix problems, answer messages, and count visits to booking pages for hosts;</li>
         <li><strong>the law</strong>, when it requires us to keep or disclose something.</li>
       </ul>
       <p>

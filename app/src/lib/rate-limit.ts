@@ -33,6 +33,8 @@ export const LIMITS = {
   othersPerPage: { max: 60, seconds: DAY },
   /** Reminders a host sends themselves to see what guests get (D-141). */
   testEmailsPerPerson: { max: 20, seconds: DAY },
+  /** Visits to booking pages counted from one internet address (D-146), so nobody can make up many. */
+  visitsPerAddress: { max: 300, seconds: HOUR },
   contactPerAddress: { max: 5, seconds: HOUR },
   /** Emails to us when something fails (D-143): one for each problem in this time, and so many a day in all. */
   sameProblem: { max: 1, seconds: 6 * HOUR },

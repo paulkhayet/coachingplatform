@@ -826,6 +826,8 @@ export const bookings = pgTable(
     meetingError: text('meeting_error'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    /** How many times it's been moved to another time, since D-146. */
+    moves: integer('moves').notNull().default(0),
     // Left over from the coaching features (D-136), down to unpaid_cancelled. Only old coaching sessions have a
     // coaching_client_id, and the app hides or leaves out bookings that do.
     coachingClientId: uuid('coaching_client_id'),
@@ -1032,6 +1034,44 @@ export const rateLimits = pgTable('rate_limits', {
   hits: integer('hits').notNull(),
   resetsAt: timestamp('resets_at', { withTimezone: true }).notNull(),
 })
+
+/**
+ * Visits to booking pages (D-146): one row for each person, page and day. Server only. `visitor` is a random number that
+ * stays the same for that person's visits to one account on one day, and says nothing about them. The two keys are how we
+ * know it's them again: scrambled forms of their internet address and browser, wiped after a day (see clearVisitKeys).
+ */
+export const pageVisits = pgTable(
+  'page_visits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    businessId: uuid('business_id')
+      .notNull()
+      .references(() => businesses.id, { onDelete: 'cascade' }),
+    bookingPageId: uuid('booking_page_id').references(() => bookingPages.id, { onDelete: 'set null' }),
+    /** The page that lists every event type. Not simply "no event type", because that's also what a deleted one leaves. */
+    onIndex: boolean('on_index').notNull(),
+    visitor: uuid('visitor').notNull(),
+    visitorKey: text('visitor_key'),
+    visitKey: text('visit_key'),
+    /** The website or campaign they came from, like "Instagram". Null when we can't tell. */
+    source: text('source'),
+    choseTime: boolean('chose_time').notNull().default(false),
+    /** What they booked. It may not have gone through yet, or ever: see analyticsFor. */
+    bookingId: uuid('booking_id').references(() => bookings.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('page_visits_visit_key').on(t.visitKey),
+    index('page_visits_business_created_idx').on(t.businessId, t.createdAt),
+    index('page_visits_page_idx').on(t.bookingPageId),
+    index('page_visits_booking_idx').on(t.bookingId).where(sql`${t.bookingId} is not null`),
+    // Small, and all that finding the oldest visits needs.
+    index('page_visits_created_idx').using('brin', t.createdAt),
+    index('page_visits_keys_idx').on(t.createdAt).where(sql`${t.visitKey} is not null`),
+    check('page_visits_source_length', sql`char_length(${t.source}) between 1 and 60`),
+    check('page_visits_index', sql`not ${t.onIndex} or ${t.bookingPageId} is null`),
+  ],
+)
 
 /**
  * Emails about bookings that couldn't be sent, waiting for the 15-minute job to try again (D-123). Server only.

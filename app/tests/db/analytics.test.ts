@@ -63,7 +63,8 @@ describe.skipIf(!DB_URL)('analytics (D-145)', () => {
     const a = await count()
     expect(a).toMatchObject({ made: 3, cancelled: 2, cancelledByGuests: 1, minutes: 30, before: 0 })
     expect([...a.days].sort((x, y) => x.day.localeCompare(y.day))).toEqual([{ day: '2026-12-20', n: 2, cancelled: 1 }, { day: '2026-12-21', n: 1, cancelled: 1 }])
-    expect(a.types).toEqual([{ title: 'Intro call', n: 3 }])
+    expect(a.types).toEqual([{ title: 'Intro call', n: 3, visitors: 0, booked: 0 }])
+    expect(a).toMatchObject({ completed: 0, upcoming: 1, moved: 0, lengths: [{ minutes: 30, n: 2 }, { minutes: 60, n: 1 }] })
   })
 
   it('uses the business’s own days and hours', async () => {
@@ -115,6 +116,25 @@ describe.skipIf(!DB_URL)('analytics (D-145)', () => {
     expect([after.made - before.made, after.cancelled - before.cancelled, after.minutes - before.minutes]).toEqual([3, 1, 60])
   })
 
+  it('says which have happened and which were moved', async () => {
+    const before = await count('ann')
+    await book('ann', '2026-12-17T20:00:00Z', { starts_at: '2026-12-28T18:00:00Z' })
+    await book('ann', '2026-12-17T20:00:00Z', { starts_at: '2026-12-29T18:15:00Z', moves: 2 }) // Still going on.
+    const after = await count('ann')
+    expect([after.completed - before.completed, after.upcoming - before.upcoming, after.moved - before.moved]).toEqual([1, 1, 1])
+    expect(after.completed + after.upcoming + after.cancelled).toBe(after.made)
+  })
+
+  it('can show one event type', async () => {
+    const [other_type] = await sql`INSERT INTO public.booking_pages (business_id, slug, title, duration_minutes, location_type, host_membership_id) VALUES (${biz}, 'review', 'Review', 45, 'phone', ${member.bo.id}) RETURNING id`
+    await book('bo', '2026-12-18T20:00:00Z', { booking_page_id: other_type.id, minutes: 45 })
+    const only = await analyticsFor({ businessId: biz, type: other_type.id as string, period: periodFor('30d', now, LA), timeZone: LA })
+    expect(only).toMatchObject({ made: 1, minutes: 45, types: [{ title: 'Review', n: 1 }], lengths: [{ minutes: 45, n: 1 }] })
+    expect(only.people.map((p) => [p.name, p.n])).toEqual([['Bo Lund', 1], ['Ann Ito', 0], ['Cy Park', 0]])
+    await sql`DELETE FROM public.bookings WHERE booking_page_id = ${other_type.id}`
+    await sql`DELETE FROM public.booking_pages WHERE id = ${other_type.id}`
+  })
+
   it('keeps each business and person apart, and adds up to the same total everywhere', async () => {
     expect((await count(null, other)).made).toBe(0)
     const a = await count()
@@ -133,6 +153,6 @@ describe.skipIf(!DB_URL)('analytics (D-145)', () => {
     const a = await count()
     expect(a.made).toBe(made)
     expect(a.people.find((p) => p.name === 'Cy Park')).toMatchObject({ active: false })
-    expect(a.types).toEqual([{ title: 'Intro', n: made }])
+    expect(a.types).toEqual([{ title: 'Intro', n: made, visitors: 0, booked: 0 }])
   })
 })

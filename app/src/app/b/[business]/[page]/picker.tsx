@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Textarea } from '@/components/ui/textarea'
 import { BookedDetails, RequestDetails } from '@/components/booking/booked-details'
 import { bringIntoView } from '@/components/booking/bring-into-view'
+import { countVisit } from '@/components/booking/count-visit'
 import { GuestFrame, StatusHeader } from '@/components/booking/guest-frame'
 import { SlotPicker } from '@/components/booking/slot-picker'
 import { SlotsLoading, useGuestTimezone } from '@/components/booking/time-grid'
@@ -72,7 +73,7 @@ export interface LengthChoice {
   starts: string[]
 }
 
-export function BookingFlow({ info, details, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, client, notice, embedded, action }: {
+export function BookingFlow({ info, details, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, client, notice, embedded, visit, action }: {
   /** Who it's with and what it's called. */
   info: React.ReactNode
   /** The rest of what there is to know. Phones leave it out once a time is chosen. */
@@ -95,6 +96,8 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
   /** Shown above the calendar, e.g. "payment wasn't completed". */
   notice?: React.ReactNode
   embedded: boolean
+  /** Which page to count this on when they choose a time (D-146). */
+  visit?: { business: string; page: string }
   action: (prev: GuestBookingState, fd: FormData) => Promise<GuestBookingState>
 }) {
   const router = useRouter()
@@ -167,7 +170,7 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
               tz={tz}
               day={day}
               onDay={setDay}
-              onPick={setChosen}
+              onPick={(start) => { setChosen(start); if (visit) countVisit(visit.business, visit.page, true) }}
               left={left}
               empty={lengths.length > 1 ? 'No open times for this length. Try another.' : undefined}
               under={<TimeZonePicker value={tz} onChange={setChosenZone} detected={detected ?? tz} />}

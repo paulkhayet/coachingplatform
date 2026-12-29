@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aheadText, byHour, byWeekday, comparedText, hoursText, overTime, periodFor, rangeFrom, shareText, ticksFor, topTypes, whoseBookings } from './analytics-view'
+import { VISITS_SINCE, aheadText, byHour, byWeekday, comparedText, countedSince, dailyRows, hoursText, lengthName, overTime, periodFor, rangeFrom, rateText, shareText, ticksFor, topFew, visitsCompare, whoseBookings } from './analytics-view'
 
 const LA = 'America/Los_Angeles'
 const now = new Date('2026-12-29T18:30:00Z') // Tuesday, 10:30 AM in Los Angeles
@@ -60,10 +60,10 @@ describe('analytics (D-145)', () => {
   })
 
   it('folds a long list of event types into one last line, losing none', () => {
-    const rows = [9, 8, 7, 3, 2, 1, 1].map((n, i) => ({ title: `T${i}`, n }))
-    expect(topTypes(rows.slice(0, 6))).toHaveLength(6)
-    const top = topTypes(rows)
-    expect(top.at(-1)).toEqual({ title: '2 others', n: 2, rest: true })
+    const rows = [9, 8, 7, 3, 2, 1, 1].map((n, i) => ({ title: `T${i}`, n, visitors: n * 10, booked: n }))
+    expect(topFew(rows.slice(0, 6))).toHaveLength(6)
+    const top = topFew(rows)
+    expect(top.at(-1)).toEqual({ title: '2 others', n: 2, visitors: 20, booked: 2, rest: true })
     expect(top.reduce((sum, t) => sum + t.n, 0)).toBe(31)
   })
 
@@ -72,7 +72,23 @@ describe('analytics (D-145)', () => {
     for (let n = 1; n < 3000; n += 7) { const t = ticksFor(n); expect(t.at(-1)!).toBeGreaterThanOrEqual(n); expect(t.length).toBeLessThanOrEqual(5) }
   })
 
+  it('says since when visits are counted, and only compares with a time that was counted', () => {
+    const after = (days: number) => periodFor('30d', new Date(VISITS_SINCE.getTime() + days * 86_400_000), LA)
+    expect(countedSince(after(3))).toBe('Visitors and moved bookings are counted from December 29, 2026.')
+    expect([countedSince(after(31)), visitsCompare(after(31)), visitsCompare(after(61))]).toEqual([null, false, true])
+  })
+
+  it('makes a file with a row for every day, blank before visits were counted', () => {
+    const rows = dailyRows(periodFor('30d', new Date('2027-01-05T18:00:00Z'), LA), LA, [{ day: '2026-12-08', n: 2, cancelled: 1 }], [{ day: '2027-01-04', n: 9, chose: 4, booked: 2 }])
+    expect(rows).toHaveLength(31)
+    expect(rows.slice(0, 3)).toEqual([['Date', 'Visitors', 'Visitors who chose a time', 'Visitors who booked', 'Bookings made', 'Of those, later cancelled'], ['2026-12-07', '', '', '', 0, 0], ['2026-12-08', '', '', '', 2, 1]])
+    expect(rows.slice(-2)).toEqual([['2027-01-04', 9, 4, 2, 0, 0], ['2027-01-05', 0, 0, 0, 0, 0]])
+    expect(rows.filter((r) => r[1] === '')).toHaveLength(22)
+  })
+
   it('says it in words', () => {
+    expect([rateText(0, 0), rateText(0, 4), rateText(1, 4)]).toEqual(['–', '0%', '25%'])
+    expect([15, 45, 60, 75, 90, 120].map(lengthName)).toEqual(['15 minutes', '45 minutes', '1 hour', '75 minutes', '1.5 hours', '2 hours'])
     expect(comparedText(12, 4, '30d')).toBe('8 more than the 30 days before')
     expect(comparedText(3, 4, '12w')).toBe('1 fewer than the 12 weeks before')
     expect(comparedText(4, 4, '12m')).toBe('Same as the 12 months before')

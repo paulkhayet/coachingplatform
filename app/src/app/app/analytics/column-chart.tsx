@@ -4,17 +4,22 @@ import { useId, useState } from 'react'
 import { ChartColumn, Table2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { bookingsText, ticksFor, type Column } from '@/lib/booking/analytics-view'
+import { countText, ticksFor, type Column } from '@/lib/booking/analytics-view'
 import { cn } from '@/lib/utils'
 
+export interface Series { name: string; one: 'booking' | 'visitor'; description?: string; columns: Column[] }
+
 /**
- * How many bookings each day, week or hour got. Point at a column, tap it, or move along with the arrow keys to read
- * it. The button turns it into a table, so nothing depends on seeing or pointing.
+ * How many there were each day, week or hour. Point at a column, tap it, or move along with the arrow keys to read it.
+ * With several series, buttons switch between them: they share their labels, but never a chart. The table has them
+ * all, so nothing depends on seeing or pointing.
  */
-export function ColumnChart({ title, description, heading, columns, tall = false }: { title: string; description?: string; /** What the columns are, at the top of the table: "Day". */ heading: string; columns: Column[]; tall?: boolean }) {
+export function ColumnChart({ title, heading, series, tall = false }: { title: string; /** What the columns are, at the top of the table: "Day". */ heading: string; series: Series[]; tall?: boolean }) {
   const [active, setActive] = useState<number | null>(null)
   const [table, setTable] = useState(false)
+  const [which, setWhich] = useState(0)
   const titleId = useId()
+  const { columns, one, description } = series[which]
   const ticks = ticksFor(Math.max(0, ...columns.map((c) => c.value)))
   const top = ticks[ticks.length - 1]
   const shown = active === null ? null : columns[active]
@@ -31,25 +36,33 @@ export function ColumnChart({ title, description, heading, columns, tall = false
     <Card>
       <CardHeader>
         <CardTitle id={titleId} role="heading" aria-level={2}>{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
+        {description && <CardDescription>{table && series.length > 1 ? series.map((s) => s.description).join(' ') : description}</CardDescription>}
         <CardAction className="-mt-1.5 -mr-1.5">
           <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => { setTable(!table); setActive(null) }} title={table ? 'Show as a chart' : 'Show as a table'} aria-label={`${title}: ${table ? 'show as a chart' : 'show as a table'}`}>
             {table ? <ChartColumn /> : <Table2 />}
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent>
+      <CardContent className="grid grid-cols-1 gap-5">
+        {series.length > 1 && !table && (
+          <div role="group" aria-label={`${title}: what to show`} className="bg-muted flex w-fit gap-0.5 rounded-lg p-0.5 text-sm">
+            {series.map((s, i) => (
+              <button key={s.name} type="button" aria-pressed={i === which} onClick={() => { setWhich(i); setActive(null) }}
+                className={cn('focus-ring min-h-8 rounded-[calc(var(--radius)+1px)] px-3 transition-colors', i === which ? 'bg-card dark:bg-accent font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>{s.name}</button>
+            ))}
+          </div>
+        )}
         {table ? (
-          <div tabIndex={0} role="region" aria-labelledby={titleId} className="focus-ring max-h-64 overflow-y-auto rounded-md">
+          <div tabIndex={0} role="region" aria-labelledby={titleId} className="focus-ring max-h-72 overflow-y-auto rounded-md">
             <table className="w-full text-sm">
               <thead className="bg-card sticky top-0 text-left">
-                <tr className="text-muted-foreground"><th scope="col" className="pb-2 font-normal">{heading}</th><th scope="col" className="pb-2 text-right font-normal">Bookings</th></tr>
+                <tr className="text-muted-foreground"><th scope="col" className="pb-2 font-normal">{heading}</th>{series.map((s) => <th key={s.name} scope="col" className="pb-2 pl-3 text-right font-normal">{s.name}</th>)}</tr>
               </thead>
               <tbody className="divide-y">
-                {columns.map((c) => (
+                {columns.map((c, i) => (
                   <tr key={c.label}>
-                    <th scope="row" className="py-2 pr-4 text-left font-normal">{c.label}</th>
-                    <td className="py-2 text-right tabular-nums">{c.value}{c.note && <span className="text-muted-foreground"> ({c.note})</span>}</td>
+                    <th scope="row" className="py-2 text-left font-normal">{c.label}</th>
+                    {series.map((s) => <td key={s.name} className="py-2 pl-3 text-right tabular-nums">{s.columns[i].value.toLocaleString('en-US')}{s.columns[i].note && <span className="text-muted-foreground"> ({s.columns[i].note})</span>}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -57,8 +70,8 @@ export function ColumnChart({ title, description, heading, columns, tall = false
           </div>
         ) : (
           <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5">
-            <div aria-hidden="true" className={cn('text-muted-foreground relative w-6 text-right text-xs tabular-nums', tall ? 'h-52' : 'h-40')}>
-              {ticks.map((t) => <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>{t}</span>)}
+            <div aria-hidden="true" className={cn('text-muted-foreground relative w-8 text-right text-xs tabular-nums', tall ? 'h-52' : 'h-40')}>
+              {ticks.map((t) => <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>{t.toLocaleString('en-US')}</span>)}
             </div>
             <div
               tabIndex={0} role="group" aria-labelledby={titleId} aria-roledescription="chart"
@@ -78,7 +91,7 @@ export function ColumnChart({ title, description, heading, columns, tall = false
                   role="status" className="bg-foreground text-background pointer-events-none absolute z-10 grid w-max max-w-52 gap-0.5 rounded-md px-3 py-2 text-xs"
                   style={{ bottom: `calc(${(shown.value / top) * 100}% + 8px)`, left: `${middle}%`, transform: `translateX(-${middle}%)`, ...(shown.value / top > 0.7 ? { bottom: 'auto', top: '-8px' } : {}) }}
                 >
-                  <span className="text-sm font-semibold">{bookingsText(shown.value)}</span>
+                  <span className="text-sm font-semibold">{countText(shown.value, one)}</span>
                   <span className="opacity-75">{shown.label}</span>
                   {shown.note && <span className="opacity-75">{shown.note}</span>}
                 </div>

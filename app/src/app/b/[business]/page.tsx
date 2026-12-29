@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CalendarX2, ChevronRight, Clock, Globe, Mail } from 'lucide-react'
+import { CountVisit } from '@/components/booking/count-visit'
 import { GuestFrame } from '@/components/booking/guest-frame'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
@@ -53,6 +54,7 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
         )}
       </>
     }>
+      <CountVisit business={found.business.slug} page={null} />
       {found.pages.length > 0 ? (
         <>
           <h2 className="mb-4 text-lg font-semibold tracking-tight">Choose what you’d like to book</h2>
