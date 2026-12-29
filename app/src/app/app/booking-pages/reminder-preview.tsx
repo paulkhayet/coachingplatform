@@ -1,11 +1,12 @@
 'use client'
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import { Send } from 'lucide-react'
 import { FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/field'
 import { SAMPLE_GUEST, sampleReminder, type ReminderSample, type SenderLook } from '@/lib/booking/reminder-sample'
+import { inTheme } from '@/lib/email/layout'
 import { sendTestReminder } from './actions'
 
 /** The reminder guests will get, as it's typed (D-141), and a way to have it land in your own inbox. */
@@ -35,12 +36,20 @@ export function ReminderPreview({ look, sample }: { look: SenderLook; sample: Re
   )
 }
 
+const watchTheme = (changed: () => void) => {
+  const seen = new MutationObserver(changed)
+  seen.observe(document.documentElement, { attributeFilter: ['class'] })
+  return () => seen.disconnect()
+}
+const pageTheme = () => (document.documentElement.classList.contains('dark') ? 'dark' : 'light')
+
 /** An email as a mail app draws it, kept apart from this page's own styles. Nothing in it runs, and its links do nothing. */
 function EmailFrame({ html, title }: { html: string; title: string }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const latest = useRef(html)
-  // Loaded once. After that only what's inside is swapped, so it doesn't blink with every letter.
-  const [first] = useState(html)
+  const theme = useSyncExternalStore(watchTheme, pageTheme)
+  // Loaded once for each theme. In between only what's inside is swapped, so it doesn't blink with every letter.
+  const page = useMemo(() => inTheme(html, theme), [theme])
   const [height, setHeight] = useState(560)
 
   const measure = () => {
@@ -71,5 +80,5 @@ function EmailFrame({ html, title }: { html: string; title: string }) {
   }, [])
 
   // It takes no clicks or scrolling, so moving over it still scrolls the form.
-  return <iframe ref={frame} title={title} tabIndex={-1} sandbox="allow-same-origin" srcDoc={first} onLoad={draw} style={{ height }} className="pointer-events-none block w-full" />
+  return <iframe ref={frame} title={title} tabIndex={-1} sandbox="allow-same-origin" srcDoc={page} onLoad={draw} style={{ height }} className="pointer-events-none block w-full" />
 }

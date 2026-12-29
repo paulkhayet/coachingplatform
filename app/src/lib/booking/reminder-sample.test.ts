@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { inTheme } from '@/lib/email/layout'
 import { guestReminder } from './emails'
 import { formatCents } from './policy'
 import { MAX_REMINDER_NOTE } from './reminders'
@@ -59,6 +60,17 @@ describe('the reminder preview and test (D-141)', () => {
     expect(preview.text).not.toContain('test')
     expect(test.subject).toBe(`Test: ${preview.subject}`)
     expect(test.text).toBe(`${preview.text} This is a test you sent yourself, so its links don’t lead to a real booking.`)
+  })
+
+  it('can be drawn in the app’s own theme, whatever the computer’s is', () => {
+    const { html } = make()
+    const asks = html.split('prefers-color-scheme').length - 1
+    expect(asks).toBeGreaterThan(0)
+    for (const [theme, answer] of [['light', '(max-width:0)'], ['dark', '(min-width:0)']] as const) {
+      const shown = inTheme(html, theme)
+      expect(shown).not.toContain('prefers-color-scheme')
+      expect(shown.split(answer).length - 1).toBe(asks)
+    }
   })
 
   it('takes nothing longer than the form does', () => {

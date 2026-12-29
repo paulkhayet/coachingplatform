@@ -59,6 +59,9 @@ export function letterText({ heading, paragraphs, details = [], action, also, fo
   return [heading, '', ...paragraphs, '', ...details.map(([k, v]) => `${k}: ${v}`), ...[action, also].flatMap((a) => (a ? ['', `${a.label}: ${a.url}`] : [])), ...(footer ? ['', footer] : [])].join('\n')
 }
 
+/** An email drawn light or dark, whatever the computer is set to: for showing one inside the app, which has a theme of its own (D-141). */
+export const inTheme = (html: string, theme: 'light' | 'dark') => html.replaceAll('(prefers-color-scheme:dark)', theme === 'dark' ? '(min-width:0)' : '(max-width:0)')
+
 export function letterHtml({ heading, paragraphs, details = [], action, also, footer, brand }: Letter) {
   const color = brand?.color ?? INDIGO
   const [light, dark] = [shades(color, 'light'), shades(color, 'dark')]
