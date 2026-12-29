@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, CalendarDays, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock, Globe, Video } from 'lucide-react'
+import { ArrowLeft, CalendarDays, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock, Globe, Pointer, Video } from 'lucide-react'
 import { bringIntoView } from '@/components/booking/bring-into-view'
 import { DetailRow, Details, StatusHeader } from '@/components/booking/guest-frame'
 import { WhenRow } from '@/components/booking/when-row'
@@ -73,6 +73,17 @@ export function BookingDemo({ now }: { /** When the page was made, so the browse
     })
   }
 
+  // Until someone tries it, a hand taps one of the times whenever they come into view, so it doesn't pass for a picture (D-149).
+  const [tried, setTried] = useState(false)
+  const [inView, setInView] = useState(false)
+  useEffect(() => {
+    if (tried || !timesRef.current) return
+    const watch = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: 0.6, rootMargin: '-72px 0px 0px' })
+    watch.observe(timesRef.current)
+    return () => watch.disconnect()
+  }, [tried])
+  const hint = inView && !tried
+
   const open = Array.from({ length: month.length }, (_, i) => i + 1).filter((d) => days.has(keyOf(d)))
   // One stop for the Tab key; the arrow keys move between days from there.
   const stop = open.find((d) => keyOf(d) === day) ?? open[0]
@@ -100,7 +111,7 @@ export function BookingDemo({ now }: { /** When the page was made, so the browse
   }
 
   return (
-    <div ref={box} style={{ '--held': `${held}px` } as React.CSSProperties} className="grid @4xl:min-h-(--held) @4xl:grid-cols-[18rem_minmax(0,1fr)] @6xl:grid-cols-[21rem_minmax(0,1fr)]">
+    <div ref={box} onClickCapture={() => setTried(true)} onChangeCapture={() => setTried(true)} style={{ '--held': `${held}px` } as React.CSSProperties} className="grid @4xl:min-h-(--held) @4xl:grid-cols-[18rem_minmax(0,1fr)] @6xl:grid-cols-[21rem_minmax(0,1fr)]">
       <div className="grid grid-cols-1 content-start gap-4 border-b p-5 @2xl:p-7 @4xl:border-r @4xl:border-b-0">
         <div className="grid grid-cols-1 gap-3">
           <div className="flex items-center gap-2.5"><Avatar name={HOST} className="size-9 text-sm" /><span className="text-muted-foreground text-sm font-medium">{HOST}</span></div>
@@ -201,13 +212,22 @@ export function BookingDemo({ now }: { /** When the page was made, so the browse
                   </span>
                 </div>
               </div>
-              <div ref={timesRef} aria-live="polite" className="grid scroll-mt-20 grid-cols-1 content-start gap-3">
+              <div ref={timesRef} aria-live="polite" className="group/times grid scroll-mt-20 grid-cols-1 content-start gap-3">
                 {times.length ? (
                   <>
                     <p className="flex items-center text-sm font-medium @2xl:min-h-11">{new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric' }).format(times[0])}</p>
                     <div className="grid grid-cols-3 gap-2 @2xl:grid-cols-1">
-                      {times.map((start) => (
-                        <button key={clock(start, tz)} type="button" onClick={() => goTo(() => setChosen(start))} className="border-primary/35 text-primary hover:border-primary hover:bg-primary hover:text-primary-foreground focus-ring flex h-11 items-center justify-center rounded-md border text-sm font-semibold transition-colors">{clock(start, tz)}</button>
+                      {times.map((start, i) => (
+                        <button key={clock(start, tz)} type="button" onClick={() => goTo(() => setChosen(start))} className="border-primary/35 text-primary hover:border-primary hover:bg-primary hover:text-primary-foreground focus-ring relative flex h-11 items-center justify-center rounded-md border text-sm font-semibold transition-colors">
+                          {clock(start, tz)}
+                          {hint && i === 1 && (
+                            // Out of the way once their own pointer is here.
+                            <span aria-hidden="true" className="pointer-events-none absolute inset-0 transition-opacity [@media(hover:hover)]:group-hover/times:opacity-0">
+                              <span className="demo-tap-ring border-primary absolute inset-0 rounded-md border-2" />
+                              <Pointer className="demo-tap-hand text-foreground fill-background absolute top-[64%] left-[70%] size-8 drop-shadow-md" strokeWidth={1.75} />
+                            </span>
+                          )}
+                        </button>
                       ))}
                     </div>
                   </>

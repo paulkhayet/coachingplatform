@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowRight, CalendarClock, CalendarX2, Check, ChevronDown, Globe, Link2, MailCheck, Scale, Sparkles, UserRoundPlus, Users } from 'lucide-react'
+import { ArrowRight, CalendarClock, CalendarX2, Check, ChevronDown, Globe, Link2, MailCheck, Pointer, Scale, Sparkles, UserRoundPlus, Users } from 'lucide-react'
 import { Mark } from '@/components/brand'
 import { SiteHeader, homeWidth } from '@/components/site-frame'
 import { Button } from '@/components/ui/button'
@@ -132,9 +132,13 @@ export function LandingPage() {
             </div>
             <p className="text-muted-foreground mt-5 text-[0.8125rem] leading-[1.7] text-pretty"><span className="text-foreground font-medium">Free to use. Pro is {price} once, not every month.</span><br />No credit card needed. Your guests don’t need an account.</p>
           </div>
-          <div className="mt-9 sm:mt-12">
+          <div className="mt-10 grid grid-cols-1 gap-5 sm:mt-12">
+            {/* Above it, because it looks like a picture until you know (D-149). */}
+            <div className="grid justify-items-center gap-1 text-center">
+              <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight"><Pointer aria-hidden="true" className="text-primary size-5" /> Try it yourself</h2>
+              <p className="text-muted-foreground text-sm leading-[1.7] text-pretty">Pick a day and a time, the way your guests will. Nothing gets booked or sent.</p>
+            </div>
             <BookingPageDemo />
-            <p className="text-muted-foreground mt-4 text-center text-xs">Go ahead, try it. It’s a sample, so nothing is booked and nothing you type is sent.</p>
           </div>
           <ul aria-label="What schedulefa.st does today" className="text-muted-foreground mt-9 flex flex-wrap justify-center gap-x-7.5 gap-y-3 text-[0.8125rem] font-medium">
             {['Google Calendar', 'Google Meet', 'Any time zone', 'Email confirmations', 'Self-service rescheduling'].map((item) => <li key={item} className="flex items-center gap-2"><Check aria-hidden="true" className="text-primary size-4" />{item}</li>)}
