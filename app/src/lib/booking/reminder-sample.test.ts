@@ -41,7 +41,8 @@ describe('the reminder preview and test (D-141)', () => {
     // What was typed for somewhere else isn't used.
     expect(make({ locationType: 'zoom' }).text).not.toContain('Kiln')
     expect(make({ locationType: 'phone', locationDetail: 'I’ll call you' }).text).toContain('Where: I’ll call you')
-    expect(make({ locationType: 'video_link', locationDetail: '' }).text).not.toContain('Where:')
+    expect(make({ locationType: 'phone', locationDetail: '' }).text).not.toContain('Where:')
+    expect(make({ locationType: 'video_link', locationDetail: '' }).text).toContain('Where: Tess Goal will email you the meeting link before you meet.')
   })
 
   it('follows the length, the price and who can change it', () => {

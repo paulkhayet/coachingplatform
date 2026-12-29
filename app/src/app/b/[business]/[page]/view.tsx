@@ -15,6 +15,7 @@ import { bookingPath } from '@/lib/booking/links'
 import type { Prefill } from '@/lib/booking/prefill'
 import { parseQuestions } from '@/lib/booking/questions'
 import { profilePhotoUrl } from '@/lib/profile-photo'
+import { hostSendsLink } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { bookAction } from './actions'
@@ -77,7 +78,7 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
       <div className="text-muted-foreground grid gap-2 text-sm">
         <Fact icon={Clock}>{lengthText(options)}{personal ? '' : ` with ${pub.hostName}`}</Fact>
         {pub.page.places && <Fact icon={Users}>Group event for up to {pub.page.places} guests</Fact>}
-        <Fact icon={W.icon}>{W.label}{W.sends && ` (${W.sends} sent ${asks ? 'once it’s confirmed' : 'when you book'})`}</Fact>
+        <Fact icon={W.icon}>{W.label}{hostSendsLink(pub.page) ? ' (link emailed before you meet)' : W.sends && ` (${W.sends} sent ${asks ? 'once it’s confirmed' : 'when you book'})`}</Fact>
         {price !== null && <Fact icon={CreditCard}>{price}{options.length > 1 && price.includes('–') ? ' depending on the length' : ''}, paid {asks ? 'once your request is accepted' : 'when you book'}. Full refund if you cancel {pub.page.refundCutoffHours} hours or more before.</Fact>}
         {client?.lastDay && <Fact icon={CalendarClock}>Book times up to {client.lastDay}</Fact>}
         {asks && <Fact icon={CircleHelp}>You send a request, and {personal || !pub.shared ? pub.hostName : 'the host'} confirms it</Fact>}

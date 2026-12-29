@@ -151,7 +151,10 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [minutes, setMinutes] = useState(String(defaults.durationMinutes))
   const [lengths, setLengths] = useState<Length[]>(defaults.lengths)
   const [locationType, setLocationType] = useState(defaults.locationType)
-  const [locationDetail, setLocationDetail] = useState(defaults.locationDetail)
+  // Each way to meet keeps its own details, so a phone call never says “I’ll email you the meeting link”.
+  const [locationDetails, setLocationDetails] = useState<Record<string, string>>({ [defaults.locationType]: defaults.locationDetail })
+  // Guests give their number for a phone call, so it starts with the host calling.
+  const locationDetail = locationDetails[locationType] ?? (locationType === 'phone' ? 'I’ll call you.' : '')
   const [pick, setPick] = useState(hostChoice && firstPick(hostChoice))
   const [ownHours, setOwnHours] = useState(Boolean(defaults.hours))
   const { days, update, toggle, weekly } = useDays(defaults.hours ?? usualHours)
@@ -264,7 +267,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
                 </Hint>
               ) : (
                 <div className="grid gap-1.5">
-                  <Input name="locationDetail" aria-label="Location details" value={locationDetail} onChange={(ev) => setLocationDetail(ev.target.value)} placeholder={locationType === 'video_link' ? 'https://' : locationType === 'phone' ? 'I’ll call you' : 'Address'} aria-invalid={!!e.locationDetail || undefined} aria-describedby="where-note" />
+                  <Input name="locationDetail" aria-label="Location details" value={locationDetail} onChange={(ev) => setLocationDetails((all) => ({ ...all, [locationType]: ev.target.value }))} placeholder={locationType === 'video_link' ? 'https://' : locationType === 'phone' ? 'I’ll call you' : 'Address'} aria-invalid={!!e.locationDetail || undefined} aria-describedby="where-note" />
                   {e.locationDetail ? <FieldError id="where-note">{e.locationDetail}</FieldError> : <Hint id="where-note">{locationHint(locationType, words)}</Hint>}
                 </div>
               )}

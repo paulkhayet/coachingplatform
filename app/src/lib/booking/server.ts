@@ -44,7 +44,7 @@ import { calendarAttachment, calendarFile, type CalendarAttachment, type Calenda
 import { holding, lapsed } from './holds'
 import { parseLengths } from './lengths'
 import { bookingPath } from './links'
-import { NO_MEET_LINK, NO_ZOOM_LINK, READY_MADE_NOTE, cancelOnlyFor, changeLabel, guestMeetingDetail, makesOwnLink } from './meeting'
+import { NO_MEET_LINK, NO_ZOOM_LINK, READY_MADE_NOTE, cancelOnlyFor, changeLabel, guestMeetingDetail, hostSendsLink, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
 import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, payBy, refundOnCancel, verifyManageToken } from './policy'
 import { DEFAULT_REMINDERS } from './reminders'
@@ -913,6 +913,10 @@ type Ctx = NonNullable<Awaited<ReturnType<typeof context>>>
 /** The guest's time zone, unless it's one we can't use: bookings from before D-077 weren't checked. */
 const guestZone = (b: Booking) => (b.guestTimezone && isTimeZone(b.guestTimezone) ? b.guestTimezone : null)
 
+const HOST_SENDS_LINK = 'Video call. You send the link.'
+/** Where a host sees a booking once they're signed in. */
+const hostUrl = (bookingId: string) => `${siteUrl}/app/bookings/${bookingId}`
+
 function details(c: Ctx, forGuest: boolean): CallDetails {
   const b = c.booking
   return {
@@ -926,7 +930,8 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     lengthMinutes: parseLengths(c.lengths).length ? minutesOf(b) : undefined,
     timeZone: (forGuest ? guestZone(b) : null) ?? c.business.timezone,
     others: b.otherGuests,
-    location: forGuest ? guestMeetingDetail(b, c.hosts) : (b.locationDetail ?? b.meetingError),
+    location: forGuest ? guestMeetingDetail(b, c.hosts) : hostSendsLink(b) ? HOST_SENDS_LINK : (b.locationDetail ?? b.meetingError),
+    hostSendsLink: hostSendsLink(b),
     manageUrl: forGuest ? manageUrl(b.id) : undefined,
     cancelOnly: cancelOnlyFor(b),
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
@@ -959,7 +964,7 @@ function calendarEntry(c: Ctx, forGuest: boolean): CalendarEntry {
     end: b.endsAt,
     summary: forGuest ? `${b.title} with ${c.hosts}` : hostSummary(c),
     description: forGuest ? [`Booked with ${c.business.name}.`, ...(manage ? [`${changeLabel(cancelOnlyFor(b))}: ${manage}`] : [])].join('\n') : eventDescription(c),
-    location: forGuest ? guestMeetingDetail(b, c.hosts) : b.locationDetail,
+    location: forGuest ? guestMeetingDetail(b, c.hosts) : hostSendsLink(b) ? HOST_SENDS_LINK : b.locationDetail,
     organizer: { name: c.hostName ?? c.business.name, email: c.hostEmail, sentBy: EMAIL_SENDER },
     attendee: forGuest && b.guestEmail ? { name: b.guestName, email: b.guestEmail } : null,
   }
@@ -1312,7 +1317,7 @@ export async function afterConfirmed(bookingId: string) {
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}`, booking: b })
   await emailOthers(c, 'booked', `confirm:${b.id}`, b.createdAt)
   const tellHost = async (h: Ctx) => {
-    if (h.hostEmail && newsTo(b, h.booking)) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(h, false), guestEmail: b.guestEmail, addedBy: await addedByFor(b, h.booking), extras: guestAnswers(b) }), hostFile(h, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${h.booking.id}`, booking: h.booking })
+    if (h.hostEmail && newsTo(b, h.booking)) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(h, false), guestEmail: b.guestEmail, addedBy: await addedByFor(b, h.booking), extras: guestAnswers(b), url: hostUrl(h.booking.id) }), hostFile(h, 'publish', b.createdAt)), { replyTo: b.guestEmail, idempotencyKey: `host-new:${h.booking.id}`, booking: h.booking })
   }
   await tellHost(c)
   // Their rows have the meeting link by now, so their calendars and emails do too.
@@ -1352,7 +1357,7 @@ async function afterPlaceTaken(first: Ctx) {
   const b = c.booking
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}`, booking: b })
   const tellHost = async (h: Ctx) => {
-    if (h.hostEmail && newsTo(b, h.booking)) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(c, false), location: details(h, false).location, calendarFile: hostGetsFile(h.booking), guestEmail: b.guestEmail, addedBy: await addedByFor(b, h.booking), extras: [['Places taken', placesTaken(h.group!)], ...guestAnswers(b)] }), hostFile(h, 'publish', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}:${h.booking.id}`, booking: b })
+    if (h.hostEmail && newsTo(b, h.booking)) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(c, false), location: details(h, false).location, calendarFile: hostGetsFile(h.booking), guestEmail: b.guestEmail, addedBy: await addedByFor(b, h.booking), extras: [['Places taken', placesTaken(h.group!)], ...guestAnswers(b)], url: hostUrl(h.booking.id) }), hostFile(h, 'publish', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}:${h.booking.id}`, booking: b })
   }
   await tellHost(session)
   await forExtraHosts(session.booking.id, async (other) => tellHost(await refreshSession(other)))

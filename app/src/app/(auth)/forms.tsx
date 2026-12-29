@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { TextField } from '@/components/ui/field'
 import { SiteCard } from '@/components/site-frame'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { requestPasswordReset, saveNewPassword, sendSignInLink, signIn, signInWithGoogle, signUp, type FormState } from './actions'
+import { requestPasswordReset, resendConfirmation, saveNewPassword, sendSignInLink, signIn, signInWithGoogle, signUp, type FormState } from './actions'
 
 function GoogleLogo() {
   return (
@@ -49,6 +49,7 @@ export function SignInForm({ next, notice, done }: { next?: string; notice?: str
   const [state, action, pending] = useActionState<FormState, FormData>(signIn, {})
   const [linkState, linkAction, linkPending] = useActionState<FormState, FormData>(sendSignInLink, {})
   const [mode, setMode] = useState<'password' | 'link'>('password')
+  const [resendState, resendAction, resending] = useActionState<FormState, FormData>(resendConfirmation, {})
   const shown = mode === 'password' ? state : linkState
   // Carry the typed email across when switching between password and email link.
   const [email, setEmail] = useState(state.values?.email ?? '')
@@ -58,7 +59,14 @@ export function SignInForm({ next, notice, done }: { next?: string; notice?: str
       {done && <Alert variant="success"><AlertDescription>{done}</AlertDescription></Alert>}
       <GoogleSignIn next={next ?? ''} />
       <form action={mode === 'password' ? action : linkAction} className="grid grid-cols-1 gap-4" noValidate>
-        {shown.message && <Alert variant="destructive"><AlertDescription>{shown.message}</AlertDescription></Alert>}
+        {shown.message && (
+          <Alert variant="destructive">
+            <AlertDescription>
+              {resendState.message ?? shown.message}
+              {shown.unconfirmed && <Button type="submit" variant="outline" size="sm" className="mt-1.5" formAction={resendAction} disabled={resending}>{resending ? 'Sending…' : 'Send a new link'}</Button>}
+            </AlertDescription>
+          </Alert>
+        )}
         <input type="hidden" name="next" value={next ?? ''} />
         <TextField id="email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} error={shown.errors?.email} />
         {mode === 'password' ? (
@@ -94,7 +102,7 @@ export function SignUpForm({ next, invite }: { next?: string; invite?: { busines
         <input type="hidden" name="next" value={next ?? ''} />
         <TextField id="fullName" label="Full name" autoComplete="name" defaultValue={state.values?.fullName} error={state.errors?.fullName} />
         <TextField id="email" label="Email" type="email" autoComplete="email" defaultValue={state.values?.email ?? invite?.email} error={state.errors?.email} />
-        <TextField id="password" label="Password" type="password" autoComplete="new-password" error={state.errors?.password} />
+        <TextField id="password" label="Password" type="password" autoComplete="new-password" error={state.errors?.password} hint="At least 8 characters." />
         <Button type="submit" disabled={pending}>{pending ? 'Creating account…' : 'Create account'}</Button>
         <p className="text-muted-foreground text-center text-xs">
           By creating an account you agree to the <Link href="/terms" className="hover:text-foreground underline">Terms of Service</Link> and{' '}
@@ -103,6 +111,18 @@ export function SignUpForm({ next, invite }: { next?: string; invite?: { busines
         <p className="text-muted-foreground text-center text-sm">Already have an account? <Link href={next ? `/sign-in?next=${encodeURIComponent(next)}` : '/sign-in'} className="text-primary font-medium hover:underline">Sign in</Link></p>
       </form>
     </SiteCard>
+  )
+}
+
+/** For someone whose confirmation email hasn't come. */
+export function ResendForm({ email }: { email: string }) {
+  const [state, action, pending] = useActionState<FormState, FormData>(resendConfirmation, {})
+  return (
+    <form action={action} className="grid grid-cols-1 gap-4" noValidate>
+      {(state.message ?? state.errors?.email) && <Alert variant="destructive"><AlertDescription>{state.message ?? state.errors?.email}</AlertDescription></Alert>}
+      <input type="hidden" name="email" value={email} />
+      <Button type="submit" variant="outline" className="justify-self-center" disabled={pending}>{pending ? 'Sending…' : 'Send it again'}</Button>
+    </form>
   )
 }
 
@@ -129,7 +149,7 @@ export function NewPasswordForm({ email }: { email: string }) {
           {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
           {/* Lets password managers file the new password under the right account. */}
           <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
-          <TextField id="password" label="New password" type="password" autoComplete="new-password" error={state.errors?.password} autoFocus />
+          <TextField id="password" label="New password" type="password" autoComplete="new-password" error={state.errors?.password} hint="At least 8 characters." autoFocus />
           <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save password'}</Button>
         </form>
       )}

@@ -4,7 +4,7 @@ import { SignInForm } from '../forms'
 export const metadata: Metadata = { title: 'Sign in' }
 
 const notices: Record<string, string> = {
-  link: 'That link has expired, was already used, or was opened in a different browser. Sign in below, or request a new link.',
+  link: 'That link has expired or was already used. Sign in below, and if you still need to confirm your email, we’ll offer to send a new one.',
   oauth: 'Google sign-in didn’t finish. Try again, or sign in with your email.',
 }
 

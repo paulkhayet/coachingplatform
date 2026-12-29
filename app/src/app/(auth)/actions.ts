@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { siteUrl } from '@/lib/env'
+import { report } from '@/lib/report'
 import { RESET_PASSWORD_PATH, signedInRecently } from '@/lib/recent-sign-in'
 import { authCallbackUrl, emailLinkSchema, fieldErrors, newPasswordSchema, safeNext, signInSchema, signUpSchema, type FieldErrors } from '@/lib/validation'
 
@@ -11,7 +12,12 @@ export interface FormState {
   errors?: FieldErrors
   message?: string
   values?: Record<string, string>
+  /** They signed up, but never opened the link in their email. */
+  unconfirmed?: boolean
 }
+
+/** Supabase sends each person one email a minute, and says how long is left. Any other limit is on everyone's together. */
+const justSentOne = (error: { status?: number; message: string }) => error.status === 429 && /after \d+ seconds?/.test(error.message)
 
 export async function signIn(_prev: FormState, formData: FormData): Promise<FormState> {
   const raw = { email: String(formData.get('email') ?? ''), password: String(formData.get('password') ?? '') }
@@ -21,8 +27,8 @@ export async function signIn(_prev: FormState, formData: FormData): Promise<Form
   const { error } = await supabase.auth.signInWithPassword(parsed.data)
   if (error) {
     if (error.name === 'AuthRetryableFetchError') return { message: 'We couldn’t reach the sign-in service. Try again in a moment.', values: { email: raw.email } }
-    const message = error.code === 'email_not_confirmed' ? 'Confirm your email first. Check your inbox for the link.' : 'That email and password don’t match.'
-    return { message, values: { email: raw.email } }
+    if (error.code === 'email_not_confirmed') return { message: 'Confirm your email first, with the link we sent when you signed up.', unconfirmed: true, values: { email: raw.email } }
+    return { message: 'That email and password don’t match.', values: { email: raw.email } }
   }
   redirect(safeNext(String(formData.get('next') ?? '')))
 }
@@ -40,12 +46,34 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
     options: { data: { full_name: parsed.data.fullName }, emailRedirectTo: authCallbackUrl(siteUrl, next) },
   })
   if (error) {
-    const message = error.code === 'user_already_exists' ? 'An account with that email already exists. Sign in instead.' : error.code === 'weak_password' ? 'Choose a stronger password.' : 'We couldn’t create your account. Try again in a moment.'
-    return { message, values: { fullName: raw.fullName, email: raw.email } }
+    const values = { fullName: raw.fullName, email: raw.email }
+    if (error.code === 'email_address_invalid') return { errors: { email: 'We can’t send email to that address. Check it for typos.' }, values }
+    if (error.code === 'weak_password') return { errors: { password: 'Choose a stronger password.' }, values }
+    if (error.code === 'user_already_exists') return { message: 'An account with that email already exists. Sign in instead.', values }
+    if (justSentOne(error)) redirect(`/check-email?email=${encodeURIComponent(parsed.data.email)}`)
+    // Nobody can sign up while this lasts, and they won't tell us.
+    report('Creating an account failed', error)
+    return { message: error.status === 429 ? 'We can’t send your confirmation email right now. Continue with Google instead, or try again in an hour.' : 'We couldn’t create your account. Try again in a moment.', values }
   }
   // With email confirmation on (recommended), there is no session until the link is clicked.
   if (!data.session) redirect(`/check-email?email=${encodeURIComponent(parsed.data.email)}`)
   redirect(next)
+}
+
+/** Sends the confirmation email again. Like the sign-in link, never says whether the account exists or is already confirmed. */
+export async function resendConfirmation(_prev: FormState, formData: FormData): Promise<FormState> {
+  const raw = { email: String(formData.get('email') ?? '') }
+  const parsed = emailLinkSchema.safeParse(raw)
+  if (!parsed.success) return { errors: fieldErrors(parsed.error), values: raw }
+  const supabase = await createClient()
+  const { error } = await supabase.auth.resend({ type: 'signup', email: parsed.data.email, options: { emailRedirectTo: authCallbackUrl(siteUrl, '/onboarding') } })
+  if (error?.name === 'AuthRetryableFetchError') return { message: 'We couldn’t reach the sign-in service. Try again in a moment.', values: raw }
+  if (error && justSentOne(error)) return { message: 'We only just sent one. Wait a minute, then try again.', values: raw }
+  if (error && error.code !== 'email_address_invalid') {
+    report('Sending a confirmation email again failed', error)
+    return { message: 'We can’t send email right now. Try again in an hour.', values: raw }
+  }
+  redirect(`/check-email?again=1&email=${encodeURIComponent(parsed.data.email)}`)
 }
 
 /** Starts Google sign-in. New and returning people both use this; /app sends anyone without a business to onboarding. */

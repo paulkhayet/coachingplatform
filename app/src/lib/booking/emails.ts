@@ -28,6 +28,8 @@ export interface CallDetails {
   /** Email addresses of people the guest is bringing (D-101). */
   others?: string[]
   location?: string | null
+  /** The host has to send the meeting link themselves. */
+  hostSendsLink?: boolean
   manageUrl?: string
   /** Guests can cancel it, but not move it. */
   cancelOnly?: CancelOnly
@@ -136,9 +138,11 @@ export function invitedEmail(d: CallDetails, kind: 'booked' | 'moved' | 'cancell
   return { subject: copy.subject, ...render(copy.heading, [copy.line], rows, undefined, footer + (kind === 'cancelled' ? '' : fileFooter(d)), brandOf(d)) }
 }
 
-export function hostNewBooking(d: CallDetails & { guestEmail: string | null; /** Who booked it for the guest (D-106). */ addedBy?: string; extras: [string, string][] }): EmailMessage {
+export function hostNewBooking(d: CallDetails & { guestEmail: string | null; /** Who booked it for the guest (D-106). */ addedBy?: string; extras: [string, string][]; /** Its page in the app. */ url: string }): EmailMessage {
   const subject = `New booking: ${d.title} with ${d.guestName}`
-  return { subject, ...render(d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : d.sessions ? 'They booked it with their client link.' : 'Someone booked time with you through your booking page.'], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...(d.sessions ? [['Client link', leftText(d.sessions)] as [string, string]] : []), ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
+  // Replies to this email go to the guest.
+  const sendLink = d.hostSendsLink && d.guestEmail ? [`${d.guestName} needs a meeting link from you. Reply to this email with one before you meet, and it goes straight to them. To have links made for you, connect Google Calendar in Settings → Integrations.`] : []
+  return { subject, ...render(d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : d.sessions ? 'They booked it with their client link.' : 'Someone booked time with you through your booking page.', ...sendLink], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...(d.sessions ? [['Client link', leftText(d.sessions)] as [string, string]] : []), ...d.extras], { label: 'See this booking', url: d.url }, fileFooter(d).trim() || undefined) }
 }
 
 /** Their own link to book the sessions they've agreed with the host (D-137). */

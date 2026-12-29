@@ -10,6 +10,9 @@ import { plainTime } from './when'
  */
 export const READY_MADE_NOTE = 'I’ll email you the meeting link before we meet.'
 
+/** The host has to send the link themselves, and may not know it: they left it blank, or never wrote that note. */
+export const hostSendsLink = (b: { locationType: string; locationDetail: string | null }) => b.locationType === 'video_link' && (!b.locationDetail || b.locationDetail === READY_MADE_NOTE)
+
 export const NO_MEET_LINK = {
   notConnected: 'No Google Meet link, because Google Calendar isn’t connected. Send the guest a link yourself.',
   failed: 'Google couldn’t create a Meet link. Send the guest a link yourself.',
@@ -39,6 +42,8 @@ export const isLink = (text: string | null | undefined): text is string => Boole
 
 /** What a guest sees about where to meet, or null when the host left it blank. */
 export function guestMeetingDetail(b: { locationType: LocationType; locationDetail: string | null }, hostName: string): string | null {
+  // In our words rather than the host's: “I” could be anyone in an email from us.
+  if (hostSendsLink(b)) return `${hostName} will email you the meeting link before you meet.`
   return b.locationDetail ?? (makesOwnLink(b.locationType) ? `${hostName} will send you the meeting link.` : null)
 }
 

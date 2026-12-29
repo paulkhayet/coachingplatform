@@ -56,7 +56,7 @@ describe('client links (D-137)', () => {
   })
 
   it('are named to the host, without the link itself', () => {
-    const m = hostNewBooking({ ...d, manageUrl: undefined, guestEmail: 'ada@example.com', extras: [], sessions: { left: 5, total: 8 } })
+    const m = hostNewBooking({ ...d, manageUrl: undefined, guestEmail: 'ada@example.com', extras: [], url: 'https://www.schedulefa.st/app/bookings/1', sessions: { left: 5, total: 8 } })
     expect(m.text).toContain('Client link: 5 of 8 sessions left')
     expect(m.text).not.toContain('/c/')
   })

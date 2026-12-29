@@ -18,6 +18,7 @@ import { stripeLivemode } from '@/lib/stripe/server'
 import { zoomForHost } from '@/lib/zoom/server'
 import { workspacePlan } from '@/lib/billing/server'
 import { placesTaken } from '@/lib/booking/group'
+import { hostSendsLink } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { guestCounts } from '@/lib/booking/server'
 import { zonedParts, zonedTime } from '@/lib/slots'
@@ -61,7 +62,7 @@ export default async function TodayPage() {
   const mine = () => supabase.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', business.id).is('session_id', null).is('coaching_client_id', null).eq('host_user_id', user.id).eq('status', 'confirmed').gt('ends_at', now.toISOString())
   const [schedule, pages, requests, calls, todayCount, weekCount, stripe, members, invites, google, zoom] = await Promise.all([
     supabase.from('availability_schedules').select('timezone').eq('user_id', user.id).maybeSingle<{ timezone: string }>(),
-    supabase.from('booking_pages').select('id, title, slug').eq('business_id', business.id).eq('active', true).eq('for_client_link', false).order('created_at').returns<{ id: string; title: string; slug: string }[]>(),
+    supabase.from('booking_pages').select('id, title, slug, location_type, location_detail').eq('business_id', business.id).eq('active', true).eq('for_client_link', false).order('created_at').returns<{ id: string; title: string; slug: string; location_type: string; location_detail: string | null }[]>(),
     // Guests waiting for this person's yes or no (D-105).
     supabase.from('bookings').select('id, title, guest_name, starts_at, hold_expires_at').eq('business_id', business.id).eq('host_user_id', user.id).eq('status', 'requested').gt('hold_expires_at', now.toISOString())
       .order('starts_at').limit(10).returns<{ id: string; title: string; guest_name: string; starts_at: string; hold_expires_at: string }[]>(),
@@ -89,11 +90,13 @@ export default async function TodayPage() {
 
   const livePages = pages.data ?? []
   const counts = await guestCounts((calls.data ?? []).filter((c) => c.places).map((c) => c.id))
+  const sendsLink = livePages.some((p) => hostSendsLink({ locationType: p.location_type, locationDetail: p.location_detail }))
   const steps: Step[] = [
     { label: 'Check your weekly hours', detail: schedule.data ? 'People can book you inside these hours.' : 'You’re bookable weekdays 9 to 5 until you change them.', done: Boolean(schedule.data), href: '/app/availability', action: 'Set hours' },
-    { label: 'Create your first event type', detail: 'What people can book, like a 30-minute meeting.', done: livePages.length > 0, href: '/app/booking-pages/new', action: 'Create' },
+    { // A personal account starts with one, which its owner never made.
+      label: personal && livePages.length ? `${livePages[0].title} is ready to book` : 'Create your first event type', detail: 'What people can book, like a 30-minute meeting.', done: livePages.length > 0, href: '/app/booking-pages/new', action: 'Create' },
   ]
-  if (googleOpen) steps.push({ label: 'Connect Google Calendar', detail: 'Your busy times block bookings, and each booking can get its own Google Meet link.', done: google.connection?.status === 'active', href: '/app/settings/integrations', action: 'Connect' })
+  if (googleOpen) steps.push({ label: 'Connect Google Calendar', detail: sendsLink ? 'Your busy times block bookings, and each one gets a Google Meet link. Until then, you email the link yourself.' : 'Your busy times block bookings, and each booking can get its own Google Meet link.', done: google.connection?.status === 'active', href: '/app/settings/integrations', action: 'Connect' })
   if (zoom.available) steps.push({ label: 'Connect Zoom', detail: 'Give each booking its own meeting link.', done: zoom.connected, href: '/app/settings/integrations', action: 'Connect', optional: true })
   if (managesPayments) steps.push({ label: 'Connect Stripe to take payments', detail: 'Charge for bookings, paid straight to your account.', done: Boolean(stripe.data?.charges_enabled && !stripe.data.disconnected_at), href: '/app/settings/integrations#stripe-connect', action: 'Set up', optional: true })
   if (isOwner) steps.push({ label: 'Invite your team', detail: 'Add people by email.', done: (members.count ?? 0) > 1 || (invites.count ?? 0) > 0, href: '/app/team', action: 'Invite', optional: true })
@@ -149,7 +152,7 @@ export default async function TodayPage() {
                 <li key={s.label} className="flex items-center gap-3">
                   {s.done ? <CircleCheck className="text-success size-5 shrink-0" aria-label="Done" /> : <Circle className="text-muted-foreground/60 size-5 shrink-0" aria-label="Not done" />}
                   <div className="grid min-w-0 flex-1 text-sm">
-                    <span className={s.done ? 'text-muted-foreground' : 'font-medium'}>{s.label}{s.optional && !s.done && <Optional />}</span>
+                    <span className={s.done ? 'text-muted-foreground' : 'font-medium'}>{s.label}{s.optional && !s.done && <> <Optional /></>}</span>
                     {!s.done && <span className="text-muted-foreground">{s.detail}</span>}
                   </div>
                   {!s.done && <Button asChild variant="outline" size="sm"><Link href={s.href} aria-label={`${s.action}: ${s.label}`}>{s.action}</Link></Button>}

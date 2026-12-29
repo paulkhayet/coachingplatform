@@ -1,6 +1,6 @@
 # Google approval: video script and form answers
 
-Google has to approve schedulefa.st before everyone can connect Google Calendar and Google Meet. **Submitted on 2026-12-26, and under review.**
+Google has to approve schedulefa.st before everyone can connect Google Calendar and Google Meet. **Submitted on 2026-12-26 and approved on 2026-12-29.** What’s left is under “After they approve it”.
 
 | What Google needs | Where it stands |
 |---|---|
@@ -12,9 +12,7 @@ Google has to approve schedulefa.st before everyone can connect Google Calendar 
 | Google’s first email | Came on 2026-12-28: a general checklist. Answered the same day. Home page and branding have passed; the privacy policy is next |
 | Reviewers’ test account | Made on 2026-12-28, and allowed to connect Google Calendar |
 
-Google says the review can take up to 4 to 6 weeks, and to expect its first email within 3 to 5 days. Questions come to the contact address on the Branding page, so watch for them. Progress is on Google Cloud, under Verification Center.
-
-While it’s under review:
+The status is on Google Cloud, under Verification Center. While it was under review, we agreed to:
 
 - Leave the app’s name, logo, links, permissions and publishing status on Google Cloud alone.
 - Avoid visible changes to sign-in, the Google Calendar card in Settings and booking pages, because Google compares the video with the live site.
@@ -81,5 +79,7 @@ Replaces the saved text, which calls schedulefa.st “scheduling software for co
 
 ## After they approve it
 
-1. In Vercel, set `GOOGLE_CALENDAR_OPEN` to `true` for Production, then redeploy. Everyone can then connect, and the home page stops saying Google is still reviewing the app.
-2. Don’t change the app’s name, logo, links or permissions on Google Cloud without checking first. Some changes need another review.
+1. Done on 2026-12-29: in Vercel, set `GOOGLE_CALENDAR_OPEN` to `true` for Production, then redeploy. Everyone can then connect, and the home page stops saying Google is still reviewing the app.
+2. Make the demo video private. Google has finished with it.
+3. The reviewers’ test account can go once everyone can connect.
+4. Don’t change the app’s name, logo, links or permissions on Google Cloud without checking first. Google says any change to the consent screen, or a new permission, needs another review.

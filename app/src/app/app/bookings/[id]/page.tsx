@@ -17,7 +17,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import type { BookingAnswer, BookingStatus } from '@/db/schema'
 import { clientLink } from '@/lib/booking/client-links'
 import { placesTaken } from '@/lib/booking/group'
-import { byText, isLink } from '@/lib/booking/meeting'
+import { byText, hostSendsLink, isLink } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange } from '@/lib/booking/policy'
 import { formatAnswer } from '@/lib/booking/questions'
 import { timeRange } from '@/lib/booking/when'
@@ -147,6 +147,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
     : b.payment_status === 'refund_failed' ? `${price}. The refund didn’t go through, so refund it in Stripe.`
     : b.payment_status === 'paid' ? (cancelled ? `${price} paid, not refunded` : `${price} paid`) : null
   const joinUrl = isLink(b.location_detail) ? b.location_detail : null
+  const sendsLink = hostSendsLink({ locationType: b.location_type, locationDetail: b.location_detail })
   const locationLabel = LOCATION_TYPES.find((l) => l.value === b.location_type)?.label ?? 'Meeting'
   // They can't move a booking its host agreed to one time for (D-105).
   const guestLink = upcoming && canChange && b.booking_page_id && !b.needs_approval && guestCanChange(start, now) ? manageUrl(b.id) : undefined
@@ -181,6 +182,13 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       {upcoming && b.meeting_error && <Alert variant="warning"><AlertDescription>{b.meeting_error}</AlertDescription></Alert>}
       {(upcoming || (cancelled && end > now)) && syncError && <Alert variant="warning"><AlertDescription>{syncError}</AlertDescription></Alert>}
 
+      {upcoming && canChange && sendsLink && b.guest_email && (
+        <Alert><AlertDescription>
+          <p>{firstName} is expecting an email from you with a meeting link. To have links made for you, <Link href="/app/settings/integrations" className="text-primary font-medium hover:underline">connect Google Calendar</Link>.</p>
+          <Button asChild variant="outline" size="sm" className="mt-1.5"><a href={`mailto:${b.guest_email}?subject=${encodeURIComponent(`Meeting link: ${b.title}`)}`}>Email {firstName}</a></Button>
+        </AlertDescription></Alert>
+      )}
+
       {asked && (
         <Card>
           <CardHeader>
@@ -214,7 +222,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
             {/* A cancelled booking's meeting is gone, so its link leads nowhere. */}
             {(cancelled || ranOut) && joinUrl ? <Detail label="Where">{locationLabel}</Detail> : (
               <Detail label={locationLabel}>
-                {joinUrl ? <a href={joinUrl} target="_blank" rel="noreferrer" className="text-primary break-all hover:underline">{joinUrl}</a> : b.location_detail || 'No details added'}
+                {joinUrl ? <a href={joinUrl} target="_blank" rel="noreferrer" className="text-primary break-all hover:underline">{joinUrl}</a> : sendsLink ? 'You send the link' : b.location_detail || 'No details added'}
               </Detail>
             )}
             {b.other_guests.length > 0 && <Detail label={b.status === 'confirmed' || (cancelled && !neverBooked) ? 'Also invited' : 'Wants to bring'}>{b.other_guests.map((email) => <a key={email} href={`mailto:${email}`} className="text-primary block break-all hover:underline">{email}</a>)}</Detail>}
