@@ -3,13 +3,12 @@ import Link from 'next/link'
 import { ChartColumn, Download } from 'lucide-react'
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty } from '@/components/ui/empty'
 import { PageHeader } from '@/components/ui/page-header'
 import { Segments } from '@/components/ui/segments'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { analyticsFor } from '@/lib/booking/analytics'
-import { RANGES, aheadText, byHour, byWeekday, comparedText, countText, countedSince, hoursText, lengthName, overTime, rateText, shareText, topFew, visitsCompare, type Range, type Ranked } from '@/lib/booking/analytics-view'
+import { RANGES, aheadText, byHour, byWeekday, comparedText, countText, countedSince, hoursText, lengthName, overTime, rateText, shareText, visitsCompare, type Range } from '@/lib/booking/analytics-view'
 import { bookingPath } from '@/lib/booking/links'
 import { formatCents } from '@/lib/booking/policy'
 import { sourceName } from '@/lib/booking/visit-source'
@@ -19,62 +18,11 @@ import { PLAN_PATH } from '@/lib/settings-paths'
 import { timeZoneLabel } from '@/lib/time-zones'
 import { cn } from '@/lib/utils'
 import { ColumnChart } from './column-chart'
+import { BarLine, RankedTable, Section, Stat, number } from './parts'
 import { Picker } from './picker'
 import { analyticsScope, type AnalyticsQuery } from './scope'
 
 export const metadata: Metadata = { title: 'Analytics' }
-
-const number = (n: number) => n.toLocaleString('en-US')
-
-/** One number, what it is, and a line that says more about it. */
-function Stat({ label, value, children }: { label: string; value: string; children?: React.ReactNode }) {
-  return (
-    <div className="bg-card grid content-start gap-1 rounded-xl border p-4 shadow-xs sm:p-5">
-      <dt className="text-muted-foreground text-sm">{label}</dt>
-      <dd className="grid gap-1">
-        <span className="text-2xl font-semibold tracking-tight">{value}</span>
-        {children && <span className="text-muted-foreground text-xs text-pretty">{children}</span>}
-      </dd>
-    </div>
-  )
-}
-
-function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle role="heading" aria-level={2}>{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
-  )
-}
-
-const BarLine = ({ of, most, muted }: { of: number; most: number; muted?: boolean }) => (
-  <span aria-hidden="true" className="block h-2"><span className={cn('block h-full rounded-r-[4px]', muted ? 'bg-muted-foreground/40' : 'bg-primary')} style={{ width: `${(of / Math.max(1, most)) * 100}%` }} /></span>
-)
-
-/** The most used or most booked, each with a bar for how it compares, and its numbers beside it. */
-function RankedTable({ rows, heading, numbers, most = 6 }: { rows: Ranked[]; heading: string; numbers: { name: string; of: (r: Ranked) => string }[]; /** How many rows, counting the last one that adds up the rest. */ most?: number }) {
-  const shown = topFew(rows, most)
-  const longest = Math.max(...shown.map((r) => r.n))
-  return (
-    <table className="w-full text-sm">
-      <thead className="text-muted-foreground">
-        <tr className="border-b"><th scope="col" className="w-full pb-2 text-left font-normal">{heading}</th>{numbers.map((n) => <th key={n.name} scope="col" className="pb-2 pl-4 text-right font-normal whitespace-nowrap">{n.name}</th>)}</tr>
-      </thead>
-      <tbody>
-        {shown.map((r) => (
-          <tr key={`${r.title}${r.rest ?? ''}`}>
-            <th scope="row" className={cn('py-2.5 text-left font-normal', r.rest && 'text-muted-foreground')}><span className="mb-1.5 block break-words">{r.title}</span><BarLine of={r.n} most={longest} muted={r.rest} /></th>
-            {numbers.map((n) => <td key={n.name} className="py-2.5 pl-4 text-right align-top font-medium tabular-nums">{n.of(r)}</td>)}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
 
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<AnalyticsQuery> }) {
   const { business, membership, personal, allowed } = await analyticsScope(await searchParams)

@@ -10,6 +10,11 @@ describe('where visitors come from (D-146)', () => {
     expect(from('', 'https://www.google.co.uk/search?q=private+words')).toBe('Google')
   })
 
+  it('knows our own “Powered by” links', () => {
+    expect([from('?ref=booking-page', 'https://www.schedulefa.st/ada'), from('?ref=embed', 'https://www.example-coach.com/'), from('?ref=other')]).toEqual(['a booking page', 'a booking page', null])
+    expect(sourceName(cleanSource('a booking page'))).toBe('A booking page')
+  })
+
   it('gives one name to places people come from in several ways', () => {
     expect(['https://l.instagram.com/', 'https://www.instagram.com/p/1'].map((r) => from('', r))).toEqual(['Instagram', 'Instagram'])
     expect(['ig', 'Instagram', 'https://t.co/x', 'lnkd.in', 'mail.google.com', 'notgoogle.com', 'x.com', 'netflix.com'].map(cleanSource)).toEqual(['Instagram', 'Instagram', null, 'LinkedIn', 'Gmail', 'notgoogle.com', 'X', 'netflix.com'])

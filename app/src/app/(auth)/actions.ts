@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { siteUrl } from '@/lib/env'
+import { noteSignUp } from '@/lib/company/visits'
 import { report } from '@/lib/report'
 import { RESET_PASSWORD_PATH, signedInRecently } from '@/lib/recent-sign-in'
 import { authCallbackUrl, emailLinkSchema, fieldErrors, newPasswordSchema, safeNext, signInSchema, signUpSchema, type FieldErrors } from '@/lib/validation'
@@ -55,6 +56,7 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
     report('Creating an account failed', error)
     return { message: error.status === 429 ? 'We can’t send your confirmation email right now. Continue with Google instead, or try again in an hour.' : 'We couldn’t create your account. Try again in a moment.', values }
   }
+  if (data.user) await noteSignUp(data.user.id)
   // With email confirmation on (recommended), there is no session until the link is clicked.
   if (!data.session) redirect(`/check-email?email=${encodeURIComponent(parsed.data.email)}`)
   redirect(next)

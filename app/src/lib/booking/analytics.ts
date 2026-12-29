@@ -34,6 +34,9 @@ export interface Analytics {
   people: { id: string; name: string; active: boolean; n: number; cancelled: number; minutes: number }[]
 }
 
+/** A booking (`b`) that has gone through, whether or not it was cancelled later. */
+export const wentThrough = sql`(b.status = 'confirmed' or (b.status = 'cancelled' and b.payment_status <> 'pending' and (not b.needs_approval or b.approved_at is not null)))`
+
 /**
  * An account's bookings added up (D-145), by when they were made. With `person`, only the ones they host, alone or
  * with others. With `type`, only that event type. This doesn't check who's asking: analyticsScope does.
@@ -46,7 +49,6 @@ export interface Analytics {
  */
 export async function analyticsFor({ businessId, person = null, type = null, period, timeZone }: { businessId: string; person?: string | null; type?: string | null; period: Period; timeZone: string }): Promise<Analytics> {
   const at = (d: Date) => sql`${d.toISOString()}::timestamptz`
-  const wentThrough = sql`(b.status = 'confirmed' or (b.status = 'cancelled' and b.payment_status <> 'pending' and (not b.needs_approval or b.approved_at is not null)))`
   const [row] = await adminDb().execute<{ result: Analytics }>(sql`
     with counted as materialized (
       select b.id, coalesce(b.session_id, b.id) as meeting, b.host_membership_id, b.booking_page_id, b.title, b.created_at, b.starts_at, b.ends_at, b.moves,

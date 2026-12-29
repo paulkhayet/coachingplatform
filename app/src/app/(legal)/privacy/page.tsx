@@ -51,6 +51,7 @@ export default function PrivacyPage() {
       <ul>
         <li><strong>Messages you send us</strong>, for example through the contact form: your name, email address and message.</li>
         <li><strong>Cookies:</strong> cookies that keep you signed in, remember which of your accounts is open, and let you see the booking you just made. If you choose light or dark mode, your browser remembers that too. We don’t use advertising or tracking cookies, and we don’t follow you across other websites, so “Do Not Track” signals change nothing here.</li>
+        <li><strong>Visits to our own pages:</strong> when you open our home or sign-up page without being signed in, we count the visit the same way as one to a booking page: when, the website or campaign that sent you, and whether you opened the sign-up page. If you make an account that day, we link it to the visit, so we know how people find us.</li>
         <li><strong>Technical information:</strong> standard server logs (such as IP address, browser type and the time of a request) used to run and secure the service. To limit spam, we count recent bookings and messages against a scrambled form of the sender’s IP address or email address, and delete those counts within about a day.</li>
       </ul>
 
@@ -58,6 +59,7 @@ export default function PrivacyPage() {
       <ul>
         <li>To provide the service: show booking pages, prevent double-booking, add bookings to calendars and create meeting links.</li>
         <li>To show hosts how many people visit their booking pages, where they come from and how many book.</li>
+        <li>To see how schedulefa.st is doing: how many people visit and sign up, how far they get in setting up their page, and how many bookings and purchases are made. For this we look at accounts and totals, not at who a guest is or what a booking is about.</li>
         <li>To send emails about bookings to hosts and guests: confirmations, reminders, changes, cancellations and links to book with.</li>
         <li>To send emails you need, such as confirming your email address, sign-in and password links, and warnings that a calendar has stopped working.</li>
         <li>To take payment for paid plans.</li>
@@ -132,7 +134,7 @@ export default function PrivacyPage() {
         their links stay on those bookings so your guests can still join. Stripe keeps payment records for as long as the law
         requires.
       </p>
-      <p>We keep counts of visits to booking pages for about two years, so hosts can compare one year with the next.</p>
+      <p>We keep counts of visits to booking pages and our own pages for about two years, to compare one year with the next.</p>
       <p>
         If you write to us, we keep your message so we can follow up, until it is no longer needed or you ask us to delete it. Deleting an
         account doesn’t delete messages sent through the contact form.
@@ -150,7 +152,7 @@ export default function PrivacyPage() {
       <ul>
         <li><strong>our agreement with you</strong>, to run your account, bookings and payments;</li>
         <li><strong>your consent</strong>, to connect Google Calendar or Zoom, which you can withdraw by disconnecting them;</li>
-        <li><strong>our legitimate interests</strong>, to keep the service secure, prevent spam, fix problems, answer messages, and count visits to booking pages for hosts;</li>
+        <li><strong>our legitimate interests</strong>, to keep the service secure, prevent spam, fix problems, answer messages, count visits to booking pages for hosts, and see how schedulefa.st is used;</li>
         <li><strong>the law</strong>, when it requires us to keep or disclose something.</li>
       </ul>
       <p>

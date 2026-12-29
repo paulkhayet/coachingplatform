@@ -1074,6 +1074,30 @@ export const pageVisits = pgTable(
 )
 
 /**
+ * People who opened our own home or sign-up page while signed out (D-147): one row for each person and day, counted the
+ * same way as `page_visits`. Server only. `visitor_key` is wiped after a day.
+ */
+export const siteVisits = pgTable(
+  'site_visits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    visitorKey: text('visitor_key'),
+    source: text('source'),
+    openedSignUp: boolean('opened_sign_up').notNull().default(false),
+    /** The account they made that day. Null when they didn't, or when we couldn't tell it was them. */
+    userId: uuid('user_id').references(() => authUsers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('site_visits_visitor_key').on(t.visitorKey),
+    index('site_visits_created_idx').on(t.createdAt),
+    index('site_visits_user_idx').on(t.userId).where(sql`${t.userId} is not null`),
+    index('site_visits_keys_idx').on(t.createdAt).where(sql`${t.visitorKey} is not null`),
+    check('site_visits_source_length', sql`char_length(${t.source}) between 1 and 60`),
+  ],
+)
+
+/**
  * Emails about bookings that couldn't be sent, waiting for the 15-minute job to try again (D-123). Server only.
  * `key` is the email's own key at Resend, so one that did get through isn't sent twice. `booking_state` is how the
  * booking was when it was written (see bookingState): once that has changed, the email is out of date.
@@ -1110,6 +1134,8 @@ export const contactRequests = pgTable(
     message: text('message'),
     plan: text('plan'),
     emailed: boolean('emailed').notNull().default(false),
+    /** When we marked it as answered (D-147). */
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

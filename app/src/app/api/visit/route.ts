@@ -1,9 +1,10 @@
 import { countVisit, visitedPage } from '@/lib/booking/visits'
+import { countSiteVisit } from '@/lib/company/visits'
 import { report } from '@/lib/report'
 import { visitorId } from '@/lib/workspace'
 
 /**
- * Booking pages tell us here when someone opens them or chooses a time (D-146). Anyone could send anything, so it takes
+ * Booking pages tell us here when someone opens them or chooses a time (D-146), and so do our own pages (D-147). Anyone could send anything, so it takes
  * only our own pages' word, has a limit for each address, and never says whether it counted.
  */
 export async function POST(request: Request) {
@@ -18,6 +19,15 @@ export async function POST(request: Request) {
     return done
   }
   const { business, page, choseTime, source } = said
+  if (said.site === true) {
+    try {
+      // Anyone signed in has an account already.
+      if (!(await visitorId())) await countSiteVisit({ source, signUp: said.signUp === true }, request.headers)
+    } catch (error) {
+      report('Counting a visit to our own site failed', error)
+    }
+    return done
+  }
   if (typeof business !== 'string' || (page !== null && typeof page !== 'string')) return done
   try {
     const where = await visitedPage(business, page)

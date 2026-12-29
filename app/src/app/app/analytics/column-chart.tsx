@@ -7,7 +7,9 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { countText, ticksFor, type Column } from '@/lib/booking/analytics-view'
 import { cn } from '@/lib/utils'
 
-export interface Series { name: string; one: 'booking' | 'visitor'; description?: string; columns: Column[] }
+export interface Series { name: string; one: string; description?: string; /** The values are dollars. */ money?: boolean; columns: Column[] }
+
+const amount = (n: number, money = false) => (money ? `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0 })}` : n.toLocaleString('en-US'))
 
 /**
  * How many there were each day, week or hour. Point at a column, tap it, or move along with the arrow keys to read it.
@@ -19,7 +21,7 @@ export function ColumnChart({ title, heading, series, tall = false }: { title: s
   const [table, setTable] = useState(false)
   const [which, setWhich] = useState(0)
   const titleId = useId()
-  const { columns, one, description } = series[which]
+  const { columns, one, description, money = false } = series[which]
   const ticks = ticksFor(Math.max(0, ...columns.map((c) => c.value)))
   const top = ticks[ticks.length - 1]
   const shown = active === null ? null : columns[active]
@@ -62,7 +64,7 @@ export function ColumnChart({ title, heading, series, tall = false }: { title: s
                 {columns.map((c, i) => (
                   <tr key={c.label}>
                     <th scope="row" className="py-2 text-left font-normal">{c.label}</th>
-                    {series.map((s) => <td key={s.name} className="py-2 pl-3 text-right tabular-nums">{s.columns[i].value.toLocaleString('en-US')}{s.columns[i].note && <span className="text-muted-foreground"> ({s.columns[i].note})</span>}</td>)}
+                    {series.map((s) => <td key={s.name} className="py-2 pl-3 text-right tabular-nums">{amount(s.columns[i].value, s.money)}{s.columns[i].note && <span className="text-muted-foreground"> ({s.columns[i].note})</span>}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -70,8 +72,8 @@ export function ColumnChart({ title, heading, series, tall = false }: { title: s
           </div>
         ) : (
           <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5">
-            <div aria-hidden="true" className={cn('text-muted-foreground relative w-8 text-right text-xs tabular-nums', tall ? 'h-52' : 'h-40')}>
-              {ticks.map((t) => <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>{t.toLocaleString('en-US')}</span>)}
+            <div aria-hidden="true" className={cn('text-muted-foreground relative text-right text-xs tabular-nums', money ? 'w-11' : 'w-8', tall ? 'h-52' : 'h-40')}>
+              {ticks.map((t) => <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>{amount(t, money)}</span>)}
             </div>
             <div
               tabIndex={0} role="group" aria-labelledby={titleId} aria-roledescription="chart"
@@ -91,7 +93,7 @@ export function ColumnChart({ title, heading, series, tall = false }: { title: s
                   role="status" className="bg-foreground text-background pointer-events-none absolute z-10 grid w-max max-w-52 gap-0.5 rounded-md px-3 py-2 text-xs"
                   style={{ bottom: `calc(${(shown.value / top) * 100}% + 8px)`, left: `${middle}%`, transform: `translateX(-${middle}%)`, ...(shown.value / top > 0.7 ? { bottom: 'auto', top: '-8px' } : {}) }}
                 >
-                  <span className="text-sm font-semibold">{countText(shown.value, one)}</span>
+                  <span className="text-sm font-semibold">{money ? amount(shown.value, true) : countText(shown.value, one)}</span>
                   <span className="opacity-75">{shown.label}</span>
                   {shown.note && <span className="opacity-75">{shown.note}</span>}
                 </div>

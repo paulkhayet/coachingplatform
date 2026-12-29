@@ -32,7 +32,10 @@ export const sourceName = (source: string | null) => (source === null ? 'Direct 
 
 /** The campaign in the link (`utm_source`), or else the website it was on. Null for our own pages and when there's no telling. */
 export function sourceFrom(search: string, referrer: string, ourHost: string): string | null {
-  const tagged = cleanSource(new URLSearchParams(search).get('utm_source'))
+  const said = new URLSearchParams(search)
+  // Our own "Powered by" links, on booking pages and the ones other websites show.
+  if (['booking-page', 'embed'].includes(said.get('ref') ?? '')) return 'a booking page'
+  const tagged = cleanSource(said.get('utm_source'))
   if (tagged) return tagged
   if (!URL.canParse(referrer)) return null
   const { hostname } = new URL(referrer)

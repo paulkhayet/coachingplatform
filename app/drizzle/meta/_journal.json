@@ -421,6 +421,13 @@
       "when": 1798570423140,
       "tag": "0059_page_visits",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798571597846,
+      "tag": "0060_company",
+      "breakpoints": true
     }
   ]
 }

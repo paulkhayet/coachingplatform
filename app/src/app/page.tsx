@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
+import { CountSiteVisit } from '@/components/booking/count-visit'
 import { LandingPage } from '@/components/landing/landing-page'
 import { homeUrl, isSupabaseConfigured } from '@/lib/env'
 import { getUser } from '@/lib/workspace'
@@ -29,6 +30,7 @@ export default async function Home() {
     <>
       {/* Here rather than in `metadata`, which can arrive after the head. */}
       <meta name="zoom-domain-verification" content={ZOOM_DOMAIN} />
+      <CountSiteVisit />
       <LandingPage />
     </>
   )

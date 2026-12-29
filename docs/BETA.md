@@ -99,4 +99,4 @@ Ask about what they did, not whether they like it. Let silences last.
 - **Setup is the problem:** fix the step where most people stopped, then ask four new people.
 - **They set up but don't use it:** the calls matter more than new features. Find out what they did instead.
 
-Claude can count sign-ups, connected calendars and bookings from others at any point, without reading what's in them.
+The Company page (`/app/company`, D-147) shows how many set up, had their link opened and got a booking from a guest, and how far each person has got.

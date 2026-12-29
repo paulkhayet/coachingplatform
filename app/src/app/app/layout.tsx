@@ -3,7 +3,8 @@ import { workspacePlan } from '@/lib/billing/server'
 import { isStripeConfigured } from '@/lib/stripe/server'
 import { Logo } from '@/components/brand'
 import { Avatar } from '@/components/ui/avatar'
-import { requireWorkspace } from '@/lib/workspace'
+import { runsCompany } from '@/lib/company/access'
+import { getUser, requireWorkspace } from '@/lib/workspace'
 import { profilePhotoUrl } from '@/lib/profile-photo'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { bookingPath } from '@/lib/booking/links'
@@ -16,6 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { user, membership, business, workspaces } = await requireWorkspace()
   const [photo, plan] = await Promise.all([profilePhotoUrl(user.avatarPath), workspacePlan(business.id)])
   const personal = business.kind === 'personal'
+  const company = runsCompany(await getUser())
   const showUpgrade = membership.role === 'owner' && plan.plan === 'free' && isStripeConfigured
   // Someone with just their personal account has nothing to switch between: show their link instead.
   const identity = personal && workspaces.length === 1 ? (
@@ -35,7 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <aside className="bg-sidebar border-sidebar-border sticky top-0 hidden h-svh w-60 shrink-0 flex-col overflow-y-auto border-r p-3 md:flex">
         <div className="mb-4 px-1.5 pt-1.5"><Logo /></div>
         {identity}
-        <div className="mt-5 flex-1"><Nav team={!personal} /></div>
+        <div className="mt-5 flex-1"><Nav team={!personal} company={company} /></div>
         {showUpgrade && <UpgradeLink label={personal ? 'Get Pro' : 'Get Team'} />}
         <SettingsLink />
         <div className="mt-2 border-t pt-2">
@@ -53,7 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <header className="bg-background/90 sticky top-0 z-20 flex h-14 items-center border-b px-3 backdrop-blur md:hidden">{identity}</header>
         {/* Phones keep room for the bar at the bottom. */}
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-24 md:px-8 md:py-8">{children}</main>
-        <TabBar team={!personal} />
+        <TabBar team={!personal} company={company} />
       </div>
     </div>
   )

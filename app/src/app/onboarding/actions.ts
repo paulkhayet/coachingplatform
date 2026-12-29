@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { linkProblem } from '@/lib/booking/link-check'
 import { switchReadyMadeToMeet } from '@/lib/booking/server'
 import { meetForHost } from '@/lib/google/server'
+import { noteSignUp } from '@/lib/company/visits'
 import { report } from '@/lib/report'
 import { BUSINESS_COOKIE, getUser } from '@/lib/workspace'
 import { createClient } from '@/lib/supabase/server'
@@ -59,6 +60,7 @@ export async function createPersonalAccount(_prev: OnboardingState, formData: Fo
   if (!existing && (await meetForHost({ id: user.id, email: user.email ?? '' })).connected) {
     await switchReadyMadeToMeet(user.id).catch((error) => report('Switching to Google Meet failed', error))
   }
+  await noteSignUp(user.id)
   await openWorkspace(id)
   redirect('/onboarding/ready')
 }
@@ -76,6 +78,8 @@ export async function createBusiness(_prev: OnboardingState, formData: FormData)
     if (error.code === '42501') redirect('/sign-in?next=/onboarding')
     return { message: 'We couldn’t create your business. Try again in a moment.', values: raw }
   }
+  const user = await getUser()
+  if (user) await noteSignUp(user.id)
   if (typeof businessId === 'string') await openWorkspace(businessId)
   redirect('/app')
 }

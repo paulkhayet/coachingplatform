@@ -27,6 +27,7 @@ CREATE TABLE auth.users (
   updated_at timestamptz,
   confirmation_token text,
   recovery_token text,
+  email_confirmed_at timestamptz,
   email_change text,
   email_change_token_new text
 );

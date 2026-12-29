@@ -6,24 +6,35 @@ import { sourceFrom } from '@/lib/booking/visit-source'
 /** Where they came from, worked out once: going from one of our pages to the next doesn't change it. */
 let source: string | null | undefined
 
-/** Tells us someone opened a booking page, or chose a time on it (D-146). Saves nothing in their browser. */
-export function countVisit(business: string, page: string | null, choseTime = false) {
+/** Saves nothing in their browser, and it doesn't matter to them whether it works. */
+function tell(what: Record<string, unknown>) {
   if (source === undefined) source = sourceFrom(location.search, document.referrer, location.hostname)
-  // It doesn't matter to them whether this works.
-  fetch('/api/visit', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ business, page, choseTime, source }) }).catch(() => {})
+  fetch('/api/visit', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...what, source }) }).catch(() => {})
 }
 
-/** Counts a visit once the page is really looked at, so ones a browser loads ahead of time don't count. */
-export function CountVisit({ business, page }: { business: string; page: string | null }) {
-  useEffect(() => {
-    const count = () => {
-      if (document.visibilityState !== 'visible') return
-      document.removeEventListener('visibilitychange', count)
-      countVisit(business, page)
-    }
-    document.addEventListener('visibilitychange', count)
+/** Tells us someone opened a booking page, or chose a time on it (D-146). */
+export const countVisit = (business: string, page: string | null, choseTime = false) => tell({ business, page, choseTime })
+
+/** Runs once the page is really looked at, so ones a browser loads ahead of time don't count. */
+function whenSeen(count: () => void) {
+  const check = () => {
+    if (document.visibilityState !== 'visible') return
+    document.removeEventListener('visibilitychange', check)
     count()
-    return () => document.removeEventListener('visibilitychange', count)
-  }, [business, page])
+  }
+  document.addEventListener('visibilitychange', check)
+  check()
+  return () => document.removeEventListener('visibilitychange', check)
+}
+
+/** Counts a visit to a booking page. */
+export function CountVisit({ business, page }: { business: string; page: string | null }) {
+  useEffect(() => whenSeen(() => countVisit(business, page)), [business, page])
+  return null
+}
+
+/** Counts a visit to our own home page, or the page for signing up (D-147). */
+export function CountSiteVisit({ signUp = false }: { signUp?: boolean }) {
+  useEffect(() => whenSeen(() => tell({ site: true, signUp })), [signUp])
   return null
 }
