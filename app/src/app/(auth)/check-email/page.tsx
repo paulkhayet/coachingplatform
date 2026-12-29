@@ -24,7 +24,7 @@ export default async function CheckEmailPage({ searchParams }: { searchParams: P
   return (
     <SiteCard className="text-sm">
       <StatusHeader icon={MailCheck} tone="waiting" title="Check your email">{before} {email ? <strong className="text-foreground font-medium">{email}</strong> : 'your email'}{after}</StatusHeader>
-      <p className="text-muted-foreground text-center text-pretty">Nothing after a few minutes? Look in your spam folder{known ? <>, or <Link href={retry} className={linkClass}>try again</Link></> : ''}.</p>
+      <p className="text-muted-foreground text-center text-pretty">Nothing after a few minutes? Look in your spam folder, and mark it “not spam” so the next ones reach you.{known && <> Or <Link href={retry} className={linkClass}>try again</Link>.</>}</p>
       {!known && email && <ResendForm email={email} />}
       <div className="text-muted-foreground grid gap-1 text-center">
         {known ? <p><Link href="/sign-in" className={linkClass}>Back to sign in</Link></p> : (

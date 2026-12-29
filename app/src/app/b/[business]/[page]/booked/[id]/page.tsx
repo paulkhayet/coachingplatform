@@ -12,6 +12,7 @@ import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { KEEPS_FAILING, report } from '@/lib/report'
+import { CHECK_SPAM } from '@/lib/site'
 
 export const metadata: Metadata = { title: 'Your booking' }
 export const dynamic = 'force-dynamic'
@@ -69,7 +70,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
     return (
       <GuestCard>
         <StatusHeader icon={justPaid ? CircleCheck : Mail} tone={justPaid ? 'success' : 'waiting'} title={justPaid ? 'Payment received. You’re booked' : 'Check your email'}>
-          To keep bookings private, the details are only in the email we sent you. The link in it lets you {booking.sessionId ? 'cancel your place' : booking.needsApproval ? 'cancel' : 'reschedule or cancel'}.
+          To keep bookings private, the details are only in the email we sent you. The link in it lets you {booking.sessionId ? 'cancel your place' : booking.needsApproval ? 'cancel' : 'reschedule or cancel'}. {CHECK_SPAM}
         </StatusHeader>
         {back}
       </GuestCard>
@@ -83,7 +84,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
       <div className="grid grid-cols-1 gap-6">
         <GuestCard>
           <StatusHeader icon={accepted ? CircleCheck : Clock} tone={accepted ? 'success' : 'waiting'} title={accepted ? 'Your request was accepted' : 'Request sent'}>
-            {what} {accepted ? `Pay ${price} to confirm it.` : `We’ve emailed the details to ${booking.guestEmail}.`}
+            {what} {accepted ? `Pay ${price} to confirm it.` : `We’ve emailed the details to ${booking.guestEmail}. ${CHECK_SPAM}`}
           </StatusHeader>
           {accepted
             ? <Button asChild size="lg" className="sm:justify-self-center"><a href={manageUrl(booking.id)}>Go to payment</a></Button>
@@ -102,7 +103,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
       <GuestCard>
         {cancelled
           ? <StatusHeader icon={CalendarX2} title="This booking was cancelled">{booking.title} with {view.business.name} was cancelled.</StatusHeader>
-          : <StatusHeader icon={CircleCheck} tone="success" title="You’re booked">{what} A confirmation is on its way to {booking.guestEmail}.</StatusHeader>}
+          : <StatusHeader icon={CircleCheck} tone="success" title="You’re booked">{what} A confirmation is on its way to {booking.guestEmail}. {CHECK_SPAM}</StatusHeader>}
         {cancelled
           ? <Details><LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />{note}</Details>
           : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} cancelOnly={cancelOnlyFor(booking)} note={note} />}

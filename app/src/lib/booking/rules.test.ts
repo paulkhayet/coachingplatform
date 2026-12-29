@@ -150,7 +150,7 @@ describe('emails', () => {
     expect(html).toContain('>NOV</td>')
     expect(html).toContain('>Monday, November 9, 2026</p>')
     expect(html).toContain('>10:00 AM – 10:30 AM PST</p>')
-    expect(html).toMatch(/opacity:0;[^>]*>Monday, November 9, 2026, 10:00 AM/)
+    expect(html).toMatch(/display:none;[^>]*>Monday, November 9, 2026, 10:00 AM/)
     // Once, not again in the list under it.
     expect(html).not.toContain('>When</td>')
     expect(text).toContain('When: Monday, November 9, 2026, 10:00 AM – 10:30 AM PST')

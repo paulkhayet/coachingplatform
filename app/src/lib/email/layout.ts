@@ -101,8 +101,9 @@ export function letterHtml({ heading, paragraphs, details = [], action, also, fo
 
   const button = action?.quiet ? { back: LIGHT.card, text: LIGHT.text, edge: '#d3d6dc' } : { back: light.fill, text: light.on, edge: light.fill }
 
-  // What the inbox shows after the subject: when it is, or how the message starts.
-  const preview = time ? time[1] : (paragraphs[0] ?? heading)
+  // What the inbox shows after the subject. It's how the message starts, unless there's a time, which matters more. That's
+  // the one thing here nobody sees in the message itself: spam filters distrust hidden text, so keep it short (D-148).
+  const preview = time ? `<div style="display:none;max-height:0;overflow:hidden">${esc(time[1])}</div>\n` : ''
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(heading)}</title><style>
 :root{color-scheme:light dark;supported-color-schemes:light dark}
@@ -110,8 +111,7 @@ export function letterHtml({ heading, paragraphs, details = [], action, also, fo
 @media (prefers-color-scheme:dark){.page{background:${DARK.page}!important}.card{background:${DARK.card}!important}.card,.ln{border-color:${DARK.line}!important}.tx{color:${DARK.text}!important}.qt{color:${DARK.quiet}!important}.lk{color:${dark.text}!important}.fill{background:${dark.fill}!important;color:${dark.on}!important}.fill{border-color:${dark.fill}!important}.fill a{color:${dark.on}!important}.quiet{background:${DARK.card}!important;border-color:#43464f!important}.quiet a{color:${DARK.text}!important}.logo{background:#ffffff!important;border-radius:8px!important;padding:6px!important}}
 @media (max-width:600px) and (prefers-color-scheme:dark){.page,.card{background:${DARK.card}!important}}
 </style></head><body class="page" bgcolor="${LIGHT.page}" style="margin:0;padding:0;background:${LIGHT.page};color:${LIGHT.text};${FONT};-webkit-text-size-adjust:100%">
-<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:${LIGHT.page}">${esc(preview)}${'&#847;&zwnj;&nbsp;'.repeat(60)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="page" bgcolor="${LIGHT.page}" style="background:${LIGHT.page};${FONT}"><tr><td align="center" class="out" style="padding:32px 16px">
+${preview}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="page" bgcolor="${LIGHT.page}" style="background:${LIGHT.page};${FONT}"><tr><td align="center" class="out" style="padding:32px 16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;text-align:left">
 <tr><td class="card" bgcolor="${LIGHT.card}" style="background:${LIGHT.card};border:1px solid ${LIGHT.line};border-radius:14px;padding:32px;${FONT}">
 ${from}

@@ -73,7 +73,7 @@ function InviteLink({ url, emailed }: { url: string; emailed?: boolean }) {
         <Input readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="Invitation link" className="font-mono text-xs" />
         <Button type="button" variant="outline" onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy link'}</Button>
       </div>
-      <p className="text-muted-foreground text-xs">{emailed ? 'You can also share this link yourself. ' : ''}It works once, only for that email address, and expires in 14 days.</p>
+      <p className="text-muted-foreground text-xs">{emailed ? 'If they can’t find the email, ask them to check spam, or send them this link yourself. ' : ''}It works once, only for that email address, and expires in 14 days.</p>
     </div>
   )
 }

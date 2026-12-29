@@ -19,6 +19,7 @@ import { SlotsLoading, useGuestTimezone } from '@/components/booking/time-grid'
 import { MAX_OTHERS } from '@/lib/booking/others'
 import type { Prefill } from '@/lib/booking/prefill'
 import { timeRange } from '@/lib/booking/when'
+import { CHECK_SPAM } from '@/lib/site'
 import { guestZoneLabel, timeZoneLabel, US_TIME_ZONES, WORLD_ZONES } from '@/lib/time-zones'
 import { cn } from '@/lib/utils'
 import type { BookingQuestion } from '@/db/schema'
@@ -145,12 +146,12 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
     }>
       {state.booked?.request ? (
         <div className="mx-auto grid max-w-md gap-6 text-sm" role="status">
-          <StatusHeader as="h2" icon={Clock} tone="waiting" title="Request sent">{state.booked.booking.title} with {state.booked.hostName}. We’ve emailed the details to {state.booked.email}.</StatusHeader>
+          <StatusHeader as="h2" icon={Clock} tone="waiting" title="Request sent">{state.booked.booking.title} with {state.booked.hostName}. We’ve emailed the details to {state.booked.email}. {CHECK_SPAM}</StatusHeader>
           <RequestDetails {...state.booked} request={state.booked.request} embedded />
         </div>
       ) : state.booked ? (
         <div className="mx-auto grid max-w-md gap-6 text-sm" role="status">
-          <StatusHeader as="h2" icon={CircleCheck} tone="success" title="You’re booked">{state.booked.booking.title} with {state.booked.hostName}. A confirmation is on its way to {state.booked.email}.</StatusHeader>
+          <StatusHeader as="h2" icon={CircleCheck} tone="success" title="You’re booked">{state.booked.booking.title} with {state.booked.hostName}. A confirmation is on its way to {state.booked.email}. {CHECK_SPAM}</StatusHeader>
           <BookedDetails {...state.booked} embedded />
         </div>
       ) : state.payUrl ? (

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => { process.env.RESEND_API_KEY = 'test-key' })
 import type { Booking } from '@/db/schema'
+import { CONTACT_EMAIL, EMAIL_SENDER } from '@/lib/site'
 import { deliverEmail, sendEmail } from './server'
 
 const keepUnsent = vi.hoisted(() => vi.fn())
@@ -35,6 +36,16 @@ describe('sending email (D-079)', () => {
     resend.mockRejectedValueOnce(new Error('offline'))
     answers(200)
     expect(await deliver({ idempotencyKey: 'k' })).toBe('sent')
+  })
+
+  it('comes from an address people can write to, and a reply always reaches somebody (D-148)', async () => {
+    answers(200, 200)
+    await deliver({ replyTo: 'ana@example.com' })
+    await deliver({ replyTo: null })
+    const sent = resend.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    expect(sent.map((email) => email.reply_to)).toEqual(['ana@example.com', CONTACT_EMAIL])
+    expect(sent[0].from).toBe(`schedulefa.st <${EMAIL_SENDER}>`)
+    expect(EMAIL_SENDER).not.toMatch(/no-?reply/)
   })
 
   it('gives up after three tries, so it can be tried later', async () => {

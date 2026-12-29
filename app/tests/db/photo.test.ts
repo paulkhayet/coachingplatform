@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
 import { afterConfirmed } from '@/lib/booking/server'
+import { GET as getLogo } from '@/app/api/logo/[id]/route'
 import { GET } from '@/app/api/photo/[id]/route'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
@@ -77,9 +78,10 @@ describe.skipIf(!DB_URL)('photos in emails', () => {
     expect(html).toContain('>Ana Lima</p>')
   })
 
-  it('still shows a business its logo, never a person’s photo', async () => {
+  it('still shows a business its logo, from our own address and never a person’s photo (D-148)', async () => {
     const html = await confirmation(studio)
-    expect(html).toContain(`business-logos/${studio}/logo.png`)
+    expect(html).toContain(`/api/logo/${studio}?v=logo.png"`)
+    expect(html).not.toContain('business-logos')
     expect(html).not.toContain('/api/photo/')
   })
 
@@ -93,6 +95,31 @@ describe.skipIf(!DB_URL)('photos in emails', () => {
     await sql`UPDATE public.profiles SET avatar_path = ${next} WHERE id = ${ana}`
     expect((await get(home)).status).toBe(200)
     expect(outside.asked.at(-1)).toBe(`profile-photos/${next}`)
+  })
+
+  it('answers with a business’s logo, and never one a personal account has left (D-148)', async () => {
+    const storage = vi.fn(async (_url: string) => new Response(new Uint8Array(PNG)))
+    vi.stubGlobal('fetch', storage)
+    try {
+      const logo = (id: string) => getLogo(new Request('https://example.com'), { params: Promise.resolve({ id }) })
+      const res = await logo(studio)
+      expect([res.status, res.headers.get('content-type'), res.headers.get('cache-control')]).toEqual([200, 'image/png', 'public, max-age=300, s-maxage=300'])
+      expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
+      expect(storage.mock.calls[0][0]).toContain(`/business-logos/${studio}/logo.png`)
+      storage.mockClear()
+      for (const id of [home, ana, '00000000-0000-4000-8000-000000000000', 'nonsense', `${studio}'`]) expect((await logo(id)).status).toBe(404)
+      expect(storage).not.toHaveBeenCalled()
+      storage.mockResolvedValueOnce(new Response('<script>alert(1)</script>'))
+      expect((await logo(studio)).status).toBe(404)
+      storage.mockResolvedValueOnce(new Response('gone', { status: 400 }))
+      expect((await logo(studio)).status).toBe(404)
+      storage.mockRejectedValueOnce(new Error('offline'))
+      expect((await logo(studio)).status).toBe(404)
+      await sql`UPDATE public.businesses SET logo_path = NULL WHERE id = ${studio}`
+      expect((await logo(studio)).status).toBe(404)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('has nothing for a business, a stranger’s guess, no photo, or a file that isn’t a picture', async () => {
