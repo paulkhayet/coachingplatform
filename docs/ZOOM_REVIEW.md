@@ -14,7 +14,7 @@ Until Zoom approves schedulefa.st, only the Zoom account that owns the app can c
 | Production details in Vercel | Done on 2026-12-28 |
 | Tried with a real Zoom account | Done on 2026-12-28, on the live site: booking, rescheduling, cancelling, a real call with the waiting room, removing the app in Zoom and connecting again |
 | Reviewers' account | Made on 2026-12-28, with a free Pro license |
-| Submit | Open again since December 28, 2026 |
+| Submit | Done. In functional review since 2026-12-29. Zoom says reviews are taking longer than usual |
 
 ## Steps
 
@@ -28,8 +28,10 @@ Until Zoom approves schedulefa.st, only the Zoom account that owns the app can c
 4. **Paul: make the reviewers' account.** Sign up on the live site with an address you can open, such as your own with `+zoom` before the @, and a password used nowhere else. It needs Pro. Add the address to `ZOOM_TESTERS` in Vercel and redeploy.
 5. **Try it on the live site with your own Zoom account.** Done on 2026-12-28. In Zoom, Beta Test → Add App Now adds the Production app to your account without a review. Then follow the test plan below.
 6. **Verify the domain** `schedulefa.st`, with the `zoom-domain-verification` tag on the home page (`app/src/app/page.tsx`).
-7. **Submit.** Paul reads and accepts Zoom's developer agreement.
+7. **Submit.** Done by Paul. Paul reads and accepts Zoom's developer agreement each time.
 8. **Regenerate the Development secret token** (Development → Access), once step 3 is done.
+
+While it's in review, keep the reviewers' account, its password and Pro as they are, keep its address in `ZOOM_TESTERS`, and don't change the app's Production pages on Zoom.
 
 Watch for Zoom's notes: they appear in a speech bubble on the app's page. Answering one means submitting again. Many apps need more than one round.
 

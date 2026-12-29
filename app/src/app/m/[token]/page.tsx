@@ -13,6 +13,7 @@ import { clientLinkUrl } from '@/lib/booking/client-links'
 import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor, guestMeetingDetail } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange, refundOnCancel } from '@/lib/booking/policy'
+import { KEEPS_FAILING, report } from '@/lib/report'
 import { LocalMoment, LocalTime } from '@/components/booking/local-time'
 import { cancelAsGuest, payAsGuest, rescheduleAsGuest } from './actions'
 import { ManageActions, PayForm } from './forms'
@@ -29,7 +30,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
     try {
       await syncCheckout(id, session_id)
     } catch (error) {
-      console.error('Checking the Checkout session failed', error)
+      report('Checking the Checkout session failed', error, KEEPS_FAILING)
     }
   }
   const view = await bookingView(id)

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { bookingRows, type ExportRow } from '@/lib/booking/export'
 import { csv } from '@/lib/csv'
+import { report } from '@/lib/report'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 
@@ -19,7 +20,7 @@ export async function GET() {
       .eq('business_id', business.id).is('main_booking_id', null).is('places', null).in('status', ['confirmed', 'cancelled'])
       .order('starts_at').order('id').range(all.length, all.length + BATCH - 1).returns<ExportRow[]>()
     if (error) {
-      console.error('Exporting bookings failed', error)
+      report('Exporting bookings failed', error)
       return new NextResponse('We couldn’t prepare your bookings. Go back and try again.', { status: 500 })
     }
     batch = data

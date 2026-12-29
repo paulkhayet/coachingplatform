@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { report } from '@/lib/report'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManagePayments } from '@/lib/roles'
 import { isStripeConfigured } from '@/lib/stripe/server'
@@ -18,7 +19,7 @@ export async function GET() {
   try {
     url = await createOnboardingLink(account.stripeAccountId)
   } catch (error) {
-    console.error('Stripe onboarding link failed', error)
+    report('Stripe onboarding link failed', error)
     redirect(`${PAYMENTS_PATH}?error=stripe`)
   }
   redirect(url)

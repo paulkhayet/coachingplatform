@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Video } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { report } from '@/lib/report'
 import { PLAN_PATH, ZOOM_HELP_PATH } from '@/lib/settings-paths'
 import { getZoomConnection, isZoomConfigured } from '@/lib/zoom/server'
 import { disconnectZoomAction } from './actions'
@@ -27,7 +28,7 @@ export async function ZoomCard({ userId, outcome, available, upgradeTo }: { user
   try {
     if (isZoomConfigured) connection = await getZoomConnection(userId)
   } catch (error) {
-    console.error('Looking up the Zoom connection failed', error)
+    report('Looking up the Zoom connection failed', error)
     failed = true
   }
   return (

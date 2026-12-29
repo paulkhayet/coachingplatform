@@ -1,4 +1,5 @@
 import type Stripe from 'stripe'
+import { report } from '@/lib/report'
 import { isStripeConfigured, stripe, webhookSecrets } from '@/lib/stripe/server'
 import { processStripeEvent } from '@/lib/stripe/events'
 
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
     return Response.json({ received: true, duplicate: !processed })
   } catch (error) {
     // A 500 makes Stripe retry later; nothing was recorded, so the retry is processed in full.
-    console.error(`Stripe event ${event.id} (${event.type}) failed`, error)
+    report(`Stripe event ${event.id} (${event.type}) failed`, error)
     return new Response('Event processing failed', { status: 500 })
   }
 }

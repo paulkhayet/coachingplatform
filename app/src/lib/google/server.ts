@@ -7,6 +7,7 @@ import { reconnectCalendarEmail } from '@/lib/booking/emails'
 import { sendEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
 import { openTo } from '@/lib/open-to'
+import { report } from '@/lib/report'
 import { INTEGRATIONS_PATH } from '@/lib/settings-paths'
 
 // Server-side Google Calendar access. A connection belongs to a person and serves every business they
@@ -133,7 +134,7 @@ export async function lookupConnection(userId: string): Promise<{ connection?: A
   try {
     return { connection: await getConnection(userId), failed: false }
   } catch (error) {
-    console.error('Looking up the Google Calendar connection failed', error)
+    report('Looking up the Google Calendar connection failed', error)
     return { failed: true }
   }
 }

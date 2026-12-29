@@ -34,24 +34,33 @@ export const LIMITS = {
   /** Reminders a host sends themselves to see what guests get (D-141). */
   testEmailsPerPerson: { max: 20, seconds: DAY },
   contactPerAddress: { max: 5, seconds: HOUR },
+  /** Emails to us when something fails (D-143): one for each problem in this time, and so many a day in all. */
+  sameProblem: { max: 1, seconds: 6 * HOUR },
+  alertsPerDay: { max: 20, seconds: DAY },
+  /** Crashes that browsers tell us about, which could be made up. */
+  crashesPerAddress: { max: 3, seconds: HOUR },
+  crashesPerDay: { max: 5, seconds: DAY },
 } as const
 
 export type Limit = keyof typeof LIMITS
 
 /** Counts one use, or several, and says whether it's still allowed. The count and the check are one step, so uses at the same moment can't slip past. */
-export async function allow(limit: Limit, who: string, db: AdminDb = adminDb(), uses = 1): Promise<boolean> {
-  const { max, seconds } = LIMITS[limit]
+export const allow = async (limit: Limit, who: string, db: AdminDb = adminDb(), more = 1): Promise<boolean> => (await uses(limit, who, db, more)) <= LIMITS[limit].max
+
+/** Counts one use, or several, and says how many there have been in this limit's time. */
+export async function uses(limit: Limit, who: string, db: AdminDb = adminDb(), more = 1): Promise<number> {
+  const { seconds } = LIMITS[limit]
   const over = sql`${rateLimits.resetsAt} <= now()`
   const next = sql`now() + ${seconds} * interval '1 second'`
   const [row] = await db
     .insert(rateLimits)
-    .values({ key: `${limit}:${scramble(who)}`, hits: uses, resetsAt: next })
+    .values({ key: `${limit}:${scramble(who)}`, hits: more, resetsAt: next })
     .onConflictDoUpdate({
       target: rateLimits.key,
-      set: { hits: sql`case when ${over} then ${uses}::int else ${rateLimits.hits} + ${uses}::int end`, resetsAt: sql`case when ${over} then ${next} else ${rateLimits.resetsAt} end` },
+      set: { hits: sql`case when ${over} then ${more}::int else ${rateLimits.hits} + ${more}::int end`, resetsAt: sql`case when ${over} then ${next} else ${rateLimits.resetsAt} end` },
     })
     .returning({ hits: rateLimits.hits })
-  return row.hits <= max
+  return row.hits
 }
 
 /** Deletes counts that have run out. Called on the reminder schedule. */

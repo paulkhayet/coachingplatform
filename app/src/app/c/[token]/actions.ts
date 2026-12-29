@@ -7,6 +7,7 @@ import { REASONS, readGuestForm } from '@/lib/booking/guest-form'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { bookCall, clientLinkPage, type BookResult } from '@/lib/booking/server'
 import { allow } from '@/lib/rate-limit'
+import { report } from '@/lib/report'
 
 /** Books one session with a client link (D-137). The signed token is the only credential, and says who it's for. */
 export async function bookWithClientLink(token: string, _prev: GuestBookingState, formData: FormData): Promise<GuestBookingState> {
@@ -30,7 +31,7 @@ export async function bookWithClientLink(token: string, _prev: GuestBookingState
     for (const other of others) if (!(await allow('bookingsPerEmail', other))) return { errors: { others: `We can’t invite ${other} to any more bookings today. Book without them and tell them the time yourself.` }, values }
     result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers, others, clientLinkId: link.id })
   } catch (error) {
-    console.error('Booking with a client link failed', error)
+    report('Booking with a client link failed', error)
     return { message: 'Something went wrong with your booking. Please try again.', values }
   }
   if (!result.ok) return { message: REASONS[result.reason], taken: result.reason === 'taken' || result.reason === 'sessions', values }

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { clientLink, clientLinkIdFromToken, comingUpOn, isOver, lastDayOf, lastPhone } from '@/lib/booking/client-links'
 import { clientLinkPage, manageUrl, releaseHold, syncCheckout } from '@/lib/booking/server'
 import { leftText } from '@/lib/booking/sessions-left'
+import { KEEPS_FAILING, report } from '@/lib/report'
 import { bookWithClientLink } from './actions'
 
 export const metadata: Metadata = { title: 'Book your sessions', robots: { index: false } }
@@ -29,7 +30,7 @@ export default async function ClientLinkPage({ params, searchParams }: { params:
     try {
       await syncCheckout(booked, session_id)
     } catch (error) {
-      console.error('Checking the Checkout session failed', error)
+      report('Checking the Checkout session failed', error, KEEPS_FAILING)
     }
   }
   const unpaid = payment === 'cancelled'

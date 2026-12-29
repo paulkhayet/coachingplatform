@@ -2,6 +2,7 @@ import 'server-only'
 import { adminDb } from '@/db/server'
 import { unsentEmails, type Booking } from '@/db/schema'
 import type { EmailMessage } from '@/lib/booking/emails'
+import { report } from '@/lib/report'
 
 // Emails about a booking that couldn't be sent (D-123): Resend was down, or our plan's limit was reached. They're
 // kept here, and the 15-minute job sends them (sendUnsentEmails).
@@ -19,6 +20,6 @@ export async function keepUnsent(to: string, message: EmailMessage, { key, reply
   try {
     await adminDb().insert(unsentEmails).values({ key, businessId: booking.businessId, bookingId: booking.id, bookingState: bookingState(booking), recipient: to, replyTo, message }).onConflictDoNothing()
   } catch (error) {
-    console.error('Keeping an unsent email failed', error)
+    report('Keeping an unsent email failed', error)
   }
 }

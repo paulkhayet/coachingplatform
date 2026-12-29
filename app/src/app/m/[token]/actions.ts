@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { bookingIdFromToken, cancelBooking, checkoutForRequest, rescheduleBooking } from '@/lib/booking/server'
 import { allow } from '@/lib/rate-limit'
+import { report } from '@/lib/report'
 
 // Guest changes through their emailed link (D-056). The signed token is the only credential.
 
@@ -28,7 +29,7 @@ export async function payAsGuest(token: string, _prev: ManageState): Promise<Man
   try {
     url = await checkoutForRequest(id)
   } catch (error) {
-    console.error('Opening payment for a request failed', error)
+    report('Opening payment for a request failed', error)
     return { message: 'We couldn’t open the payment page. Please try again in a moment.' }
   }
   // Paid already, or it's no longer held for them: the page says which.

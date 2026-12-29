@@ -11,6 +11,7 @@ import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor, type CancelOnly } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { allow, visitorAddress } from '@/lib/rate-limit'
+import { report } from '@/lib/report'
 
 export interface GuestBookingState {
   errors?: FieldErrors
@@ -66,7 +67,7 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
     if (over) return { message: tooMany[over], values }
     result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers, others })
   } catch (error) {
-    console.error('Booking failed', error)
+    report('Booking failed', error)
     return { message: 'Something went wrong with your booking. Please try again.', values }
   }
   if (!result.ok) return { message: REASONS[result.reason], taken: result.reason === 'taken', values }

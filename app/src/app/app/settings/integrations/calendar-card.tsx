@@ -3,6 +3,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { listCalendars, type CalendarSummary } from '@/lib/google/calendar'
 import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
+import { KEEPS_FAILING, report } from '@/lib/report'
 import { disconnectCalendar } from './actions'
 import { Connection, Facts } from './connection'
 import { CalendarChoicesForm } from './forms'
@@ -36,7 +37,7 @@ export async function CalendarCard({ userId, email, outcome, personal = false }:
     try {
       calendars = await listCalendars(userId)
     } catch (e) {
-      console.error('Listing Google calendars failed', e)
+      report('Listing Google calendars failed', e, KEEPS_FAILING)
     }
   }
   // "primary" is Google's alias for the coach's main calendar; show it as that calendar.

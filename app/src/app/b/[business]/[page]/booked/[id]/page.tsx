@@ -11,6 +11,7 @@ import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, movedLink, s
 import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
+import { KEEPS_FAILING, report } from '@/lib/report'
 
 export const metadata: Metadata = { title: 'Your booking' }
 export const dynamic = 'force-dynamic'
@@ -23,7 +24,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
     try {
       await syncCheckout(id, session_id)
     } catch (error) {
-      console.error('Checking the Checkout session failed', error)
+      report('Checking the Checkout session failed', error, KEEPS_FAILING)
     }
   }
   const view = await bookingView(id)

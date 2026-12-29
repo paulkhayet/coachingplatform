@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManagePayments, canSeePayments } from '@/lib/roles'
 import { paymentsStatus } from '@/lib/payments'
+import { KEEPS_FAILING, report } from '@/lib/report'
 import { isStripeConfigured, stripeLivemode } from '@/lib/stripe/server'
 import { PAYMENTS_PATH, refreshStripeAccount } from '@/lib/stripe/connect'
 import { PLAN_PATH } from '@/lib/settings-paths'
@@ -54,7 +55,7 @@ export async function StripeCard({ returned, error }: { returned?: string; error
       await refreshStripeAccount(row.stripe_account_id)
       row = await load()
     } catch (e) {
-      console.error('Refreshing the Stripe account failed', e)
+      report('Refreshing the Stripe account failed', e, KEEPS_FAILING)
     }
   }
   const status = paymentsStatus(row && { disconnectedAt: row.disconnected_at ? new Date(row.disconnected_at) : null, detailsSubmitted: row.details_submitted, chargesEnabled: row.charges_enabled })

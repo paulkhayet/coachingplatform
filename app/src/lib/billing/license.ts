@@ -5,6 +5,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
 import { businesses, licenses } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
+import { report } from '@/lib/report'
 import { PLAN_PATH, TEAM_UPGRADE_PATH } from '@/lib/settings-paths'
 import { billingCustomer } from '@/lib/stripe/billing'
 import { stripe } from '@/lib/stripe/server'
@@ -48,7 +49,7 @@ async function saveLicense(session: Stripe.Checkout.Session, db: Exec) {
   const [business] = await db.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, license.businessId))
   if (!business) {
     // Failing would only make Stripe send it again. Someone has to refund this one.
-    console.error(`A plan was paid for an account that no longer exists (Checkout session ${session.id})`)
+    report(`A plan was paid for an account that no longer exists (Checkout session ${session.id})`)
     return
   }
   const teamName = session.metadata?.team_name

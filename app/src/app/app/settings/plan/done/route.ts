@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { refreshLicenses } from '@/lib/billing/license'
+import { KEEPS_FAILING, report } from '@/lib/report'
 import { PLAN_PATH } from '@/lib/settings-paths'
 import { isStripeConfigured } from '@/lib/stripe/server'
 import { requireWorkspace } from '@/lib/workspace'
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
   try {
     if (isStripeConfigured) await refreshLicenses(business.id)
   } catch (error) {
-    console.error('Could not check the purchase', error instanceof Error ? error.message : 'unknown error')
+    report('Could not check the purchase', error instanceof Error ? error.message : 'unknown error', KEEPS_FAILING)
   }
   redirect(`${PLAN_PATH}?bought=${new URL(request.url).searchParams.has('team') ? 'team' : '1'}`)
 }

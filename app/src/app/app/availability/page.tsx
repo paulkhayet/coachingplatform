@@ -18,6 +18,7 @@ import { bookings } from '@/db/schema'
 import { and, eq, gt, lt } from 'drizzle-orm'
 import { holding } from '@/lib/booking/holds'
 import { awayText, timeRange } from '@/lib/booking/when'
+import { KEEPS_FAILING, report } from '@/lib/report'
 import { removeDateHours, removeTimeOff } from './actions'
 
 export const metadata: Metadata = { title: 'Availability' }
@@ -91,7 +92,7 @@ export default async function AvailabilityPage() {
       open = subtract(open, busy)
       calendarBusy = 'applied'
     } catch (e) {
-      console.error('Reading Google busy times failed', e)
+      report('Reading Google busy times failed', e, KEEPS_FAILING)
       calendarBusy = 'failed'
     }
   }

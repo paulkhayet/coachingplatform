@@ -11,6 +11,7 @@ import { BUSINESS_LOGOS } from '@/lib/business-logo'
 import { sendEmail } from '@/lib/email/server'
 import { disconnect } from '@/lib/google/server'
 import { PROFILE_PHOTOS } from '@/lib/profile-photo'
+import { report } from '@/lib/report'
 import { disconnectZoom } from '@/lib/zoom/server'
 
 // D-084: someone deletes their own account, and every account and business they own with it. Whatever could
@@ -150,7 +151,7 @@ export async function deleteAccount(user: { id: string; email: string; name: str
     })
   } catch (error) {
     if (error instanceof NotDeleted) return error.message
-    console.error(`Deleting account ${user.id} failed`, error)
+    report(`Deleting account ${user.id} failed`, error)
     return TRY_AGAIN
   }
   await sendEmail(user.email, accountDeletedEmail({ name: user.name }), { idempotencyKey: `account-deleted:${user.id}` })

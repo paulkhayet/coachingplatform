@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation'
 import { activeMemberCount, proPrice, readPlan, teamPrice } from '@/lib/billing/server'
 import { startPurchase, type Order } from '@/lib/billing/license'
 import { MIN_UPGRADE_SIZE, chosenSeats } from '@/lib/billing/plans'
+import { report } from '@/lib/report'
 import { canManageTeam } from '@/lib/roles'
 import { PLAN_PATH, TEAM_UPGRADE_PATH } from '@/lib/settings-paths'
 import { isStripeConfigured } from '@/lib/stripe/server'
@@ -19,7 +20,7 @@ async function buy(businessId: string, kind: 'personal' | 'business', order: () 
   try {
     url = await startPurchase(business, { email: user.email, name: user.fullName }, order) ?? `${PLAN_PATH}?error=have`
   } catch (error) {
-    console.error('Could not start the checkout', error instanceof Error ? error.message : 'unknown error')
+    report('Could not start the checkout', error instanceof Error ? error.message : 'unknown error')
     url = `${PLAN_PATH}?error=checkout`
   }
   redirect(url)

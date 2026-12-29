@@ -8,6 +8,7 @@ import { formatCents } from '@/lib/booking/policy'
 import { guestBookingSchema } from '@/lib/booking/schemas'
 import { bookCall, findPublicPage, type BookResult } from '@/lib/booking/server'
 import { allow } from '@/lib/rate-limit'
+import { report } from '@/lib/report'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { requireWorkspace } from '@/lib/workspace'
 import { bookableTypes, bookingChoices, type Wanted } from './options'
@@ -75,7 +76,7 @@ export async function addBooking(chosen: { type: string; minutes: number; host?:
   try {
     result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, { ...parsed.data, notes: '', timezone: '', website: '' }, { answers: [], addedBy: { userId: user.id, host } })
   } catch (error) {
-    console.error('Booking for a guest failed', error)
+    report('Booking for a guest failed', error)
     return { message: 'Something went wrong, and nothing was booked. Please try again.', values }
   }
   if (!result.ok) {

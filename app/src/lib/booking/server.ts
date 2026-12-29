@@ -38,6 +38,7 @@ import { getStripeAccount } from '@/lib/stripe/connect'
 import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
 import { bookingState } from '@/lib/email/unsent'
+import { KEEPS_FAILING, report } from '@/lib/report'
 import { createZoomMeeting, deleteZoomMeeting, getZoomConnection, updateZoomMeeting } from '@/lib/zoom/server'
 import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
 import { holding, lapsed } from './holds'
@@ -292,7 +293,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
       }
       busy.push(...googleBusy)
     } catch (error) {
-      console.error('Reading Google busy times failed', error)
+      report('Reading Google busy times failed', error, KEEPS_FAILING)
       return 'unknown'
     }
   }
@@ -815,7 +816,7 @@ export async function recordStripeFee(bookingId: string) {
     await db.update(bookings).set({ stripeFeeCents: transaction.fee }).where(and(eq(bookings.id, bookingId), isNull(bookings.stripeFeeCents)))
     return true
   } catch (error) {
-    console.error('Reading the Stripe fee failed', error instanceof Error ? error.message : 'unknown error')
+    report('Reading the Stripe fee failed', error instanceof Error ? error.message : 'unknown error', KEEPS_FAILING)
     return false
   }
 }
@@ -873,7 +874,7 @@ async function inBatches<T extends { id: string }>(all: T[], run: (one: T) => Pr
       try {
         await run(one)
       } catch (error) {
-        console.error(`Finishing a change to booking ${one.id} failed`, error)
+        report(`Finishing a change to booking ${one.id} failed`, error)
       }
     }))
   }
@@ -1073,7 +1074,7 @@ async function addZoomMeeting(c: Ctx, now = new Date()) {
     // The first two guests of a group can get here together. They share the meeting that was saved first.
     if (!saved) await deleteZoomMeeting(b.hostUserId, meeting.id)
   } catch (error) {
-    console.error('Creating the Zoom meeting failed', error)
+    report('Creating the Zoom meeting failed', error, KEEPS_FAILING)
     const connection = await getZoomConnection(b.hostUserId)
     // Once they've reconnected, it's made. Someone who never connected Zoom sends their own link.
     await saveZoom(b, connection ? zoomAgain(b, connection.status === 'active' ? NO_ZOOM_LINK.waiting : NO_ZOOM_LINK.reconnect, now) : { ...ZOOM_SETTLED, meetingError: NO_ZOOM_LINK.notConnected }, stillWithout)
@@ -1090,7 +1091,7 @@ async function moveZoomMeeting(c: Ctx, now = new Date()) {
       if (without) await addZoomMeeting({ ...c, booking: without }, now)
     } else if (b.zoomRetryAt || b.meetingError) await saveZoom(b, ZOOM_SETTLED)
   } catch (error) {
-    console.error('Moving the Zoom meeting failed', error)
+    report('Moving the Zoom meeting failed', error, KEEPS_FAILING)
     await saveZoom(b, zoomAgain(b, 'We couldn’t change the time in Zoom. We’ll keep trying. The link still works.', now))
   }
 }
@@ -1102,7 +1103,7 @@ async function removeZoomMeeting(b: Booking, now = new Date()) {
     if (b.zoomMeetingId) await deleteZoomMeeting(b.hostUserId, b.zoomMeetingId)
     if (b.zoomRetryAt || b.meetingError) await saveZoom(b, ZOOM_SETTLED)
   } catch (error) {
-    console.error('Deleting the Zoom meeting failed', error)
+    report('Deleting the Zoom meeting failed', error, KEEPS_FAILING)
     await saveZoom(b, zoomAgain(b, 'We couldn’t delete this booking’s Zoom meeting. We’ll keep trying.', now))
   }
 }
@@ -1193,7 +1194,7 @@ async function forExtraHosts(bookingId: string, run: (c: Ctx) => Promise<void>) 
         const c = await context(id)
         if (c) await run(c)
       } catch (error) {
-        console.error(`Updating a host of booking ${bookingId} failed`, error)
+        report(`Updating a host of booking ${bookingId} failed`, error)
       }
     }))
   }
@@ -1240,7 +1241,7 @@ async function addToGoogleCalendar(c: Ctx, now = new Date()) {
       ...(meet ? (event.meetUrl ? { locationDetail: event.meetUrl, meetingError: null } : { meetingError: NO_MEET_LINK.failed }) : {}),
     })
   } catch (error) {
-    console.error('Adding the booking to Google Calendar failed', error)
+    report('Adding the booking to Google Calendar failed', error, KEEPS_FAILING)
     // Google may have added it without our hearing back, so remember where.
     await saveCalendar(b, { ...tryAgain(b, NOT_ADDED, now), googleCalendarId: destination, ...(meet ? { meetingError: NO_MEET_LINK.waiting } : {}) })
   }
@@ -1254,7 +1255,7 @@ async function moveInGoogleCalendar(c: Ctx, now = new Date()) {
     if (await updateBookingEvent(b.hostUserId, b.googleCalendarId, b.googleEventId, eventFor(c)) === false) await addToGoogleCalendar(c, now)
     else if (b.calendarRetryAt || b.calendarSyncError) await saveCalendar(b, CALENDAR_SETTLED)
   } catch (error) {
-    console.error('Moving the Google Calendar event failed', error)
+    report('Moving the Google Calendar event failed', error, KEEPS_FAILING)
     await saveCalendar(b, tryAgain(b, 'We couldn’t move this booking in Google Calendar.', now))
   }
 }
@@ -1266,7 +1267,7 @@ async function removeFromGoogleCalendar(b: Booking, now = new Date()) {
     if (eventId && b.googleCalendarId) await deleteBookingEvent(b.hostUserId, b.googleCalendarId, eventId, true)
     if (b.calendarRetryAt || b.calendarSyncError) await saveCalendar(b, CALENDAR_SETTLED)
   } catch (error) {
-    console.error('Removing the cancelled booking from Google Calendar failed', error)
+    report('Removing the cancelled booking from Google Calendar failed', error, KEEPS_FAILING)
     await saveCalendar(b, tryAgain(b, 'We couldn’t remove this booking from Google Calendar.', now))
   }
 }
@@ -1451,7 +1452,7 @@ async function endCheckout(account: string, sessionId: string) {
   try {
     await stripe().checkout.sessions.expire(sessionId, {}, { stripeAccount: account })
   } catch (error) {
-    console.error('Closing a payment page failed', error instanceof Error ? error.message : 'unknown error')
+    report('Closing a payment page failed', error instanceof Error ? error.message : 'unknown error')
   }
 }
 
@@ -1515,7 +1516,7 @@ export async function tellLapsedRequests(now = new Date()) {
         if (h.hostEmail) await sendEmail(h.hostEmail, hostRequestClosed({ ...details(h, false), guestEmail: b.guestEmail }, why), { replyTo: b.guestEmail, idempotencyKey: `host-lapsed:${h.booking.id}`, booking: h.booking })
       })
     } catch (error) {
-      console.error('Telling a guest their request ran out failed', error)
+      report('Telling a guest their request ran out failed', error)
       failed = true
     }
     if (failed) await db.update(bookings).set({ lapseToldAt: null }).where(and(eq(bookings.id, id), eq(bookings.lapseToldAt, now)))
@@ -1532,7 +1533,7 @@ async function refund(bookingId: string, paymentIntentId: string, account: strin
     await adminDb().update(bookings).set({ paymentStatus: 'refunded' }).where(eq(bookings.id, bookingId))
     return true
   } catch (error) {
-    console.error('Refund failed', error)
+    report('Refund failed', error)
     await adminDb().update(bookings).set({ paymentStatus: 'refund_failed' }).where(eq(bookings.id, bookingId))
     return false
   }
@@ -1806,7 +1807,7 @@ async function handOver(b: Booking, candidates: string[], now: Date): Promise<st
     // Cancelled by the guest a moment ago.
     if (!taken) return null
     // It has its new host now, so nothing after this may stop the next booking from finding one.
-    await afterHandedOver(before).catch((error) => console.error(`Finishing the handover of booking ${b.id} failed`, error))
+    await afterHandedOver(before).catch((error) => report(`Finishing the handover of booking ${b.id} failed`, error))
     return membershipId
   }
   return null
@@ -1820,14 +1821,14 @@ async function clearOldMeeting(old: Booking) {
     try {
       await deleteBookingEvent(old.hostUserId, old.googleCalendarId, eventId, true)
     } catch (error) {
-      console.error('Removing the handed-over booking from the old host’s Google Calendar failed', error)
+      report('Removing the handed-over booking from the old host’s Google Calendar failed', error)
     }
   }
   if (old.zoomMeetingId) {
     try {
       await deleteZoomMeeting(old.hostUserId, old.zoomMeetingId)
     } catch (error) {
-      console.error('Deleting the old host’s Zoom meeting failed', error)
+      report('Deleting the old host’s Zoom meeting failed', error)
     }
   }
 }
@@ -1904,7 +1905,7 @@ async function leaveTogether(b: Booking): Promise<boolean> {
       await tellHost(other)
     })
   } catch (error) {
-    console.error(`Finishing the change of hosts for booking ${mainId} failed`, error)
+    report(`Finishing the change of hosts for booking ${mainId} failed`, error)
   }
   return true
 }
@@ -1938,7 +1939,7 @@ export async function releaseMember(membershipId: string, now = new Date(), take
     try {
       await closeRequest(r.id, 'business', undefined, r.userId)
     } catch (error) {
-      console.error(`Declining request ${r.id} for a removed member failed`, error)
+      report(`Declining request ${r.id} for a removed member failed`, error)
     }
   }
   // A guest paying for a meeting that needs everyone was promised everyone, so that hold goes too.
@@ -1970,7 +1971,7 @@ export async function releaseMember(membershipId: string, now = new Date(), take
         const group = b.bookingPageId ? await pageHosts({ id: b.bookingPageId, hostMembershipId: null }) : []
         const order = fairestFirst(takers, load).sort((x, y) => Number(group.includes(y)) - Number(group.includes(x)))
         const taker = await handOver(b, order, now).catch((error) => {
-          console.error(`Handing over booking ${id} failed`, error)
+          report(`Handing over booking ${id} failed`, error)
           return null
         })
         if (taker) {
@@ -1981,7 +1982,7 @@ export async function releaseMember(membershipId: string, now = new Date(), take
       }
       if ((await cancelBooking(id, 'business', now)).ok) cancelled++
     } catch (error) {
-      console.error(`Cancelling booking ${id} for a removed member failed`, error)
+      report(`Cancelling booking ${id} for a removed member failed`, error)
     }
   }
   return { cancelled, handed, withoutThem, total: upcoming.length }
@@ -2043,7 +2044,7 @@ export async function sendUnsentEmails(now = new Date()) {
       result.failed++
       break
     }
-    if (delivery === 'failed') console.error(`Gave up on an email about booking ${email.bookingId}: it couldn’t be sent for days`)
+    if (delivery === 'failed') report(`Gave up on an email about booking ${email.bookingId}: it couldn’t be sent for days`)
     if (delivery === 'sent') result.sent++
     else result.dropped++
     await db.delete(unsentEmails).where(eq(unsentEmails.key, key))
@@ -2111,7 +2112,7 @@ export async function sendDueReminders(now = new Date()) {
         if (delivery === 'failed') failed++
       }
     } catch (error) {
-      console.error('Sending a reminder failed', error)
+      report('Sending a reminder failed', error)
       failed++
     }
     if (!failed) continue

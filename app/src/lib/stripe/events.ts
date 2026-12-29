@@ -7,6 +7,7 @@ import { accountFields } from '@/lib/payments'
 import { stripe } from '@/lib/stripe/server'
 import { afterPaidCheckout, confirmPaidCheckout, expireCheckout } from '@/lib/booking/server'
 import { LICENSE_METADATA_KIND, endRefundedLicense, recordLicensePurchase } from '@/lib/billing/license'
+import { report } from '@/lib/report'
 
 /** Work to do after the event's database changes are committed (emails, calendar), at most once. */
 type AfterCommit = (() => Promise<void>) | void
@@ -44,7 +45,7 @@ export async function processStripeEvent(event: Stripe.Event): Promise<boolean> 
     try {
       await after()
     } catch (error) {
-      console.error(`Follow-up for Stripe event ${event.id} failed`, error)
+      report(`Follow-up for Stripe event ${event.id} failed`, error)
     }
   }
   return fresh

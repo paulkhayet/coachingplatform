@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { linkProblem } from '@/lib/booking/link-check'
 import { switchReadyMadeToMeet } from '@/lib/booking/server'
 import { meetForHost } from '@/lib/google/server'
+import { report } from '@/lib/report'
 import { BUSINESS_COOKIE, getUser } from '@/lib/workspace'
 import { createClient } from '@/lib/supabase/server'
 import { businessSchema, fieldErrors, personalAccountSchema, type FieldErrors } from '@/lib/validation'
@@ -56,7 +57,7 @@ export async function createPersonalAccount(_prev: OnboardingState, formData: Fo
   }
   // Already connected through a business they work in: their meeting gets Google Meet links from the start.
   if (!existing && (await meetForHost({ id: user.id, email: user.email ?? '' })).connected) {
-    await switchReadyMadeToMeet(user.id).catch((error) => console.error('Switching to Google Meet failed', error))
+    await switchReadyMadeToMeet(user.id).catch((error) => report('Switching to Google Meet failed', error))
   }
   await openWorkspace(id)
   redirect('/onboarding/ready')

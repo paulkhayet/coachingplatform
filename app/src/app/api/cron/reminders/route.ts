@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto'
 import { expireOldHolds, retryCalendarChanges, retryZoomChanges, sendDueReminders, sendUnsentEmails, tellLapsedRequests } from '@/lib/booking/server'
+import { scheduleRan } from '@/lib/health'
 import { clearOldLimits } from '@/lib/rate-limit'
+import { report } from '@/lib/report'
 
 // Sends booking reminders and emails that couldn't go out before, repairs calendars and tidies up (D-056, D-079, D-092, D-123). Call it every 15 minutes with "Authorization: Bearer <CRON_SECRET>"
 // (Supabase pg_cron + pg_net, or Vercel Cron, which sends that header itself). Safe to call often:
@@ -27,7 +29,7 @@ async function run(request: Request) {
     try {
       return await work()
     } catch (error) {
-      console.error(`Scheduled job failed: ${job}`, error)
+      report(`Scheduled job failed: ${job}`, error)
       ok = false
       return null
     }
@@ -41,6 +43,8 @@ async function run(request: Request) {
   const zoom = await attempt('Zoom changes', () => retryZoomChanges(now))
   const calendars = await attempt('calendar changes', () => retryCalendarChanges(now))
   await attempt('old limits', () => clearOldLimits())
+  // For /api/health. What went wrong has been reported by now; this only says that it ran.
+  await attempt('saying it ran', () => scheduleRan())
   return Response.json({ ok, unsent, reminders, expiredHolds, lapsedRequests, zoom, calendars }, { status: ok ? 200 : 500 })
 }
 

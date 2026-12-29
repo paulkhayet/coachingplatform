@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { report } from '@/lib/report'
 import { requireWorkspace } from '@/lib/workspace'
 import { ZOOM_OAUTH_COOKIE, exchangeZoomCode, isZoomConfigured, saveZoomConnection, zoomMe } from '@/lib/zoom/server'
 import { INTEGRATIONS_PATH } from '@/lib/settings-paths'
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
     const me = await zoomMe(tokens.access_token)
     await saveZoomConnection({ userId: user.id, zoomUserId: me.id, zoomEmail: me.email, tokens })
   } catch (error) {
-    console.error('Zoom connection failed', error)
+    report('Zoom connection failed', error)
     outcome = 'error'
   }
   redirect(`${INTEGRATIONS_PATH}?zoom=${outcome}`)

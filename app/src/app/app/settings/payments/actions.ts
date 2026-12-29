@@ -1,6 +1,7 @@
 'use server'
 
 import { redirect } from 'next/navigation'
+import { report } from '@/lib/report'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManagePayments } from '@/lib/roles'
 import { isStripeConfigured } from '@/lib/stripe/server'
@@ -17,7 +18,7 @@ export async function connectStripe(businessId: string) {
   try {
     url = await createOnboardingLink(await getOrCreateConnectedAccount(ws))
   } catch (error) {
-    console.error('Stripe Connect onboarding failed', error)
+    report('Stripe Connect onboarding failed', error)
     redirect(`${INTEGRATIONS_PATH}?error=stripe#stripe-connect`)
   }
   redirect(url)
