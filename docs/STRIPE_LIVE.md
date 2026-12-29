@@ -10,7 +10,7 @@ Two things use Stripe:
 | Step | Who | When |
 |---|---|---|
 | 1. Verify the business | You | Done. Checked 2026-12-26 |
-| 2. Finish the Connect setup | You | Confirm the final details, one acknowledgement, and the icon |
+| 2. Finish the Connect setup | You | Done 2026-12-29, except the icon |
 | 3. Put the test-connection fix on the live site | Claude | Done 2026-12-25 |
 | 4. Switch the site to live | You, with Claude | Done 2026-12-26, except moving Vercel to Pro |
 | 5. Check it works | Both | Buying works. Hosts connecting and a real card aren’t tested yet |
@@ -41,8 +41,8 @@ If Stripe asks what you sell, you can use this:
 
 This lets hosts charge for bookings. The answers in Stripe’s [platform profile](https://dashboard.stripe.com/settings/connect/platform-profile) match the app: hosts collect payments directly, and Stripe collects its own fees and covers negative balances.
 
-- [ ] On [Set up Connect](https://dashboard.stripe.com/connect/set-up), do the last step, **Confirm final details**. Stripe reviews it before hosts can connect real accounts, so do it early. Still open on 2026-12-29.
-- [ ] On the platform profile page, open **Acknowledge** next to “Negative balance liability acknowledgement”, read it, and accept it if you agree. Without it, Stripe may not let hosts connect in live mode. The one for “Ongoing seller compliance” is optional.
+- [x] On [Set up Connect](https://dashboard.stripe.com/connect/set-up), do the last step, **Confirm final details**. Done on 2026-12-29: sellers collect payments directly, and the industry is business management software. Stripe said it would review this, but showed no review in progress afterwards, and its **Create account** button turned on.
+- The “Negative balance liability acknowledgement” on the platform profile page stays “Unacknowledged”, and that’s fine. Stripe says it’s for platforms that manage credit and fraud risk or process payments themselves. We leave both to Stripe and the host.
 
 - [x] Open [Connect settings](https://dashboard.stripe.com/settings/connect) in live mode and finish anything still open. If it asks how our setup works:
   - hosts have their own full Stripe accounts and use Stripe’s own dashboard

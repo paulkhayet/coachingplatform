@@ -1,0 +1,98 @@
+'use client'
+
+import { useId, useState } from 'react'
+import { ChartColumn, Table2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { bookingsText, ticksFor, type Column } from '@/lib/booking/analytics-view'
+import { cn } from '@/lib/utils'
+
+/**
+ * How many bookings each day, week or hour got. Point at a column, tap it, or move along with the arrow keys to read
+ * it. The button turns it into a table, so nothing depends on seeing or pointing.
+ */
+export function ColumnChart({ title, description, heading, columns, tall = false }: { title: string; description?: string; /** What the columns are, at the top of the table: "Day". */ heading: string; columns: Column[]; tall?: boolean }) {
+  const [active, setActive] = useState<number | null>(null)
+  const [table, setTable] = useState(false)
+  const titleId = useId()
+  const ticks = ticksFor(Math.max(0, ...columns.map((c) => c.value)))
+  const top = ticks[ticks.length - 1]
+  const shown = active === null ? null : columns[active]
+  const middle = active === null ? 0 : ((active + 0.5) / columns.length) * 100
+
+  const move = (e: React.KeyboardEvent) => {
+    const to = { ArrowLeft: Math.max(0, (active ?? columns.length) - 1), ArrowRight: Math.min(columns.length - 1, (active ?? -1) + 1), Home: 0, End: columns.length - 1 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    setActive(to)
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle id={titleId} role="heading" aria-level={2}>{title}</CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+        <CardAction className="-mt-1.5 -mr-1.5">
+          <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={() => { setTable(!table); setActive(null) }} title={table ? 'Show as a chart' : 'Show as a table'} aria-label={`${title}: ${table ? 'show as a chart' : 'show as a table'}`}>
+            {table ? <ChartColumn /> : <Table2 />}
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>
+        {table ? (
+          <div tabIndex={0} role="region" aria-labelledby={titleId} className="focus-ring max-h-64 overflow-y-auto rounded-md">
+            <table className="w-full text-sm">
+              <thead className="bg-card sticky top-0 text-left">
+                <tr className="text-muted-foreground"><th scope="col" className="pb-2 font-normal">{heading}</th><th scope="col" className="pb-2 text-right font-normal">Bookings</th></tr>
+              </thead>
+              <tbody className="divide-y">
+                {columns.map((c) => (
+                  <tr key={c.label}>
+                    <th scope="row" className="py-2 pr-4 text-left font-normal">{c.label}</th>
+                    <td className="py-2 text-right tabular-nums">{c.value}{c.note && <span className="text-muted-foreground"> ({c.note})</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5">
+            <div aria-hidden="true" className={cn('text-muted-foreground relative w-6 text-right text-xs tabular-nums', tall ? 'h-52' : 'h-40')}>
+              {ticks.map((t) => <span key={t} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: `${(t / top) * 100}%` }}>{t}</span>)}
+            </div>
+            <div
+              tabIndex={0} role="group" aria-labelledby={titleId} aria-roledescription="chart"
+              onKeyDown={move} onBlur={() => setActive(null)} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setActive(null) }}
+              className={cn('focus-ring relative rounded-sm', tall ? 'h-52' : 'h-40')}
+            >
+              {ticks.map((t) => <span key={t} aria-hidden="true" className="bg-border absolute inset-x-0 h-px" style={{ bottom: `${(t / top) * 100}%` }} />)}
+              <div aria-hidden="true" className="absolute inset-0 flex">
+                {columns.map((c, i) => (
+                  <span key={c.label} onPointerEnter={() => setActive(i)} onPointerDown={() => setActive(i)} className="flex h-full min-w-0 flex-1 items-end justify-center px-px">
+                    {c.value > 0 && <span className={cn('bg-primary block min-h-0.5 w-full max-w-6 rounded-t-[4px] transition-opacity', active !== null && active !== i && 'opacity-40')} style={{ height: `${(c.value / top) * 100}%` }} />}
+                  </span>
+                ))}
+              </div>
+              {shown && (
+                <div
+                  role="status" className="bg-foreground text-background pointer-events-none absolute z-10 grid w-max max-w-52 gap-0.5 rounded-md px-3 py-2 text-xs"
+                  style={{ bottom: `calc(${(shown.value / top) * 100}% + 8px)`, left: `${middle}%`, transform: `translateX(-${middle}%)`, ...(shown.value / top > 0.7 ? { bottom: 'auto', top: '-8px' } : {}) }}
+                >
+                  <span className="text-sm font-semibold">{bookingsText(shown.value)}</span>
+                  <span className="opacity-75">{shown.label}</span>
+                  {shown.note && <span className="opacity-75">{shown.note}</span>}
+                </div>
+              )}
+            </div>
+            <div aria-hidden="true" className="text-muted-foreground col-start-2 mt-2 flex h-4 text-xs">
+              {columns.map((c, i) => (
+                // With many thin columns, the last label is wider than its column, so it ends where the chart does.
+                <span key={c.label} className={cn('flex min-w-0 flex-1 justify-center', columns.length > 12 && i === columns.length - 1 && 'justify-end')}>{c.tick && <span className={cn('whitespace-nowrap', c.tick.wide && 'max-sm:hidden')}>{c.tick.text}</span>}</span>
+              ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}

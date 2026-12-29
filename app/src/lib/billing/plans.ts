@@ -59,6 +59,8 @@ export interface PlanLimits {
   severalLengths: boolean
   /** Links with a set number of sessions for one client (D-137). */
   clientLinks: boolean
+  /** The Analytics page (D-145). */
+  analytics: boolean
   /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
   hideBranding: boolean
   /** The host's own color on booking pages, embeds and guest emails (D-108). */
@@ -73,8 +75,8 @@ export const CLIENT_LINKS: boolean = false
 
 /** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
 export function planLimits(plan: PlanId, seats = 1): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, severalLengths: false, clientLinks: false, hideBranding: false, brandColor: false }
-  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, clientLinks: CLIENT_LINKS, hideBranding: true, brandColor: true }
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, severalLengths: false, clientLinks: false, analytics: false, hideBranding: false, brandColor: false }
+  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, clientLinks: CLIENT_LINKS, analytics: true, hideBranding: true, brandColor: true }
 }
 
 /** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
@@ -88,6 +90,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     ...(CLIENT_LINKS ? [{ feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' }] : []),
+    { feature: 'Analytics', free: 'No', paid: `Yes: your bookings, cancellations and most popular times${personal ? '' : ', for the team and each person'}` },
     { feature: 'Your own color on booking pages and emails', free: 'No', paid: 'Yes' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
   ]
