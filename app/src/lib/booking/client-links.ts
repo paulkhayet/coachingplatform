@@ -2,11 +2,11 @@ import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gt, inArray, or, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
-import { bookingPageHosts, bookingPages, bookings, businesses, clientLinks } from '@/db/schema'
+import { bookingPageHosts, bookingPages, bookings, businesses, clientLinks, profiles } from '@/db/schema'
 import { workspacePlan } from '@/lib/billing/server'
-import { businessLogoUrl } from '@/lib/business-logo'
 import { sendEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
+import { senderMark } from '@/lib/sender-mark'
 import { clientLinkEmail } from './emails'
 import { holding } from './holds'
 import { lengthOptions, lengthText, priceText } from './lengths'
@@ -39,11 +39,12 @@ export function clientLinkIdFromToken(token: string) {
 const COLUMNS = {
   id: clientLinks.id, businessId: clientLinks.businessId, guestName: clientLinks.guestName, guestEmail: clientLinks.guestEmail,
   total: clientLinks.sessions, createdAt: clientLinks.createdAt, endedAt: clientLinks.endedAt, page: bookingPages, title: bookingPages.title,
-  businessName: businesses.name, businessSlug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath, brandColor: businesses.brandColor,
+  businessName: businesses.name, businessSlug: businesses.slug, timezone: businesses.timezone, kind: businesses.kind, logoPath: businesses.logoPath, photoPath: profiles.avatarPath, brandColor: businesses.brandColor,
 }
 
 const find = (db: Exec = adminDb()) => db.select(COLUMNS).from(clientLinks)
-  .innerJoin(bookingPages, eq(bookingPages.id, clientLinks.bookingPageId)).innerJoin(businesses, eq(businesses.id, clientLinks.businessId)).$dynamic()
+  .innerJoin(bookingPages, eq(bookingPages.id, clientLinks.bookingPageId)).innerJoin(businesses, eq(businesses.id, clientLinks.businessId))
+  .leftJoin(profiles, and(eq(businesses.kind, 'personal'), eq(profiles.id, businesses.createdBy))).$dynamic()
 
 type Found = Awaited<ReturnType<typeof find>>[number]
 export type ClientLink = Found & SessionsLeft & { /** How many are booked, or have been. */ used: number }
@@ -160,6 +161,6 @@ export async function sendClientLink(link: ClientLink, from: { fullName: string;
   const options = lengthOptions(link.page)
   return sendEmail(link.guestEmail, clientLinkEmail({
     guestName: link.guestName, hostName: from.fullName, businessName: link.businessName, title: link.title, length: lengthText(options), price: priceText(options), sessions: link, lastDay: lastDayOf(link), url,
-    logoUrl: businessLogoUrl(link.logoPath), color: limits.brandColor ? link.brandColor : null, hideBranding: limits.hideBranding,
+    ...senderMark({ ...link, id: link.businessId }), color: limits.brandColor ? link.brandColor : null, hideBranding: limits.hideBranding,
   }), { replyTo: from.email, idempotencyKey: `client-link:${link.id}:${Date.now()}` })
 }

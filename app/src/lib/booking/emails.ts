@@ -35,6 +35,8 @@ export interface CallDetails {
   paymentLine?: string
   /** The business's public logo (D-071), shown at the top of the email. */
   logoUrl?: string | null
+  /** A personal account's photo, shown there instead (D-142). */
+  photoUrl?: string | null
   /** The host's own color (D-108). */
   color?: string | null
   /** Leaves out “Sent by schedulefa.st” (D-083). */
@@ -64,7 +66,7 @@ function detailRows(d: CallDetails): Row[] {
   return rows
 }
 
-const brandOf = (d: CallDetails): Brand => ({ name: d.businessName, logoUrl: d.logoUrl, color: d.color, hideBranding: d.hideBranding })
+const brandOf = (d: Pick<CallDetails, 'businessName' | 'logoUrl' | 'photoUrl' | 'color' | 'hideBranding'>): Brand => ({ name: d.businessName, logoUrl: d.logoUrl, photoUrl: d.photoUrl, color: d.color, hideBranding: d.hideBranding })
 
 const changeFooter = (d: CallDetails) => (d.manageUrl ? `You can ${d.cancelOnly === 'place' ? 'cancel your place' : d.cancelOnly ? 'cancel' : 'reschedule or cancel'} with the button above until it starts. Reply to this email to reach the host.` : 'Reply to this email to reach the host.')
 /** The button that opens the guest's own booking page. */
@@ -140,7 +142,7 @@ export function hostNewBooking(d: CallDetails & { guestEmail: string | null; /**
 }
 
 /** Their own link to book the sessions they've agreed with the host (D-137). */
-export function clientLinkEmail({ sessions: { left, total }, ...d }: { guestName: string; hostName: string; businessName: string; title: string; /** "60 minutes" */ length: string; /** What they pay for each one, if anything. */ price: string | null; sessions: SessionsLeft; /** The last day they can book. */ lastDay: string | null; url: string } & Pick<CallDetails, 'logoUrl' | 'color' | 'hideBranding'>): EmailMessage {
+export function clientLinkEmail({ sessions: { left, total }, ...d }: { guestName: string; hostName: string; businessName: string; title: string; /** "60 minutes" */ length: string; /** What they pay for each one, if anything. */ price: string | null; sessions: SessionsLeft; /** The last day they can book. */ lastDay: string | null; url: string } & Pick<CallDetails, 'logoUrl' | 'photoUrl' | 'color' | 'hideBranding'>): EmailMessage {
   const many = left !== 1
   const what = `${left === null ? 'sessions' : many ? sessionsText(left) : 'session'} with ${d.businessName}`
   const rows: Row[] = [['What', d.title], ['Length', d.length], ['Sessions', left === null ? 'As many as you like' : left === total ? String(total) : `${left} of ${total} left`]]
@@ -152,7 +154,7 @@ export function clientLinkEmail({ sessions: { left, total }, ...d }: { guestName
       `Hi ${d.guestName}, ${d.hostName} has set up ${left === null ? 'a link for you to book your sessions' : many ? `${left} sessions for you` : 'a session for you'}. ${many ? 'Pick your times whenever you like: all at once, or one at a time.' : 'Pick a time that suits you.'}`,
     ], rows,
       { label: many ? 'Book your sessions' : 'Book your session', url: d.url },
-      `This link is just for you, so keep it to yourself.${many ? ' Come back to it any time to book the next one or see what you’ve booked.' : ''} Reply to this email to reach ${d.hostName}.`, { name: d.businessName, logoUrl: d.logoUrl, color: d.color, hideBranding: d.hideBranding }),
+      `This link is just for you, so keep it to yourself.${many ? ' Come back to it any time to book the next one or see what you’ve booked.' : ''} Reply to this email to reach ${d.hostName}.`, brandOf(d)),
   }
 }
 

@@ -28,7 +28,7 @@ import { siteUrl } from '@/lib/env'
 import { EMAIL_SENDER } from '@/lib/site'
 import { feeCents } from '@/lib/billing/plans'
 import { onPaidPlan, workspacePlan } from '@/lib/billing/server'
-import { businessLogoUrl } from '@/lib/business-logo'
+import { senderMark } from '@/lib/sender-mark'
 import { isTimeZone } from '@/lib/time-zones'
 import { SLUG_PATTERN } from '@/lib/validation'
 import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, intersect, localDay, parseDateHours, parseWeeklyHours, subtract, type Interval } from '@/lib/slots'
@@ -883,9 +883,10 @@ async function context(bookingId: string) {
   const [row] = await adminDb()
     .select({
       booking: bookings,
-      business: { name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath, brandColor: businesses.brandColor },
+      business: { id: businesses.id, kind: businesses.kind, name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, logoPath: businesses.logoPath, brandColor: businesses.brandColor },
       hostName: profiles.fullName,
       hostEmail: profiles.email,
+      hostPhoto: profiles.avatarPath,
       lengths: bookingPages.lengths,
       reminderNote: bookingPages.reminderNote,
       // Several people can host together (D-095). The main host comes first.
@@ -928,7 +929,8 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     manageUrl: forGuest ? manageUrl(b.id) : undefined,
     cancelOnly: cancelOnlyFor(b),
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
-    logoUrl: businessLogoUrl(c.business.logoPath),
+    // The only host on a personal account is its owner.
+    ...senderMark({ ...c.business, photoPath: c.hostPhoto }),
     color: c.color,
     hideBranding: c.hideBranding,
     calendarFile: forGuest ? guestGetsFile(c.booking) : hostGetsFile(c.booking),

@@ -19,7 +19,7 @@ export default async function ProfileSettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Profile</CardTitle>
-          <CardDescription>{business.kind === 'personal' ? 'Guests see your name and photo on your booking page, and your name in their emails.' : 'Your name is shown to your team and on the bookings you host.'}</CardDescription>
+          <CardDescription>{business.kind === 'personal' ? 'Guests see your name and photo on your booking page and in their emails.' : 'Your name is shown to your team and on the bookings you host.'}</CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-6">
           <ProfilePhotoForm save={saveProfilePhoto.bind(null, user.avatarPath)} hasPhoto={Boolean(user.avatarPath)}

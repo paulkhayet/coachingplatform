@@ -8,6 +8,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // api/stripe, api/zoom/webhook: webhooks carry no session, so skip the session refresh.
-  matcher: ['/((?!_next/static|_next/image|favicon.svg|fonts/|api/stripe/|api/cron/|api/zoom/webhook|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2)$).*)'],
+  // api/stripe, api/zoom/webhook: webhooks carry no session, so skip the session refresh. api/photo is the same for everyone.
+  matcher: ['/((?!_next/static|_next/image|favicon.svg|fonts/|api/stripe/|api/cron/|api/photo/|api/zoom/webhook|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2)$).*)'],
 }

@@ -6,10 +6,12 @@ import { homeUrl } from '@/lib/env'
 // only adds what some apps support: our dark colors, and no box around the message on a phone. Apps that turn
 // an email dark by themselves can, because every text says its own color and sits on a background that does too.
 
-/** Who an email is from: the business's logo (or its name, without one) heads the message. Without a brand it's from us. */
+/** Who an email is from: a business's logo heads the message, or someone's photo beside their name (D-142), or just the name. Without a brand it's from us. */
 export interface Brand {
   name: string
   logoUrl?: string | null
+  /** A personal account's photo. */
+  photoUrl?: string | null
   /** The host's own color (D-108). */
   color?: string | null
   /** Leaves out “Sent by schedulefa.st” (D-083). */
@@ -71,7 +73,9 @@ export function letterHtml({ heading, paragraphs, details = [], action, also, fo
   // The picture has a name of its own when pictures are blocked, and a white back in the dark.
   const from = brand?.logoUrl
     ? `<img src="${esc(brand.logoUrl)}" alt="${esc(brand.name)}" height="44" class="logo" style="display:block;height:44px;width:auto;max-width:200px;border:0;object-fit:contain;${FONT};font-size:15px;font-weight:600;color:${LIGHT.text}">`
-    : brand
+    : brand?.photoUrl
+      ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="44" valign="middle"><img src="${esc(brand.photoUrl)}" alt="" width="44" height="44" style="display:block;width:44px;height:44px;border:0;border-radius:22px;object-fit:cover"></td><td class="tx" valign="middle" style="padding-left:12px;font-size:15px;line-height:1.4;font-weight:600;color:${LIGHT.text}">${esc(brand.name)}</td></tr></table>`
+      : brand
       ? `<p class="tx" style="margin:0;font-size:15px;line-height:1.4;font-weight:600;color:${LIGHT.text}">${esc(brand.name)}</p>`
       // Our icon has a back of its own, so it shows on light and dark.
       : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="28" valign="middle"><img src="${homeUrl}/brand/app-icon-512.png" alt="" width="28" height="28" style="display:block;width:28px;height:28px;border:0"></td><td class="tx" valign="middle" style="padding-left:9px;font-size:16px;line-height:28px;font-weight:600;letter-spacing:-0.01em;color:${LIGHT.text}">schedulefa.st</td></tr></table>`

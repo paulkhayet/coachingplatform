@@ -17,8 +17,8 @@ function encode(canvas: HTMLCanvasElement, type: string, quality?: number) {
 }
 
 /**
- * Returns a copy at most 512 px on its longest side, as WebP (or PNG/JPEG where the browser can't
- * encode WebP), under `maxBytes`. Keeps transparency when `keepAlpha` is set (logos).
+ * Returns a copy at most 512 px on its longest side, under `maxBytes`: a JPEG, or a PNG when `keepAlpha` is set, which
+ * keeps a logo's transparency. Both go in emails (D-142), and some mail apps, like Outlook on Windows, can't show WebP.
  * Returns null if the image can't be read, so the caller can show a message.
  */
 export async function shrinkImage(file: File, maxBytes: number, keepAlpha = false): Promise<File | null> {
@@ -38,10 +38,12 @@ export async function shrinkImage(file: File, maxBytes: number, keepAlpha = fals
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
 
-  for (const quality of [0.86, 0.75, 0.6]) {
-    let blob = await encode(canvas, 'image/webp', quality)
-    // Older Safari returns PNG when asked for WebP; use PNG for logos (transparency) or JPEG for photos.
-    if (blob && blob.type !== 'image/webp') blob = keepAlpha ? await encode(canvas, 'image/png') : await encode(canvas, 'image/jpeg', quality)
+  // A logo with too much detail for a PNG is the only thing left as WebP.
+  const formats: [type: string, quality?: number][] = keepAlpha
+    ? [['image/png'], ['image/webp', 0.86], ['image/webp', 0.6]]
+    : [['image/jpeg', 0.86], ['image/jpeg', 0.75], ['image/jpeg', 0.6]]
+  for (const [type, quality] of formats) {
+    const blob = await encode(canvas, type, quality)
     if (blob && blob.size <= maxBytes) {
       const ext = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg'
       return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'image'}.${ext}`, { type: blob.type })

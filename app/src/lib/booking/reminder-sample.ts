@@ -13,6 +13,7 @@ import { LOCATION_TYPES } from './schemas'
 export interface SenderLook {
   businessName: string
   logoUrl: string | null
+  photoUrl: string | null
   color: string | null
   hideBranding: boolean
   timeZone: string

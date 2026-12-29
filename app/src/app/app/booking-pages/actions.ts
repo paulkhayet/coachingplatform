@@ -189,7 +189,7 @@ export async function sendTestReminder(input: ReminderSample): Promise<{ ok?: bo
   const sample = sampleSchema.safeParse(input)
   if (!sample.success) return { message: 'We couldn’t make a test from this. Check what you’ve typed, then try again.' }
   if (!(await allow('testEmailsPerPerson', user.id))) return { message: 'That’s a lot of tests for one day. You can send more tomorrow.' }
-  const email = sampleReminder(await senderLook(business), sample.data, { manageUrl: `${siteUrl}/app/booking-pages`, test: true })
+  const email = sampleReminder(await senderLook({ business, user }), sample.data, { manageUrl: `${siteUrl}/app/booking-pages`, test: true })
   const delivery = await deliverEmail(user.email, email, { replyTo: user.email })
   return delivery === 'sent' ? { ok: true, message: `Sent to ${user.email}. It can take a minute to arrive.` } : { message: `We couldn’t send it to ${user.email}. Try again in a moment.` }
 }

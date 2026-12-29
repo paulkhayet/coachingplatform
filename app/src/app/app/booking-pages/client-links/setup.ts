@@ -18,7 +18,7 @@ export async function formSetup({ user, business, membership }: Workspace) {
   // A personal account has one host: its owner.
   const manager = canAssignHosts(membership.role) && !personal
   const [look, meet, zoom, { plan }, account, hours, options, shared] = await Promise.all([
-    senderLook(business),
+    senderLook({ business, user }),
     meetForHost(user), zoomForHost(user), workspacePlan(business.id), paymentAccount(business.id), usualHours(user.id, membership.id),
     manager ? coachOptions(business.id) : [], manager ? sharedHosts(business.id) : new Map<string, string[]>(),
   ])

@@ -28,7 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <ExternalLink className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
     </a>
   ) : (
-    <BusinessSwitcher current={{ id: business.id, name: business.name, logoUrl: businessLogoUrl(business.logo_path) }} slug={business.slug} workspaces={workspaces} />
+    <BusinessSwitcher current={{ id: business.id, name: business.name, logoUrl: personal ? photo : businessLogoUrl(business.logo_path) }} slug={business.slug} workspaces={workspaces} />
   )
   return (
     <div className="flex min-h-svh">
