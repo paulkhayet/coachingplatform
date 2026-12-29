@@ -7,19 +7,19 @@ Until Zoom approves schedulefa.st, only the Zoom account that owns the app can c
 | The four permissions, and nothing extra | Done on Zoom |
 | Guide to adding, using and removing the app | Done: `/help/zoom` |
 | Support page with hours and reply time | Done: `/support` |
-| A way for reviewers to see Zoom while it's hidden | Done: `ZOOM_TESTERS`. The account isn't made yet |
+| A way for reviewers to see Zoom while it's hidden | Done: `ZOOM_TESTERS` |
 | Pictures, cover image and diagram | Done: `docs/zoom` |
 | Text for every form | Below |
-| Production form | Filled in, except the EU section |
+| Production form | Filled in. The EU is off for now |
 | Production details in Vercel | Done on 2026-12-28 |
 | Tried with a real Zoom account | Done on 2026-12-28, on the live site: booking, rescheduling, cancelling, a real call with the waiting room, removing the app in Zoom and connecting again |
-| Reviewers' account | To do |
+| Reviewers' account | Made on 2026-12-28, with a free Pro license |
 | Submit | Open again since December 28, 2026 |
 
 ## Steps
 
 1. **Put the pages Zoom links to live.** Done on 2026-12-26.
-2. **Fill in Zoom's Production pages** from the answers below. Done. Zoom only lists the EU section as missing (see Decisions).
+2. **Fill in Zoom's Production pages** from the answers below. Done.
 3. **Paul: switch the live site to the Production details.** Done on 2026-12-28. Never paste them in chat.
    - On Zoom's Production tab, copy the client ID and client secret from Basic information, and the secret token from Features → Access.
    - In Vercel, for Production, put them in `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` and `ZOOM_WEBHOOK_SECRET_TOKEN`, then redeploy.
@@ -27,7 +27,7 @@ Until Zoom approves schedulefa.st, only the Zoom account that owns the app can c
    - If Zoom was already connected on the live site, connect it again. The old connection was made with the Development details.
 4. **Paul: make the reviewers' account.** Sign up on the live site with an address you can open, such as your own with `+zoom` before the @, and a password used nowhere else. It needs Pro. Add the address to `ZOOM_TESTERS` in Vercel and redeploy.
 5. **Try it on the live site with your own Zoom account.** Done on 2026-12-28. In Zoom, Beta Test → Add App Now adds the Production app to your account without a review. Then follow the test plan below.
-6. **Verify the domain** `www.schedulefa.st`, with a TXT record where the domain is managed.
+6. **Verify the domain** `schedulefa.st`, with the `zoom-domain-verification` tag on the home page (`app/src/app/page.tsx`).
 7. **Submit.** Paul reads and accepts Zoom's developer agreement.
 8. **Regenerate the Development secret token** (Development → Access), once step 3 is done.
 
@@ -40,7 +40,7 @@ Watch for Zoom's notes: they appear in a speech bubble on the app's page. Answer
 
 ## Decisions for Paul
 
-- **European Union: stays on.** Decided on 2026-12-26, so that everyone can connect Zoom. Paul fills in App listing → EU & discoverability himself, because it asks for bank and identity details.
+- **European Union: off for the first submission, then on.** Decided on 2026-12-28, so that everyone else isn't kept waiting for a D-U-N-S number. To add it later, Paul turns on App listing → EU & discoverability → Available in the EU, fills it in, because it asks for bank and identity details, and submits again.
   - Shown to everyone on Zoom's listing: business name, address, phone number and email. Zoom checks that the name matches the privacy policy, which says Paul Khayet.
   - Kept private by Zoom: the bank's name, the last 4 digits of the account, a trade register number, an identity document, and a statement that the app follows EU rules.
   - The trade register number can be a D-U-N-S number, which is free from Dun & Bradstreet. If it isn't here when the rest is ready, submit with the EU off, then turn it on and submit again.

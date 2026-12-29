@@ -19,8 +19,17 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image' },
 }
 
+/** Shows Zoom that this domain is ours (D-140), which its review asks for. It isn't a secret. */
+const ZOOM_DOMAIN = 'ZOOM_verify_28a3a02faf90420d8a2009f8e3fc6d70'
+
 /** Signed-in people go straight to their workspace; everyone else sees the marketing page. */
 export default async function Home() {
   if (isSupabaseConfigured && (await getUser())) redirect('/app')
-  return <LandingPage />
+  return (
+    <>
+      {/* Here rather than in `metadata`, which can arrive after the head. */}
+      <meta name="zoom-domain-verification" content={ZOOM_DOMAIN} />
+      <LandingPage />
+    </>
+  )
 }
