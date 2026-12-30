@@ -140,7 +140,7 @@ function Rule({ id, label, hint, error, children }: { id: string; label: React.R
   )
 }
 
-export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, connectZoom, upgradeTo, status, full = false, client, look, hostName, groups }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** The same for Zoom. */ connectZoom: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts; /** How their emails look, for the reminder preview. */ look: SenderLook; /** Who hosts, when there's nobody to choose from. */ hostName: string; /** The team's groups it can go in, and the one it's in (D-152). */ groups?: { options: { id: string; name: string }[]; current: string } }) {
+export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle: noGoogle, connectZoom: noZoom, upgradeTo, status, full = false, client, look, hostName, groups }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** Whoever is filling this in hasn’t connected Google Calendar, which matters when they host it. */ connectGoogle: boolean; /** The same for Zoom. */ connectZoom: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts; /** How their emails look, for the reminder preview. */ look: SenderLook; /** Who hosts, when there's nobody to choose from. */ hostName: string; /** The team's groups it can go in, and the one it's in (D-152). */ groups?: { options: { id: string; name: string }[]; current: string } }) {
   const words = client ? CLIENT : GUESTS
   const { Who, who, them } = words
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
@@ -156,6 +156,9 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   // Guests give their number for a phone call, so it starts with the host calling.
   const locationDetail = locationDetails[locationType] ?? (locationType === 'phone' ? 'I’ll call you.' : '')
   const [pick, setPick] = useState(hostChoice && firstPick(hostChoice))
+  // The person filling this in hosts it by themselves, so it's their calendar, hours and answers.
+  const mine = !hostChoice || (pick?.mode === 'one' && pick.hostId === hostChoice.me)
+  const [connectGoogle, connectZoom] = [mine && noGoogle, mine && noZoom]
   const [ownHours, setOwnHours] = useState(Boolean(defaults.hours))
   const { days, update, toggle, weekly } = useDays(defaults.hours ?? usualHours)
   const [rules, setRules] = useState<Rules>({ minNoticeMinutes: String(defaults.minNoticeMinutes), windowDays: String(defaults.windowDays), bufferBeforeMinutes: String(defaults.bufferBeforeMinutes), bufferAfterMinutes: String(defaults.bufferAfterMinutes), maxPerDay: defaults.maxPerDay })
@@ -262,10 +265,10 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
                   {locationType === 'zoom'
                     ? connectZoom
                       ? <>Each {group ? 'group' : 'booking'} gets its own Zoom link once you’ve <Link href="/app/settings/integrations" className="text-primary hover:underline">connected Zoom</Link>. Until then, you’d send {them} a link yourself.</>
-                      : `Each ${group ? 'group' : 'booking'} gets its own Zoom link, sent with the confirmation.${hostChoice ? ' Hosts connect Zoom in Settings → Integrations.' : ''}`
+                      : `Each ${group ? 'group' : 'booking'} gets its own Zoom link, sent with the confirmation.${!mine ? ' Hosts connect Zoom in Settings → Integrations.' : ''}`
                     : connectGoogle
                       ? <>Each {group ? 'group' : 'booking'} gets its own Google Meet link once you’ve <Link href="/app/settings/integrations" className="text-primary hover:underline">connected Google Calendar</Link>. Until then, you’d send {them} a link yourself.</>
-                      : `Each ${group ? 'group' : 'booking'} gets its own Google Meet link, sent with the confirmation.${group ? ' Guests ask to join when they open it, and the host lets them in.' : ''}${hostChoice ? ' Hosts connect Google Calendar in Settings → Integrations.' : ''}`}
+                      : `Each ${group ? 'group' : 'booking'} gets its own Google Meet link, sent with the confirmation.${group ? ' Guests ask to join when they open it, and the host lets them in.' : ''}${!mine ? ' Hosts connect Google Calendar in Settings → Integrations.' : ''}`}
                 </Hint>
               ) : (
                 <div className="grid gap-1.5">
@@ -291,17 +294,17 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       </Card>
 
       <Folds>
-        <Fold title="Hours" summary={ownHours ? `Its own: ${daysText(weekly.map((w) => w.day))}` : `${hostChoice ? 'The host’s' : 'Your'} usual hours`} {...fold('hours')}>
+        <Fold title="Hours" summary={ownHours ? `Its own: ${daysText(weekly.map((w) => w.day))}` : `${mine ? 'Your' : 'The host’s'} usual hours`} {...fold('hours')}>
           <input type="hidden" name="hours" value={ownHours ? JSON.stringify(weekly) : ''} />
           <div className="grid gap-2.5">
-            <Choice type="radio" name="hoursMode" checked={!ownHours} onChange={() => setOwnHours(false)}>Use {hostChoice ? 'the host’s' : 'your'} usual hours</Choice>
+            <Choice type="radio" name="hoursMode" checked={!ownHours} onChange={() => setOwnHours(false)}>Use {mine ? 'your' : 'the host’s'} usual hours</Choice>
             <Choice type="radio" name="hoursMode" checked={ownHours} onChange={() => setOwnHours(true)}>Set hours just for this {client ? 'client' : 'event type'}</Choice>
           </div>
           {ownHours && (
             <div className="grid gap-2">
               <DayRows days={days} update={update} toggle={toggle} offLabel="Not offered" />
               {e.hours && <FieldError>{e.hours}</FieldError>}
-              <Hint>In {hostChoice ? 'each host’s' : 'your'} own time zone. {hostChoice ? 'Opening hours, time' : 'Time'} off, hours set for one date and busy calendars still apply.</Hint>
+              <Hint>In {mine ? 'your' : 'each host’s'} own time zone. {mine ? 'Time' : 'Opening hours, time'} off, hours set for one date and busy calendars still apply.</Hint>
             </div>
           )}
         </Fold>
@@ -311,10 +314,10 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           <Rule id="windowDays" label="Booking window" hint={client ? `How far ahead they can book, up to ${MAX_LOOKAHEAD_DAYS} days.` : 'How far ahead guests can book.'} error={e.windowDays}><Input min={1} max={client ? MAX_LOOKAHEAD_DAYS : 365} after="days" {...rule('windowDays')} /></Rule>
           <Rule id="bufferBeforeMinutes" label="Buffer before" hint="Free time needed before each booking." error={e.bufferBeforeMinutes}><Input min={0} max={240} step={5} after="minutes" {...rule('bufferBeforeMinutes')} /></Rule>
           <Rule id="bufferAfterMinutes" label="Buffer after" hint="Free time needed after each booking." error={e.bufferAfterMinutes}><Input min={0} max={240} step={5} after="minutes" {...rule('bufferAfterMinutes')} /></Rule>
-          <Rule id="maxPerDay" label={group ? 'Most sessions a day' : 'Most bookings a day'} hint={client ? 'How many they can book with this link on one day.' : `Once you reach it, that day closes.${hostChoice ? ' With a group, each person has their own count.' : ''}`} error={e.maxPerDay}><Input min={1} max={100} placeholder="No limit" {...rule('maxPerDay')} /></Rule>
+          <Rule id="maxPerDay" label={group ? 'Most sessions a day' : 'Most bookings a day'} hint={client ? 'How many they can book with this link on one day.' : `Once you reach it, that day closes.${!mine ? ' With a group, each person has their own count.' : ''}`} error={e.maxPerDay}><Input min={1} max={100} placeholder="No limit" {...rule('maxPerDay')} /></Rule>
         </Fold>
 
-        <Fold title={client ? 'Who comes' : 'Guests'} summary={guestsSummary({ places: group ? places : '', others, accepts: approval ? (hostChoice ? 'a host accepts' : 'you accept') : null, listed, client: Boolean(client) })} {...fold('guests')}>
+        <Fold title={client ? 'Who comes' : 'Guests'} summary={guestsSummary({ places: group ? places : '', others, accepts: approval ? (mine ? 'you accept' : 'a host accepts') : null, listed, client: Boolean(client) })} {...fold('guests')}>
           {!client && <Choice name="groupEvent" checked={group} onChange={(ev) => {
               setGroup(ev.target.checked)
               // One length for everyone who comes.
@@ -323,7 +326,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           {group && <TextField id="places" label="Most guests at a time" type="number" min={MIN_PLACES} max={MAX_PLACES} value={places} onChange={(ev) => setPlaces(ev.target.value)} error={e.places} fieldClassName="ml-6.5 max-w-40" />}
           {!group && <>
             <Choice name="allowOthers" checked={others} onChange={(ev) => setOthers(ev.target.checked)} hint={<>They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only {client ? 'your client' : 'the guest who booked'} can move or cancel it.</>}>Let {them} bring others</Choice>
-            <Choice name="needsApproval" checked={approval} onChange={(ev) => setApproval(ev.target.checked)} hint={<>{Who} send a request, and it’s only booked once {hostChoice ? 'a host' : 'you'} accept{hostChoice ? 's' : ''}. We hold the time for up to {ANSWER_DAYS} days while {hostChoice ? 'they' : 'you'} decide.</>}>Accept each booking {hostChoice ? 'first' : 'yourself'}</Choice>
+            <Choice name="needsApproval" checked={approval} onChange={(ev) => setApproval(ev.target.checked)} hint={<>{Who} send a request, and it’s only booked once {mine ? 'you' : 'a host'} accept{mine ? '' : 's'}. We hold the time for up to {ANSWER_DAYS} days while {mine ? 'you' : 'they'} decide.</>}>Accept each booking {hostChoice ? 'first' : 'yourself'}</Choice>
           </>}
           {!client && <Choice name="listed" checked={listed} onChange={(ev) => setListed(ev.target.checked)} hint="Untick this to leave it off the page that lists your event types. Anyone with its own link can still book it.">Show on your booking page</Choice>}
         </Fold>

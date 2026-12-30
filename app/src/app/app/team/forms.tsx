@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Field, TextField } from '@/components/ui/field'
 import { Label } from '@/components/ui/label'
 import { SaveRow } from '@/components/ui/save-row'
-import { cancelInvitation, changeRole, inviteMember, leaveBusiness, removeMember, resendInvitation, type InviteState, type TeamState } from './actions'
+import { cancelInvitation, changeRole, inviteMember, leaveBusiness, removeMember, resendInvitation, setMembersShare, type InviteState, type TeamState } from './actions'
 
 /** Remove a member, with a confirm step to choose what happens to their upcoming bookings (D-094). */
 export function RemoveMemberButton({ membershipId, name, businessName, active, upcoming, others }: { membershipId: string; name: string; businessName: string; active: boolean; upcoming: number; others: { id: string; name: string }[] }) {
@@ -76,6 +76,19 @@ export function ChangeRole({ membershipId, name, businessName, role }: { members
         <Button type="submit" size="sm" variant={picked === 'owner' ? 'destructive' : 'default'} disabled={pending || picked === role}>{pending ? 'Saving…' : picked === 'owner' ? `Make ${name} the owner` : 'Save'}</Button>
         <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</Button>
       </div>
+    </form>
+  )
+}
+
+/** Saves as soon as it's ticked or unticked. */
+export function MembersShare({ on }: { on: boolean }) {
+  const [state, action, pending] = useActionState<TeamState, FormData>(setMembersShare, {})
+  return (
+    <form action={action} className="grid gap-2" aria-busy={pending}>
+      <Choice name="on" defaultChecked={on} onChange={(ev) => ev.target.form?.requestSubmit()} hint="Bookings go on those colleagues’ calendars too. If this is off, only owners, administrators and group administrators choose who else hosts.">
+        Members can set up event types with their colleagues
+      </Choice>
+      {!pending && state.message && (state.ok ? <FormMessage state={state} /> : <p role="alert" className="text-destructive text-xs">{state.message}</p>)}
     </form>
   )
 }

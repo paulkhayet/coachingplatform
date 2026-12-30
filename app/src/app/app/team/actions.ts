@@ -88,6 +88,18 @@ export async function changeRole(_prev: TeamState, formData: FormData): Promise<
   redirect('/app/team?handed=1')
 }
 
+/** Whether members can set up event types their colleagues host too (D-155). */
+export async function setMembersShare(_prev: TeamState, formData: FormData): Promise<TeamState> {
+  const { membership, business } = await requireWorkspace()
+  if (!canManageTeam(membership.role)) return { message: 'Only the owner can change this.' }
+  const on = formData.get('on') === 'on'
+  // Row-level security keeps this to the owner too.
+  const { data, error } = await (await createClient()).from('businesses').update({ members_share: on }).eq('id', business.id).select('id')
+  if (error || !data.length) return { message: 'We couldn’t save that. Try again in a moment.' }
+  revalidatePath('/app/team')
+  return { ok: true, message: on ? 'Saved. Members can choose colleagues now.' : 'Saved. Event types they’ve already set up stay as they are.' }
+}
+
 /** A member leaves this business. An owner hands it over first (D-154). */
 export async function leaveBusiness(_prev: TeamState): Promise<TeamState> {
   const { membership, business } = await requireWorkspace()

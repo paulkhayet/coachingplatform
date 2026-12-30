@@ -138,19 +138,19 @@ const hostSchema = z.object({
 })
 
 /**
- * Who takes the page's calls (D-061), and what each has of their own there (D-150). Someone who can choose from `options`
+ * Who takes the page's calls (D-061), and what each has of their own there (D-150). Someone who has a `choice`
  * (see typeAccess) picks one person, a group ("shared"), or several people together ("everyone", D-095). Everyone else always
  * hosts their own pages, and no `host` means "leave it as it is". `guestsChoose` is off where
  * guests can't choose who they meet: at group events, and on client links.
  */
-export async function readHosts(formData: FormData, options: CoachOption[] | null, { guestsChoose }: { guestsChoose: boolean }): Promise<{ values: Record<string, string>; error?: string; host?: ChosenHosts }> {
+export async function readHosts(formData: FormData, choice: { options: CoachOption[]; alone?: string[] } | null, { guestsChoose }: { guestsChoose: boolean }): Promise<{ values: Record<string, string>; error?: string; host?: ChosenHosts }> {
   const asked = formData.get('hostMode')
   const mode = asked === 'shared' || asked === 'everyone' ? asked : 'one'
   const hostId = String(formData.get('hostMembershipId') ?? '')
   const values = { hostMode: mode, hostMembershipId: hostId }
-  if (!options || !formData.has('hostMode')) return { values }
-  const nameOf = new Map(options.map((c) => [c.id, c.name]))
-  if (mode === 'one') return nameOf.has(hostId) ? { values, host: justOne(hostId) } : { values, error: 'Choose who hosts.' }
+  if (!choice || !formData.has('hostMode')) return { values }
+  const nameOf = new Map(choice.options.map((c) => [c.id, c.name]))
+  if (mode === 'one') return nameOf.has(hostId) && (choice.alone?.includes(hostId) ?? true) ? { values, host: justOne(hostId) } : { values, error: 'Choose who hosts.' }
 
   const together = mode === 'everyone'
   let sent: unknown[] = []

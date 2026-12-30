@@ -15,9 +15,13 @@ import { DayRows, useDays } from '../availability/forms'
 
 type HostMode = 'one' | 'shared' | 'everyone'
 
-/** Who takes the page's calls (D-061, D-095): shown to owners and administrators only. */
+/** Who takes the page's calls (D-061, D-095), for people who can choose. */
 export interface HostChoice {
   options: { id: string; name: string }[]
+  /** Who can be the only host, when that isn't everyone listed (D-155). */
+  alone?: string[]
+  /** The person choosing, when they'd usually be the host themselves. */
+  me?: string
   mode: HostMode
   hostId: string
   /** The group, with what each has of their own there (D-150). */
@@ -104,7 +108,7 @@ export function HostPicker({ choice, pick, onPick, usualHours, offered, guestsCh
       <Choice type="radio" checked={mode === 'one'} onChange={() => onPick({ mode: 'one' })}>One person</Choice>
       {mode === 'one' && (
         <NativeSelect name="hostMembershipId" value={hostId} onChange={(ev) => onPick({ hostId: ev.target.value })} aria-label="Host" className="ml-6.5 w-[calc(100%-1.625rem)] max-w-xs">
-          {choice.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          {choice.options.filter((o) => choice.alone?.includes(o.id) ?? true).map((o) => <option key={o.id} value={o.id}>{o.id === choice.me ? `${o.name} (you)` : o.name}</option>)}
         </NativeSelect>
       )}
       <Choice type="radio" checked={mode === 'shared'} onChange={() => onPick({ mode: 'shared' })}>Whoever’s free from a group</Choice>

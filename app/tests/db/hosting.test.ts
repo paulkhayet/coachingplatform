@@ -408,7 +408,7 @@ describe.skipIf(!DB_URL)('who hosts', () => {
     const readForm = (mode: string, hosts: object[], over: Record<string, string> = {}, guestsChoose = true) => {
       const f = new FormData()
       for (const [k, v] of Object.entries({ hostMode: mode, hosts: JSON.stringify(hosts), ...over })) f.set(k, v)
-      return readHosts(f, [{ id: A, name: 'Ann' }, { id: B, name: 'Ben' }, { id: C, name: 'Cat' }], { guestsChoose })
+      return readHosts(f, { options: [{ id: A, name: 'Ann' }, { id: B, name: 'Ben' }, { id: C, name: 'Cat' }] }, { guestsChoose })
     }
 
     it('keeps what each has of their own', async () => {

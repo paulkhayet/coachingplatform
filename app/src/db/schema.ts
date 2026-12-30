@@ -38,6 +38,8 @@ export const businesses = pgTable(
     contactEmail: text('contact_email'),
     // Their own color on booking pages, embeds and emails to guests, as #rrggbb (D-108). Null = ours. Pro and Team.
     brandColor: text('brand_color'),
+    /** Members can set up event types their colleagues host too (D-155). Up to the owner. */
+    membersShare: boolean('members_share').notNull().default(true),
     createdBy: uuid('created_by').references(() => authUsers.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1055,6 +1057,24 @@ export const stripeEvents = pgTable('stripe_events', {
   stripeCreatedAt: timestamp('stripe_created_at', { withTimezone: true }).notNull(),
   receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+/**
+ * People who can do more with one event type than their role lets them (D-155). Whoever sets up a shared one can change it.
+ * Its host, group administrators, administrators and the owner don't need a row here.
+ */
+export const bookingPageAccess = pgTable('booking_page_access', {
+  bookingPageId: uuid('booking_page_id').notNull(),
+  membershipId: uuid('membership_id').notNull(),
+  businessId: uuid('business_id').notNull(),
+  canEdit: boolean('can_edit').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.bookingPageId, t.membershipId] }),
+  foreignKey({ columns: [t.bookingPageId, t.businessId], foreignColumns: [bookingPages.id, bookingPages.businessId], name: 'booking_page_access_page_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [t.membershipId, t.businessId], foreignColumns: [memberships.id, memberships.businessId], name: 'booking_page_access_membership_fk' }).onDelete('cascade'),
+  index('booking_page_access_membership_idx').on(t.membershipId),
+  index('booking_page_access_business_idx').on(t.businessId),
+])
 
 /**
  * D-061: the people who host an event type with no single host, and what each has of their own there (D-150). Bookings go to

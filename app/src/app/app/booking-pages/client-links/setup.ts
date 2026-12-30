@@ -37,7 +37,7 @@ export async function formSetup({ user, business, membership }: Workspace) {
     hostChoice,
     meetConnected: meet.connected,
     fields: {
-      look, hostName: user.fullName, usualHours: hours, paymentsReady: Boolean(account), zoomAvailable: zoom.available, meetAvailable: meet.available, connectGoogle: !manager && !meet.connected, connectZoom: !manager && !zoom.connected,
+      look, hostName: user.fullName, usualHours: hours, paymentsReady: Boolean(account), zoomAvailable: zoom.available, meetAvailable: meet.available, connectGoogle: !meet.connected, connectZoom: !zoom.connected,
       upgradeTo: plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name, today: localDay(new Date(), business.timezone),
     },
   }

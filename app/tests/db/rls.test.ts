@@ -1522,6 +1522,8 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       it('lets owners and administrators share a page between coaches, and keeps each coach in the business (D-061)', async () => {
         const coachs = await membershipOf(coach)
         const owners = await membershipOf(eleni)
+        // Members can too, unless the owner turns that off (D-155).
+        await as(sql, eleni, (tx) => tx`UPDATE public.businesses SET members_share = false WHERE id = ${willow}`)
         await expect(as(sql, coach, (tx) => tx`INSERT INTO public.booking_pages (business_id, host_membership_id, slug, title, duration_minutes) VALUES (${willow}, NULL, 'team-coach', 'Any coach', 30)`)).rejects.toThrow(/row-level security/)
         const [{ id: shared }] = await as(sql, eleni, (tx) => tx<{ id: string }[]>`INSERT INTO public.booking_pages (business_id, host_membership_id, slug, title, duration_minutes) VALUES (${willow}, NULL, 'any-coach', 'Any coach', 30) RETURNING id`)
         await as(sql, eleni, (tx) => tx`INSERT INTO public.booking_page_hosts (booking_page_id, membership_id, business_id) VALUES (${shared}, ${coachs}, ${willow}), (${shared}, ${owners}, ${willow})`)

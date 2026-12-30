@@ -53,7 +53,7 @@ async function readForm(workspace: Workspace, formData: FormData, before?: Clien
   formData.set('slug', 'client-link')
   for (const name of ['groupEvent', 'listed', 'active']) formData.delete(name)
   const page = read(formData)
-  const hosts = await readHosts(formData, canAssignHosts(membership.role) ? await coachOptions(business.id) : null, { guestsChoose: false })
+  const hosts = await readHosts(formData, canAssignHosts(membership.role) ? { options: await coachOptions(business.id) } : null, { guestsChoose: false })
   const text = (name: string) => String(formData.get(name) ?? '')
   const who = linkSchema.safeParse({ clientName: text('clientName'), clientEmail: text('clientEmail'), sessions: formData.get('noLimit') === 'on' ? null : text('sessions'), until: text('until') })
 

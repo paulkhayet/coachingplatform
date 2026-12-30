@@ -24,7 +24,7 @@ import { timeRange } from '@/lib/booking/when'
 import { zonedParts, zonedTime } from '@/lib/slots'
 import { TO_DO, setupLeft, type ToDo } from '@/lib/team/setup'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { ChangeRole, InvitationActions, InviteForm, LeaveBusiness, RemoveMemberButton } from './forms'
+import { ChangeRole, InvitationActions, InviteForm, LeaveBusiness, MembersShare, RemoveMemberButton } from './forms'
 import { coachOptions } from '../booking-pages/hosts'
 
 export const metadata: Metadata = { title: 'Team' }
@@ -40,7 +40,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   const isOwner = canManageTeam(membership.role)
   const supabase = await createClient()
   // Row-level security limits both queries to this business and its members.
-  const [groups, { data: everyone }] = await Promise.all([groupsOf(business.id), supabase.from('memberships').select('id, user_id, role, status, title, coaches').eq('business_id', business.id).order('created_at').returns<Row[]>()])
+  const [groups, { data: setting }, { data: everyone }] = await Promise.all([groupsOf(business.id), supabase.from('businesses').select('members_share').eq('id', business.id).maybeSingle<{ members_share: boolean }>(), supabase.from('memberships').select('id, user_id, role, status, title, coaches').eq('business_id', business.id).order('created_at').returns<Row[]>()])
   const ids = (everyone ?? []).map((m) => m.user_id)
   const { data: profiles } = ids.length ? await supabase.from('profiles').select('id, full_name, email').in('id', ids) : { data: [] }
   const byId = new Map((profiles ?? []).map((p) => [p.id as string, p as { full_name: string | null; email: string | null }]))
@@ -107,6 +107,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
         </ul>
       </section>
       {(groups.length > 0 || (canAssignHosts(membership.role) && plan.plan === 'team')) && <Groups groups={groups} canAdd={canAssignHosts(membership.role) && plan.plan === 'team'} />}
+      {isOwner && plan.plan === 'team' && <section className="bg-card rounded-xl border px-4 py-3.5 shadow-xs sm:px-5" aria-label="Shared event types"><MembersShare on={setting?.members_share ?? true} /></section>}
       {isOwner && (plan.plan === 'team' ? (
         <Card>
           <CardHeader>

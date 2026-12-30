@@ -31,7 +31,7 @@ function dbError(error: { code?: string; message?: string } | null, raw: Record<
   if (error?.message === 'A group has that link') return { errors: { slug: 'One of your team’s groups has that link. Try another.' }, values: raw }
   if (error?.message === 'Only people in a group can add to it') return { message: 'You’re not in that group, so you can’t put this in it.', values: raw }
   if (error?.message === 'You can\'t give this event type to that person') return { errors: { host: 'Choose people from its group, or yourself.' }, values: raw }
-  if (error?.code === '42501') return { message: 'Put this in a group you run, or host it yourself.', values: raw }
+  if (error?.code === '42501') return { message: 'You can’t set this up with those hosts. Host it yourself, or ask an owner or administrator.', values: raw }
   if (error?.code === '23505') return { errors: { slug: 'You already have an event type with that link, maybe an archived one. Try another.' }, values: raw }
   return { message: 'We couldn’t save this. Try again in a moment.', values: raw }
 }
