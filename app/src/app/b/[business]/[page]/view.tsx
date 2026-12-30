@@ -18,6 +18,7 @@ import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { only, type Prefill } from '@/lib/booking/prefill'
 import { parseQuestions } from '@/lib/booking/questions'
+import type { Carried } from '@/lib/booking/routing-forms'
 import { profilePhotoUrl } from '@/lib/profile-photo'
 import { hostSendsLink } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
@@ -54,10 +55,12 @@ export interface ClientView {
 /** Who a link like ?with=ana-lopez asks for, where guests can choose who they meet (D-150). */
 export const chosenPerson = (pub: PublicPage, query: Record<string, string | string[] | undefined>) => (pub.page.guestPicks ? personFrom(only(query.with), pub.hosts) : undefined)
 
-type View = { pub: PublicPage; prefill?: Prefill; paymentCancelled?: boolean; embedded?: boolean; client?: ClientView; person?: Host }
+type View = { pub: PublicPage; prefill?: Prefill; paymentCancelled?: boolean; embedded?: boolean; client?: ClientView; person?: Host; /** What they've already told us on a form (D-165). */ carried?: Carried | null }
 
 /** An event type's page. `embedded` is for inside someone else's website (D-096). */
-export async function BookingPageView({ pub, prefill = { name: '', email: '' }, paymentCancelled = false, embedded = false, client, person }: View) {
+export async function BookingPageView({ pub, prefill = { name: '', email: '' }, paymentCancelled = false, embedded = false, client, person: wanted, carried }: View) {
+  // A form can say who they meet, whether or not guests can choose.
+  const person = carried?.host ?? wanted
   const options = lengthOptions(pub.page)
   const price = priceText(options)
   const paymentsOff = price !== null && !(await paymentAccount(pub.business.id))
@@ -112,24 +115,24 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
       <GuestFrame boxed={embedded} side={<>{info}{facts(person)}{description}</>}>
         <div className="grid grid-cols-1 gap-5">
           <h2 className="text-lg font-semibold tracking-tight">Select a date & time</h2>
-          {pub.page.guestPicks && pub.hosts.length > 1 && <div aria-hidden="true" className="grid animate-pulse gap-2"><Bar className="w-48" /><Bar className="h-11 w-full rounded-md" /></div>}
+          {pub.page.guestPicks && !carried?.host && pub.hosts.length > 1 && <div aria-hidden="true" className="grid animate-pulse gap-2"><Bar className="w-48" /><Bar className="h-11 w-full rounded-md" /></div>}
           {options.length > 1 && <div aria-hidden="true" className="grid animate-pulse gap-2"><Bar className="w-40" /><Bar className="h-11 w-72 rounded-md" /></div>}
           <SlotsLoading />
         </div>
       </GuestFrame>
     }>
-      <Times {...{ pub, prefill, paymentCancelled, embedded, client, person, paymentsOff, asks, info, facts, description }} />
+      <Times {...{ pub, prefill, paymentCancelled, embedded, client, person, carried, paymentsOff, asks, info, facts, description }} />
     </Suspense>
     </>
   )
 }
 
 /** The same page once its open times are known. */
-async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled, embedded = false, client, person, paymentsOff, asks, info, facts, description }: View & { paymentsOff: boolean; asks: boolean; info: React.ReactNode; facts: (who?: Host) => React.ReactNode; description: React.ReactNode }) {
+async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled, embedded = false, client, person, carried, paymentsOff, asks, info, facts, description }: View & { paymentsOff: boolean; asks: boolean; info: React.ReactNode; facts: (who?: Host) => React.ReactNode; description: React.ReactNode }) {
   const options = lengthOptions(pub.page)
   const { from, to } = bookingWindow(pub.page)
   const group = pub.page.places && !paymentsOff ? await groupStarts(pub.page, from, to, new Date(), { recent: true }) : null
-  const found = paymentsOff ? [] : group ? [group] : await availableStartsFor(pub.page, options.map((o) => o.minutes), from, to, new Date(), { recent: true })
+  const found = paymentsOff ? [] : group ? [group] : await availableStartsFor(pub.page, options.map((o) => o.minutes), from, to, new Date(), { recent: true, hosts: carried?.host && [carried.host.id] })
   const nothing = found.every((f) => f.starts.length === 0)
   const unavailable = paymentsOff
     ? `This can’t be booked online right now. Please contact ${pub.business.name}.`
@@ -152,19 +155,20 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
     )
   }
   // With one person there's nothing to choose.
-  const choosing = pub.page.guestPicks && pub.hosts.length > 1
+  const choosing = pub.page.guestPicks && !carried?.host && pub.hosts.length > 1
   const people = choosing ? await Promise.all(pub.hosts.map(async (h) => ({ key: personKey(h, pub.hosts), name: h.name, photo: await profilePhotoUrl(h.photoPath), facts: facts(h), askPhone: mayCall(pub.page, [h]) }))) : undefined
-  const calls = mayCall(pub.page, pub.hosts)
+  const meets = carried?.host ? [carried.host] : pub.hosts
+  const calls = mayCall(pub.page, meets)
   return (
     <BookingFlow
       key={client?.key}
       client={client && { name: client.name, phone: client.phone }}
       info={info}
-      facts={facts()}
+      facts={facts(carried?.host)}
       description={description}
       policy={pub.page.cancelPolicy ?? undefined}
       people={people}
-      person={person && personKey(person, pub.hosts)}
+      person={choosing && person ? personKey(person, pub.hosts) : undefined}
       embedded={embedded}
       visit={client ? undefined : { business: pub.business.slug, page: pub.page.slug }}
       lengths={options.map((o, i) => ({ minutes: o.minutes, priceLabel: o.priceCents === null ? undefined : formatCents(o.priceCents), starts: found[i].starts.map((s) => s.toISOString()), free: choosing && !group ? freeWith(found[i] as HostSlots, pub.hosts) : undefined }))}
@@ -172,9 +176,10 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
       questions={parseQuestions(pub.page.questions)}
       askNotes={pub.page.askNotes}
       askOthers={pub.page.allowOthers && !pub.page.places}
-      askPhone={calls && (pub.hosts.every((h) => mayCall(pub.page, [h])) ? 'yes' : 'maybe')}
+      askPhone={calls && (meets.every((h) => mayCall(pub.page, [h])) ? 'yes' : 'maybe')}
       asks={asks}
-      prefill={prefill}
+      prefill={{ name: prefill.name || carried?.name || '', email: prefill.email || carried?.email || '' }}
+      carried={carried?.token}
       notice={paymentCancelled ? <Alert variant="info"><AlertDescription>Payment wasn’t completed, so nothing was booked. You can choose a time again.</AlertDescription></Alert> : undefined}
       action={client?.action ?? bookAction.bind(null, pub.business.slug, pub.page.slug, embedded)}
     />

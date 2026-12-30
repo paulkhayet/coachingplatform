@@ -35,7 +35,7 @@ const ids = (formData: FormData, name: string) => z.array(z.uuid()).max(1000).ca
 
 function problem(error: { code?: string; message?: string; constraint_name?: string } | null): GroupState {
   if (error?.code !== '23505') return { message: FAILED }
-  return `${error.message} ${error.constraint_name ?? ''}`.includes('name_key') ? { errors: { name: 'You already have a group with that name' } } : { errors: { slug: 'Another group or event type has that link. Try another.' } }
+  return `${error.message} ${error.constraint_name ?? ''}`.includes('name_key') ? { errors: { name: 'You already have a group with that name' } } : { errors: { slug: 'Another group, event type or form has that link. Try another.' } }
 }
 
 /**

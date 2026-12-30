@@ -1398,6 +1398,87 @@ export const coachPayRates = pgTable('coach_pay_rates', {
     and (${t.method} = 'per_session' or jsonb_array_length(${t.formatOverrides}) = 0)`),
 ])
 
+// ── Routing forms (D-165) ────────────────────────────────────────────────────────────────────────────
+
+/** One thing to check about a guest's answer. `any` and `none` are about choices, the rest about what they typed. */
+export interface RouteCondition {
+  question: string
+  test: 'any' | 'none' | 'has' | 'lacks' | 'is'
+  values: string[]
+}
+
+/** Where a guest goes once they've answered. `hostId` is who they meet, on an event type people take in turn. */
+export type Destination =
+  | { kind: 'page'; pageId: string; hostId?: string }
+  | { kind: 'message'; text: string }
+  | { kind: 'url'; url: string }
+
+export interface RouteRule {
+  id: string
+  match: 'all' | 'any'
+  conditions: RouteCondition[]
+  to: Destination
+}
+
+/** A few questions that send each guest to the right place (D-165). It has a link of its own, next to event types and groups. */
+export const routingForms = pgTable('routing_forms', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  intro: text('intro'),
+  /** Asks for their name and email too, so they don't type them again to book. */
+  askContact: boolean('ask_contact').notNull().default(true),
+  questions: jsonb('questions').$type<BookingQuestion[]>().notNull(),
+  /** The first one that fits decides. */
+  rules: jsonb('rules').$type<RouteRule[]>().notNull().default([]),
+  /** For everyone else. */
+  fallback: jsonb('fallback').$type<Destination>().notNull(),
+  createdBy: uuid('created_by').references(() => profiles.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('routing_forms_business_slug_key').on(t.businessId, t.slug),
+  index('routing_forms_created_by_idx').on(t.createdBy),
+  check('routing_forms_name_length', sql`char_length(${t.name}) between 2 and 100`),
+  check('routing_forms_slug_format', sql`${t.slug} ~ '^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$'`),
+  check('routing_forms_intro_length', sql`char_length(${t.intro}) <= 1000`),
+  check('routing_forms_json', sql`jsonb_typeof(${t.questions}) = 'array' and jsonb_typeof(${t.rules}) = 'array' and jsonb_typeof(${t.fallback}) = 'object'`),
+])
+
+/** A form's earlier links, which go to its link today (D-099). */
+export const oldFormLinks = pgTable('old_form_links', {
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  slug: text('slug').notNull(),
+  formId: uuid('form_id').notNull().references(() => routingForms.id, { onDelete: 'cascade' }),
+  changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.businessId, t.slug] }), index('old_form_links_form_idx').on(t.formId)])
+
+/** What one guest answered, where that sent them, and what they booked. */
+export const routingResponses = pgTable('routing_responses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  formId: uuid('form_id').notNull().references(() => routingForms.id, { onDelete: 'cascade' }),
+  guestName: text('guest_name'),
+  guestEmail: text('guest_email'),
+  answers: jsonb('answers').$type<BookingAnswer[]>().notNull(),
+  /** Which rule decided. Null when none did. */
+  ruleId: text('rule_id'),
+  kind: text('kind').$type<Destination['kind']>().notNull(),
+  bookingPageId: uuid('booking_page_id').references(() => bookingPages.id, { onDelete: 'set null' }),
+  hostMembershipId: uuid('host_membership_id').references(() => memberships.id, { onDelete: 'set null' }),
+  bookingId: uuid('booking_id').references(() => bookings.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('routing_responses_form_idx').on(t.formId, t.createdAt),
+  index('routing_responses_business_idx').on(t.businessId),
+  index('routing_responses_page_idx').on(t.bookingPageId),
+  index('routing_responses_host_idx').on(t.hostMembershipId),
+  index('routing_responses_booking_idx').on(t.bookingId),
+  check('routing_responses_kind', sql`${t.kind} in ('page', 'message', 'url')`),
+  check('routing_responses_answers_array', sql`jsonb_typeof(${t.answers}) = 'array'`),
+])
+
 /** A business's public inquiry form (D-074). Owners and administrators edit it. */
 export const intakeSettings = pgTable('intake_settings', {
   businessId: uuid('business_id').primaryKey().references(() => businesses.id, { onDelete: 'cascade' }),

@@ -8,8 +8,13 @@ let source: string | null | undefined
 
 /** Saves nothing in their browser, and it doesn't matter to them whether it works. */
 function tell(what: Record<string, unknown>) {
-  if (source === undefined) source = sourceFrom(location.search, document.referrer, location.hostname)
+  noteSource()
   fetch('/api/visit', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...what, source }) }).catch(() => {})
+}
+
+/** Keeps where they came from while they answer a form first (D-165), for when they reach a booking page. */
+export function noteSource() {
+  if (source === undefined) source = sourceFrom(location.search, document.referrer, location.hostname)
 }
 
 /** Tells us someone opened a booking page, or chose a time on it (D-146). */

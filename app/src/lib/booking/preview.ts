@@ -26,8 +26,14 @@ export const hostPreview = (business: { name: string; about: string | null }, hi
 /** One group's own page (D-152). */
 export const groupPreview = (business: { name: string }, group: { name: string; about: string | null }, hideBranding: boolean) => listingPreview(`${group.name} at ${business.name}`, group.about, hideBranding)
 
+/** A form that finds the right meeting (D-165). */
+export const formPreview = (business: { name: string }, form: { name: string; intro: string | null }, hideBranding: boolean) => preview(`${form.name} · ${business.name}`, shorten(form.intro) || 'Answer a few questions, and pick a time that suits you.', hideBranding)
+
+function shorten(says: string | null) {
+  const text = says?.replace(/\s+/g, ' ').trim()
+  return text && text.length > ABOUT_LENGTH ? `${text.slice(0, ABOUT_LENGTH).replace(/\s+\S*$/, '')}…` : text
+}
+
 function listingPreview(name: string, says: string | null, hideBranding: boolean) {
-  const about = says?.replace(/\s+/g, ' ').trim()
-  const short = about && about.length > ABOUT_LENGTH ? `${about.slice(0, ABOUT_LENGTH).replace(/\s+\S*$/, '')}…` : about
-  return preview(`Book with ${name}`, short || 'Choose a meeting and pick a time that suits you.', hideBranding)
+  return preview(`Book with ${name}`, shorten(says) || 'Choose a meeting and pick a time that suits you.', hideBranding)
 }

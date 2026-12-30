@@ -6,9 +6,7 @@ import { ArrowLeft, CalendarDays, CircleCheck, Clock, CreditCard, ExternalLink, 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
-import { Choice } from '@/components/ui/choice'
-import { Field, FieldError, Optional, TextField } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
+import { Field, TextField } from '@/components/ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { siteOf } from '@/lib/booking/after-booking'
@@ -18,6 +16,7 @@ import { measureBooking } from '@/components/booking/measure-visit'
 import { bringIntoView } from '@/components/booking/bring-into-view'
 import { countVisit } from '@/components/booking/count-visit'
 import { GuestFrame, StatusHeader } from '@/components/booking/guest-frame'
+import { QuestionFields } from '@/components/booking/question-fields'
 import { SlotPicker } from '@/components/booking/slot-picker'
 import { SlotsLoading, useGuestTimezone } from '@/components/booking/time-grid'
 import { MAX_OTHERS } from '@/lib/booking/others'
@@ -91,7 +90,7 @@ export interface PersonChoice {
   askPhone: boolean
 }
 
-export function BookingFlow({ info, facts, description, people, person, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, client, policy, notice, embedded, visit, action }: {
+export function BookingFlow({ info, facts, description, people, person, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, carried, client, policy, notice, embedded, visit, action }: {
   /** Who it's with and what it's called. */
   info: React.ReactNode
   /** The rest of what there is to know. Phones leave it and the description out once a time is chosen. */
@@ -115,6 +114,8 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
   asks?: boolean
   /** The guest's details, if the link had them (D-107). */
   prefill: Prefill
+  /** Stands for the answers they've already given on a form (D-165), which go with their booking. */
+  carried?: string
   /** Who it's for, when they came with a client link (D-137): they aren't asked, and can't change it. */
   client?: { name: string; phone?: string }
   /** The host's cancellation policy (D-161). It's in the description too. */
@@ -241,6 +242,7 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
           person={chosenPerson?.key}
           asks={asks}
           prefill={prefill}
+          carried={carried}
           client={client}
           priceLabel={priceLabel}
           policy={policy}
@@ -292,7 +294,7 @@ function LengthPicker({ lengths, value, onChange }: { lengths: LengthChoice[]; v
 /** Most people start by typing their name. Someone with a client link has nothing to type, so they start from the heading. */
 const focusOn = (el: HTMLElement | null) => el?.focus({ preventScroll: true })
 
-function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, questions, askNotes, askOthers, askPhone, asks, prefill, client, priceLabel, policy, onBack }: {
+function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, questions, askNotes, askOthers, askPhone, asks, prefill, carried, client, priceLabel, policy, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
@@ -309,6 +311,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
   askPhone: false | 'yes' | 'maybe'
   asks: boolean
   prefill: Prefill
+  carried?: string
   client?: { name: string; phone?: string }
   priceLabel?: string
   policy?: string
@@ -319,10 +322,6 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
   const val = (k: string) => {
     const x = state.values?.[k]
     return typeof x === 'string' ? x : ''
-  }
-  const picked = (k: string, option: string) => {
-    const x = state.values?.[k]
-    return Array.isArray(x) ? x.includes(option) : false
   }
   // After a mistake, go to the first field that needs another look.
   const form = useRef<HTMLFormElement>(null)
@@ -339,6 +338,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
       <input type="hidden" name="start" value={chosen} />
       {minutes !== undefined && <input type="hidden" name="minutes" value={minutes} />}
       {person && <input type="hidden" name="with" value={person} />}
+      {carried && <input type="hidden" name="form" value={carried} />}
       <input type="hidden" name="timezone" value={tz} />
       {/* Hidden from people; bots that fill every field are rejected. */}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
@@ -354,31 +354,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
         <Button type="button" variant="ghost" size="sm" className="text-primary -mt-2 -ml-2.5 justify-self-start" onClick={() => setBringing(true)}><Plus aria-hidden="true" /> Bring others</Button>
       ))}
       {askPhone && <TextField id="phone" label="Phone number" type="tel" autoComplete="tel" maxLength={40} defaultValue={state.values ? val('phone') : client?.phone} error={e.phone} hint={`${askPhone === 'maybe' ? 'Whoever you meet may call you.' : 'For the call.'} Add your country code if you’re in another country.`} />}
-      {questions.map((q) => {
-        const field = `q_${q.id}`
-        const wrong = { 'aria-invalid': e[field] ? true : undefined, 'aria-describedby': e[field] ? `${field}-note` : undefined }
-        if (q.type === 'short' || q.type === 'paragraph') {
-          const typed = (state.values?.[field] as string[] | undefined)?.[0] ?? ''
-          return (
-            <Field key={q.id} id={field} label={q.label} optional={!q.required} error={e[field]}>
-              {q.type === 'short'
-                ? <Input id={field} name={field} maxLength={200} defaultValue={typed} {...wrong} />
-                : <Textarea id={field} name={field} rows={3} maxLength={2000} defaultValue={typed} {...wrong} />}
-            </Field>
-          )
-        }
-        return (
-          <fieldset key={q.id} data-invalid={e[field] ? '' : undefined} aria-describedby={wrong['aria-describedby']}>
-            <legend className="mb-1.5 text-sm leading-snug font-medium">{q.label}{!q.required && <> <Optional /></>}</legend>
-            <div className="grid">
-              {q.options.map((o) => (
-                <Choice key={o} type={q.type === 'single' ? 'radio' : 'checkbox'} name={field} value={o} defaultChecked={picked(field, o)} className="py-1.5 md:py-1">{o}</Choice>
-              ))}
-            </div>
-            {e[field] && <FieldError id={`${field}-note`} className="mt-1">{e[field]}</FieldError>}
-          </fieldset>
-        )
-      })}
+      <QuestionFields questions={questions} values={state.values} errors={e} />
       {askNotes && (
         <Field id="notes" label="Anything else you’d like to share?" optional>
           <Textarea id="notes" name="notes" rows={3} maxLength={2000} defaultValue={val('notes')} />
@@ -387,6 +363,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
       <div className="grid grid-cols-1 gap-3">
         {/* On a phone, what's beside the calendar is out of sight by now. */}
         {policy && <CancelPolicy className="md:hidden">{policy}</CancelPolicy>}
+        {carried && <p className="text-muted-foreground text-sm">The answers you’ve already given go with your booking.</p>}
         {asks && <p className="text-muted-foreground text-sm">The host confirms each booking.{priceLabel ? ` You’ll only pay the ${priceLabel} if they accept.` : ''}</p>}
         <Button type="submit" size="lg" className="sm:justify-self-start" disabled={pending}>
           {asks ? (pending ? 'Sending…' : 'Send request') : pending ? (priceLabel ? 'Opening payment…' : 'Booking…') : priceLabel ? `Continue to pay ${priceLabel}` : 'Confirm booking'}

@@ -35,6 +35,9 @@ export const LIMITS = {
   testEmailsPerPerson: { max: 20, seconds: DAY },
   /** Visits to booking pages counted from one internet address (D-146), so nobody can make up many. */
   visitsPerAddress: { max: 300, seconds: HOUR },
+  /** Answers to routing forms (D-165), from one internet address and to one form. */
+  answersPerAddress: { max: 30, seconds: HOUR },
+  answersPerForm: { max: 300, seconds: HOUR },
   contactPerAddress: { max: 5, seconds: HOUR },
   /** Emails to us when something fails (D-143): one for each problem in this time, and so many a day in all. */
   sameProblem: { max: 1, seconds: 6 * HOUR },

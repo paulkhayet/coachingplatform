@@ -30,7 +30,7 @@ export default async function TemplatesPage({ searchParams }: { searchParams: Pr
   return (
     <div className="grid grid-cols-1 gap-6">
       <PageHeader title="Event types" actions={templates.length > 0 && add}>Set an event type up once, and give it to as many people as you like.</PageHeader>
-      <EventTypeTabs current="templates" templates />
+      <EventTypeTabs current="templates" team />
       {gone && <Alert variant="success"><AlertDescription>The template is gone. The event types people got from it are their own now.</AlertDescription></Alert>}
       {!team && <UpgradeNotice title="Templates come with Team" owner={membership.role === 'owner'}>{upgradeMessage('templates', false)}</UpgradeNotice>}
       {templates.length === 0 ? team && (

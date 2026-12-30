@@ -10,6 +10,7 @@ import { personFrom } from '@/lib/booking/hosting'
 import { parseAfterLinks, type AfterLink } from '@/lib/booking/after-booking'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
+import { answersBooked, carriedTo } from '@/lib/booking/routing-forms'
 import { cancelOnlyFor, type CancelOnly } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { countVisit } from '@/lib/booking/visits'
@@ -59,7 +60,9 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   // Who they chose to meet, where they can (D-150). Nobody means whoever's free.
   const wanted = String(formData.get('with') ?? '')
   const person = pub.page.guestPicks ? personFrom(wanted, pub.hosts) : undefined
-  const { values, errors, guest, answers, others } = readGuestForm(pub, formData, { person })
+  // What they answered on the form that sent them here (D-165), and who it chose for them.
+  const carried = await carriedTo(pub, String(formData.get('form') ?? ''))
+  const { values, errors, guest, answers, others } = readGuestForm(pub, formData, { person: carried?.host ?? person })
   if (wanted && !person) return { message: 'You can’t choose that person any more. Please choose again.', taken: true, values }
 
   // Where guests choose how long, they get one of the host's choices and nothing else (D-100).
@@ -73,12 +76,13 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   try {
     const over = await overLimit(guest.email, pub.page.id, others)
     if (over) return { message: tooMany[over], values }
-    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers, others, host: person?.id })
+    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers: [...carried?.answers ?? [], ...answers], others, host: carried?.host?.id ?? person?.id, routed: carried?.host && { token: carried.token } })
   } catch (error) {
     report('Booking failed', error)
     return { message: 'Something went wrong with your booking. Please try again.', values }
   }
   if (!result.ok) return { message: REASONS[result.reason], taken: result.reason === 'taken', values }
+  if (carried) await answersBooked(carried.id, result.bookingId).catch((error) => report('Linking a form’s answers to a booking failed', error))
   // For Analytics (D-146). A booking is fine without it, so nobody waits for it and it can't stop one.
   const visitor = { headers: await headers() }
   inBackground('Counting a booked visit failed', visitorId().then((userId) => countVisit({ businessId: pub.business.id, pageId: pub.page.id, bookingId: result.bookingId }, { ...visitor, userId })))

@@ -131,7 +131,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       <PageHeader title="Event types" actions={<Button asChild><Link href="/app/booking-pages/new"><Plus /> New event type</Link></Button>}>
         {manager && !personal ? 'What people can book with you or your team. Each one has its own link.' : 'What people can book with you. Each one has its own link.'}
       </PageHeader>
-      <EventTypeTabs current="types" templates={manager && !personal && plan.plan === 'team'} />
+      <EventTypeTabs current="types" team={manager && !personal && plan.plan === 'team'} />
       {justOff && <SwappedOff off={justOff.title} on={activePages[0].title} />}
       {putAway && <Alert variant="success"><AlertDescription>“{putAway.title}” is archived, and its link no longer takes bookings. Bookings you already have aren’t affected.</AlertDescription></Alert>}
       {error ? (

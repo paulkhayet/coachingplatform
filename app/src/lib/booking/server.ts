@@ -26,7 +26,9 @@ import {
   type BookingAnswer,
   type BookingPage,
   zoomConnections,
+  oldFormLinks,
   oldGroupLinks,
+  routingForms,
   teamGroups,
 } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
@@ -180,7 +182,11 @@ export async function movedLink(businessSlug: string, pageSlug?: string): Promis
   const [group] = page ? [] : await db.select({ slug: teamGroups.slug }).from(teamGroups)
     .leftJoin(oldGroupLinks, and(eq(oldGroupLinks.groupId, teamGroups.id), eq(oldGroupLinks.slug, pageSlug)))
     .where(and(eq(teamGroups.businessId, business.id), or(eq(teamGroups.slug, pageSlug), isNotNull(oldGroupLinks.slug)))).limit(1)
-  const now = page ?? group
+  // Or a form's (D-165).
+  const [form] = page ?? group ? [] : await db.select({ slug: routingForms.slug }).from(routingForms)
+    .leftJoin(oldFormLinks, and(eq(oldFormLinks.formId, routingForms.id), eq(oldFormLinks.slug, pageSlug)))
+    .where(and(eq(routingForms.businessId, business.id), or(eq(routingForms.slug, pageSlug), isNotNull(oldFormLinks.slug)))).limit(1)
+  const now = page ?? group ?? form
   if (!now || (business.slug === businessSlug && now.slug === pageSlug)) return null
   return { business: business.slug, page: now.slug }
 }
@@ -618,6 +624,8 @@ export interface GuestExtras {
   addedBy?: { userId: string; host?: string; anyHours?: boolean }
   /** Who the guest chose to meet (D-150), where they can choose. */
   host?: string
+  /** A form chose that person (D-165), so the event type doesn't have to let guests choose. */
+  routed?: { token: string }
   /** The client link they're booking with (D-137), whose page this is. */
   clientLinkId?: string
 }
@@ -747,7 +755,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   const page = addedBy ? hostRules(pub.page, addedBy.anyHours) : pub.page
   const chosen = addedBy ? addedBy.host : extras.host
   // Guests can only ask for someone the event type lets them choose.
-  const person = page.guestPicks ? pub.hosts.find((h) => h.id === extras.host) : undefined
+  const person = page.guestPicks || extras.routed ? pub.hosts.find((h) => h.id === extras.host) : undefined
   if (extras.host && !addedBy && !person) return { ok: false, reason: 'taken' }
   const only = chosen ? [chosen] : undefined
   const start = new Date(input.start)
@@ -842,7 +850,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     const session = await createCheckout(
       { id: bookingId, businessId: pub.business.id, account: account!, email: input.email, priceCents: page.priceCents!, minutes: page.durationMinutes, businessName: pub.business.name,
         name: `${page.title} with ${await namesOn(pub, bookingId, hostMembershipId)}` },
-      { success: `${linkUrl ? `${linkUrl}?booked=${bookingId}&` : `${pageUrl}/booked/${bookingId}?`}session_id={CHECKOUT_SESSION_ID}`, cancel: `${linkUrl ?? pageUrl}?payment=cancelled&hold=${bookingId}${person ? `&with=${personKey(person, pub.hosts)}` : ''}` },
+      { success: `${linkUrl ? `${linkUrl}?booked=${bookingId}&` : `${pageUrl}/booked/${bookingId}?`}session_id={CHECKOUT_SESSION_ID}`, cancel: `${linkUrl ?? pageUrl}?payment=cancelled&hold=${bookingId}${extras.routed ? `&form=${extras.routed.token}` : person ? `&with=${personKey(person, pub.hosts)}` : ''}` },
       new Date(now.getTime() + CHECKOUT_MINUTES * 60_000),
       `checkout:${bookingId}`,
     )

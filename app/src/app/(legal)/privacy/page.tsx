@@ -41,6 +41,7 @@ export default function PrivacyPage() {
       <h3>About guests</h3>
       <ul>
         <li><strong>Booking details:</strong> your name and email address, your time zone, the time you booked, your phone number if the booking is a phone call, your answers to the host’s questions, and a note if you add one. The host can see all of this.</li>
+        <li><strong>Forms before booking:</strong> some hosts ask a few questions first, to send you to the right meeting. The host gets your answers, and your name and email address if they ask for them, when you press Continue, even if you don’t book afterwards.</li>
         <li><strong>If a host adds you:</strong> a host can book a time for you, or make you a private link to book with. To do that, they give us your name and email address, and your phone number if it’s a phone call.</li>
         <li><strong>People you bring:</strong> if you add someone else to a booking, their email address. We use it to send them the invitation and any changes, and the host can see it.</li>
         <li><strong>Visits to booking pages:</strong> when you open a host’s booking page, we count the visit: which page, when, the website or campaign that sent you (such as “Instagram”), and whether you chose a time or booked. To count you only once a day, we compare a scrambled form of your IP address and browser type, and delete it after about a day. We don’t save anything in your browser for this. Hosts see totals, not who visited. If you book, the visit is linked to your booking so those totals are right.</li>

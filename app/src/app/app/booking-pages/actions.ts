@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { copySlug, copyTitle } from '@/lib/booking/copies'
+import { formsOf } from '@/lib/booking/routing-forms'
 import { justOne, type ChosenHosts } from '@/lib/booking/hosting'
 import { parseAfterLinks } from '@/lib/booking/after-booking'
 import { sampleAutomatic, sampleEmailSchema, sampleReminder, sampleSchema, type ReminderSample } from '@/lib/booking/reminder-sample'
@@ -32,6 +33,7 @@ const NOT_YOURS = 'You can’t change this event type. Ask its host, or an owner
 
 function dbError(error: { code?: string; message?: string } | null, raw: Record<string, string>): BookingPageState {
   if (error?.message === 'A group has that link') return { errors: { slug: 'One of your team’s groups has that link. Try another.' }, values: raw }
+  if (error?.message === 'A form has that link') return { errors: { slug: 'One of your routing forms has that link. Try another.' }, values: raw }
   if (error?.message === 'Only people in a group can add to it') return { message: 'You’re not in that group, so you can’t put this in it.', values: raw }
   if (error?.message === 'You can\'t give this event type to that person') return { errors: { host: 'Choose people from its group, or yourself.' }, values: raw }
   if (error?.message?.includes('template')) return { message: 'The template this comes from has just changed. Reload the page, then try again.', values: raw }
@@ -192,10 +194,10 @@ export async function duplicateBookingPage(id: string): Promise<BookingPageState
   if (reason) return { message: reason }
 
   // A copy stays in the group if the person making it could put it there.
-  const groups = await groupsOf(business.id)
+  const [groups, forms] = await Promise.all([groupsOf(business.id), formsOf(business.id)])
   const inGroup = page.group_id && groupsToChoose(groups, { manages: canAssignHosts(membership.role), membershipId: membership.id }).some((g) => g.id === page.group_id)
   const { data: copy, error } = await supabase.from('booking_pages')
-    .insert({ ...page, group_id: inGroup ? page.group_id : null, business_id: business.id, title: copyTitle(page.title), slug: copySlug(page.slug, [...slugs, ...groups].map((s) => s.slug)), active: false })
+    .insert({ ...page, group_id: inGroup ? page.group_id : null, business_id: business.id, title: copyTitle(page.title), slug: copySlug(page.slug, [...slugs, ...groups, ...forms].map((s) => s.slug)), active: false })
     .select('id').single<{ id: string }>()
   if (error || !copy) return error?.code === '42501' ? notAllowed : failed
   const hostsSaved = host.people.length === 0 || (await saveHosts(supabase, copy.id, host.people))

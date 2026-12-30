@@ -5,10 +5,10 @@ import { Fold, Folds } from '@/components/ui/fold'
 const Code = ({ children }: { children: React.ReactNode }) => <pre className="bg-muted overflow-x-auto rounded-md p-3 text-xs break-all whitespace-pre-wrap"><code>{children}</code></pre>
 
 /**
- * Other ways to use an event type's link: the snippet that shows it on someone's own website (D-096), and filling in
+ * Other ways to use an event type's link, or a routing form's (D-165): the snippet that shows it on someone's own website (D-096), and filling in
  * the guest's details (D-107). `link` is its address, for the example.
  */
-export function EmbedCode({ code, link, people = [] }: { code: string; link: string; /** Where guests can choose who they meet (D-150): each of their names, and what goes on the end of the link. */ people?: { query: string; name: string }[] }) {
+export function EmbedCode({ code, link, what = 'event type', people = [] }: { code: string; link: string; what?: string; /** Where guests can choose who they meet (D-150): each of their names, and what goes on the end of the link. */ people?: { query: string; name: string }[] }) {
   return (
     <Folds>
       {people.length > 0 && (
@@ -28,10 +28,10 @@ export function EmbedCode({ code, link, people = [] }: { code: string; link: str
         </Fold>
       )}
       <Fold title="Add it to your website">
-        <p className="text-muted-foreground -mt-2 text-sm">Paste this where you want the calendar to appear. Most website builders have a block for it, called “Embed”, “Custom code” or “HTML”.</p>
+        <p className="text-muted-foreground -mt-2 text-sm">Paste this where you want it to appear. Most website builders have a block for it, called “Embed”, “Custom code” or “HTML”.</p>
         <Code>{code}</Code>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-muted-foreground text-xs">If you change this event type’s link, copy the code again.</p>
+          <p className="text-muted-foreground text-xs">If you change this {what}’s link, copy the code again.</p>
           <CopyButton text={code} label="Copy code" describe="Copy the code for your website" />
         </div>
       </Fold>

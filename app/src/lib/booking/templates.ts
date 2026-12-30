@@ -1,7 +1,7 @@
 import 'server-only'
 import { and, eq, getTableColumns, inArray, isNotNull, or } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
-import { bookingPages, eventTypeTemplateTargets, eventTypeTemplates, memberships, profiles, teamGroupMembers, teamGroups } from '@/db/schema'
+import { bookingPages, eventTypeTemplateTargets, eventTypeTemplates, memberships, profiles, routingForms, teamGroupMembers, teamGroups } from '@/db/schema'
 import type { settings } from '@/app/app/booking-pages/save'
 import { workspacePlan } from '@/lib/billing/server'
 import { slugify } from '@/lib/validation'
@@ -110,6 +110,7 @@ async function give(tx: Tx, templateId: string, canGive: boolean, changed: boole
   const taken = new Set([
     ...await tx.select({ slug: bookingPages.slug }).from(bookingPages).where(eq(bookingPages.businessId, t.businessId)),
     ...await tx.select({ slug: teamGroups.slug }).from(teamGroups).where(eq(teamGroups.businessId, t.businessId)),
+    ...await tx.select({ slug: routingForms.slug }).from(routingForms).where(eq(routingForms.businessId, t.businessId)),
   ].map((s) => s.slug))
   await tx.insert(bookingPages).values(missing.map((p) => {
     const slug = personSlug(t.slug, p.name ?? '', taken)
