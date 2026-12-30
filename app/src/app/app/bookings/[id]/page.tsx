@@ -21,6 +21,7 @@ import { fillIn, type AutoEmail } from '@/lib/booking/auto-emails'
 import { clientLink } from '@/lib/booking/client-links'
 import { placesTaken } from '@/lib/booking/group'
 import { byText, hostSendsLink, isLink } from '@/lib/booking/meeting'
+import { codeName } from '@/lib/booking/discount-codes'
 import { formatCents, guestCanChange } from '@/lib/booking/policy'
 import { reminderLabel } from '@/lib/booking/reminders'
 import { formatAnswer } from '@/lib/booking/questions'
@@ -59,6 +60,8 @@ type Row = {
   hold_expires_at: string | null
   payment_status: string
   price_cents: number | null
+  discount_cents: number | null
+  discount_code_id: string | null
   guest_name: string
   guest_email: string | null
   guest_phone: string | null
@@ -83,7 +86,7 @@ type Row = {
   page: { emails: AutoEmail[] } | null
 }
 
-const COLUMNS = 'id, added_by, client_link_id, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, no_show_at, created_at, main_booking_id, business:businesses(name, timezone, kind), page:booking_pages(emails)'
+const COLUMNS = 'id, added_by, client_link_id, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, discount_cents, discount_code_id, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, no_show_at, created_at, main_booking_id, business:businesses(name, timezone, kind), page:booking_pages(emails)'
 
 type Guest = Pick<Row, 'id' | 'guest_name' | 'guest_email' | 'guest_phone' | 'payment_status' | 'cancelled_by' | 'no_show_at'> & { status: 'confirmed' | 'cancelled' | 'pending_payment' }
 
@@ -155,6 +158,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
     : b.payment_status === 'refunded' ? `${price}, refunded`
     : b.payment_status === 'refund_failed' ? `${price}. The refund didn’t go through, so refund it in Stripe.`
     : b.payment_status === 'paid' ? (cancelled ? `${price} paid, not refunded` : `${price} paid`) : null
+  const discount = b.discount_cents ? [b.discount_code_id && await codeName(b.discount_code_id), `${formatCents(b.discount_cents)} off`].filter(Boolean).join(', ') : null
   const joinUrl = isLink(b.location_detail) ? b.location_detail : null
   const sendsLink = hostSendsLink({ locationType: b.location_type, locationDetail: b.location_detail })
   const locationLabel = LOCATION_TYPES.find((l) => l.value === b.location_type)?.label ?? 'Meeting'
@@ -248,6 +252,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
             {b.other_guests.length > 0 && <Detail label={b.status === 'confirmed' || (cancelled && !neverBooked) ? 'Also invited' : 'Wants to bring'}>{b.other_guests.map((email) => <a key={email} href={`mailto:${email}`} className="text-primary block break-all hover:underline">{email}</a>)}</Detail>}
             {!personal && <Detail label={hosts.length > 1 ? 'Hosts' : 'Host'}>{new Intl.ListFormat('en').format(hosts)}</Detail>}
             {payment && <Detail label="Payment">{b.payment_status === 'refund_failed' && <TriangleAlert className="text-warning mr-1 inline size-4 align-text-bottom" aria-hidden="true" />}{payment}</Detail>}
+            {discount && <Detail label="Discount code">{discount}</Detail>}
             {link?.oneOff && <Detail label="Booked with">Your one-off link</Detail>}
             {link && !link.oneOff && <Detail label="Booked with their client link">{link.endedAt ? 'Turned off since' : leftText(link)}</Detail>}
             {(b.answers ?? []).map((a) => <Detail key={a.questionId} label={a.label} wide>{formatAnswer(a.value)}</Detail>)}

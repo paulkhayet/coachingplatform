@@ -33,6 +33,8 @@ export const LIMITS = {
   pollsPerPerson: { max: 50, seconds: DAY },
   votesPerAddress: { max: 30, seconds: HOUR },
   votesPerPoll: { max: 150, seconds: DAY },
+  /** Discount codes tried from one internet address (D-171), so nobody can guess their way to one. */
+  codesPerAddress: { max: 30, seconds: HOUR },
   /** People that guests on one internet address add to their bookings (D-101). Each of them gets emails they didn't ask for. */
   othersPerAddress: { max: 20, seconds: DAY },
   /** The same for one page, however many addresses it comes from. */

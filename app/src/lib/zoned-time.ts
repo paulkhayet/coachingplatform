@@ -47,3 +47,9 @@ export function zonedTime(year: number, month: number, day: number, minuteOfDay:
   }
   return new Date(candidates[1])
 }
+
+/** Midnight after a day like "2027-03-31": what's kept for something's last day. */
+export function endOfDay(day: string, timeZone: string) {
+  const [y, m, d] = day.split('-').map(Number)
+  return zonedTime(y, m, d + 1, 0, timeZone)
+}

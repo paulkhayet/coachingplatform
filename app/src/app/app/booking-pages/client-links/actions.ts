@@ -17,7 +17,7 @@ import { allow } from '@/lib/rate-limit'
 import { canAssignHosts } from '@/lib/roles'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { requireWorkspace, type Workspace } from '@/lib/workspace'
-import { zonedTime } from '@/lib/zoned-time'
+import { endOfDay } from '@/lib/zoned-time'
 import { planErrors, read, readHosts, settings, type BookingPageState } from '../save'
 import { coachOptions } from '../hosts'
 import { canRunLink } from './access'
@@ -40,12 +40,6 @@ const linkSchema = z.object({
   until: z.union([z.literal('').transform(() => null), z.iso.date()], 'Choose a day'),
 })
 
-/** Midnight after a day like "2027-03-31", where the business is. */
-function endOf(day: string, timeZone: string) {
-  const [y, m, d] = day.split('-').map(Number)
-  return zonedTime(y, m, d + 1, 0, timeZone)
-}
-
 /** Reads the whole form: who it's for, how much they can book, and the settings it shares with event types. */
 async function readForm(workspace: Workspace, formData: FormData, before?: ClientLink) {
   const { business, membership } = workspace
@@ -60,7 +54,7 @@ async function readForm(workspace: Workspace, formData: FormData, before?: Clien
   const errors: FieldErrors = { ...(who.success ? {} : fieldErrors(who.error)), ...page.errors }
   if (hosts.error) errors.host = hosts.error
   if (page.data && page.data.windowDays > MAX_LOOKAHEAD_DAYS) errors.windowDays = `Use at most ${MAX_LOOKAHEAD_DAYS} days`
-  const until = who.data?.until ? endOf(who.data.until, business.timezone) : null
+  const until = who.data?.until ? endOfDay(who.data.until, business.timezone) : null
   // A day that has passed since is only a problem if they've just chosen it.
   if (until && until <= new Date() && until.getTime() !== before?.page.bookableUntil?.getTime()) errors.until = 'Choose today or a later day'
   if (page.data) Object.assign(errors, (await planErrors(workspace, page.data, before?.page.id, hosts.host)).errors)

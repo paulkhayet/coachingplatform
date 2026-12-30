@@ -61,6 +61,8 @@ import { answerBy, deriveKey, formatCents, guestCanChange, manageToken, payBy, r
 import { DEFAULT_REMINDERS } from './reminders'
 import { parseAutoEmail } from './auto-emails'
 import { type CallDetails, type EmailMessage, automaticEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGaveAway, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail } from './emails'
+import { CodeUsedUp, takeUse, type DiscountCode } from './discount-codes'
+import { afterDiscount, offText } from './discounts'
 import { NoSessionsLeft, clientLink, clientLinkUrl, isOver, takeSession } from './client-links'
 import { PAGE_SLUG_PATTERN, type GuestBookingInput } from './schemas'
 import { MAX_LOOKAHEAD_DAYS } from './when'
@@ -631,7 +633,7 @@ async function leadHost(hosts: { userId: string }[], locationType: BookingPage['
 
 // ── Booking ──────────────────────────────────────────────────────────────────────────────────────────
 
-export type BookResult = { ok: true; bookingId: string; checkoutUrl?: string } | { ok: false; reason: 'taken' | 'limit' | 'calendar' | 'payments' | 'sessions' }
+export type BookResult = { ok: true; bookingId: string; checkoutUrl?: string; /** What they're asked to pay there. */ priceCents?: number } | { ok: false; reason: 'taken' | 'limit' | 'calendar' | 'payments' | 'sessions' | 'code' }
 
 export interface GuestExtras {
   answers: BookingAnswer[]
@@ -647,6 +649,8 @@ export interface GuestExtras {
   clientLinkId?: string
   /** That link is a one-off (D-167), which ends on the usual confirmation page. */
   oneOff?: boolean
+  /** The code they typed (D-171), if there's a price for it to take something off. */
+  discount?: DiscountCode
 }
 
 /** The admin connection, or a transaction on it (so callers inside a transaction don't need a second connection). */
@@ -724,11 +728,14 @@ export async function groupStarts(page: PageToBook, from: Date, to: Date, now = 
   return { starts, left, calendarUnavailable: starts.length === 0 && fresh.calendarUnavailable }
 }
 
+/** Saves something in one go, once it's sure they can have it: a code they're using is still good (D-171). */
+type Within = (db: Exec, save: (tx: Exec) => Promise<unknown>) => Promise<unknown>
+
 /**
  * Gives a guest a place at a group event: in the session at that time if there's one with room, or in a new one if
  * a host is free. The database has the last word on both, so when someone else gets there first it looks again.
  */
-async function takePlace(page: PageToBook & { places: number }, start: Date, now: Date, meeting: Omit<typeof bookings.$inferInsert, 'guestName' | 'hostMembershipId' | 'hostUserId'>, guest: Pick<typeof bookings.$inferInsert, 'guestName'> & Partial<typeof bookings.$inferInsert>, only?: string[]): Promise<{ host: string } | { reason: 'taken' | 'calendar' }> {
+async function takePlace(page: PageToBook & { places: number }, start: Date, now: Date, meeting: Omit<typeof bookings.$inferInsert, 'guestName' | 'hostMembershipId' | 'hostUserId'>, guest: Pick<typeof bookings.$inferInsert, 'guestName'> & Partial<typeof bookings.$inferInsert>, only: string[] | undefined, within: Within): Promise<{ host: string } | { reason: 'taken' | 'calendar' }> {
   const db = adminDb()
   // The guest hears from us, never from Google Calendar, which would show everyone who else is coming.
   const place = (sessionId: string, host: { membershipId: string; userId: string }) => ({ ...meeting, ...guest, sessionId, hostMembershipId: host.membershipId, hostUserId: host.userId, guestInvite: 'file' as const })
@@ -739,7 +746,7 @@ async function takePlace(page: PageToBook & { places: number }, start: Date, now
     const [session] = await openSessions(page, start, start, now, only)
     if (session) {
       try {
-        await db.transaction(async (tx) => {
+        await within(db, async (tx) => {
           if (session.places !== page.places) await tx.update(bookings).set({ places: page.places }).where(eq(bookings.id, session.id))
           await tx.insert(bookings).values(place(session.id, { membershipId: session.host, userId: session.hostUserId }))
         })
@@ -755,7 +762,7 @@ async function takePlace(page: PageToBook & { places: number }, start: Date, now
     // Someone may have started a session here since we looked for one.
     if (!free.length) continue
     const sessionId = randomUUID()
-    const host = await giveToHosts(page, free, start, now, (tx, hosts, lead, where) => tx.transaction(async (own) => {
+    const host = await giveToHosts(page, free, start, now, (tx, hosts, lead, where) => within(tx, async (own) => {
       await own.insert(bookings).values(rowsFor(hosts, lead, sessionId).map((row) => ({ ...meeting, ...where, ...row, guestName: A_GROUP, guestInvite: 'file' as const, places: row.mainBookingId ? null : page.places })))
       await own.insert(bookings).values(place(sessionId, hosts[lead]))
     }))
@@ -782,7 +789,10 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   const window = bookingWindow(page, now)
   if (start < window.from || start > window.to) return { ok: false, reason: 'taken' }
 
-  const paid = page.priceCents != null
+  const cut = extras.discount && page.priceCents !== null ? afterDiscount(page.priceCents, extras.discount) : null
+  // A code can leave nothing to pay, and then it's booked like any free one.
+  const price = cut ? cut.price || null : page.priceCents
+  const paid = price !== null
   const account = paid ? await paymentAccount(pub.business.id) : null
   if (paid && !account) return { ok: false, reason: 'payments' }
 
@@ -824,18 +834,25 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     otherGuests: extras.others ?? [],
     addedBy: addedBy?.userId ?? null,
   }
-  const payment = { paymentStatus: paid ? 'pending' as const : 'not_required' as const, priceCents: page.priceCents, stripeAccountId: account }
+  const payment = { paymentStatus: paid ? 'pending' as const : 'not_required' as const, priceCents: price, stripeAccountId: account, ...(cut?.off ? { discountCodeId: extras.discount!.id, discountCents: cut.off } : {}) }
+  const within: Within = (db, save) => (cut?.off ? takeUse(extras.discount!.id, db, save, now) : db.transaction(save))
   const bookingId = randomUUID()
   let hostMembershipId: string
   if (page.places) {
-    const place = await takePlace({ ...page, places: page.places }, start, now, meeting, { id: bookingId, ...guest, ...payment }, only)
+    let place: Awaited<ReturnType<typeof takePlace>>
+    try {
+      place = await takePlace({ ...page, places: page.places }, start, now, meeting, { id: bookingId, ...guest, ...payment }, only, within)
+    } catch (error) {
+      if (error instanceof CodeUsedUp) return { ok: false, reason: 'code' }
+      throw error
+    }
     if ('reason' in place) return { ok: false, reason: place.reason }
     hostMembershipId = place.host
   } else {
     const check = await availableStarts(page, start, start, now, { hosts: only })
     const free = freeTeams(check, start)
     if (free.length === 0) return { ok: false, reason: check.calendarUnavailable ? 'calendar' : 'taken' }
-    const save = (db: Exec, hosts: HostToBook[], lead: number, place: Place) => db.insert(bookings).values(rowsFor(hosts, lead, bookingId).map((row) => ({
+    const insert = (db: Exec, hosts: HostToBook[], lead: number, place: Place) => db.insert(bookings).values(rowsFor(hosts, lead, bookingId).map((row) => ({
       ...meeting,
       ...place,
       ...guest,
@@ -843,11 +860,13 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
       // The guest pays, and is invited, once. The other hosts get a calendar file unless Google has it.
       ...(row.mainBookingId ? { guestInvite: 'file' as const } : { ...payment, clientLinkId }),
     })))
+    const save = async (db: Exec, hosts: HostToBook[], lead: number, place: Place): Promise<unknown> => (cut?.off ? takeUse(extras.discount!.id, db, (tx) => insert(tx, hosts, lead, place), now) : insert(db, hosts, lead, place))
     let host: string | null
     try {
       host = await giveToHosts(page, free, start, now, (tx, hosts, lead, place) => (clientLinkId ? takeSession(clientLinkId, tx, (own) => save(own, hosts, lead, place)) : save(tx, hosts, lead, place)))
     } catch (error) {
       if (error instanceof NoSessionsLeft) return { ok: false, reason: 'sessions' }
+      if (error instanceof CodeUsedUp) return { ok: false, reason: 'code' }
       throw error
     }
     if (!host) return { ok: false, reason: 'taken' }
@@ -867,14 +886,14 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     const pageUrl = `${siteUrl}${bookingPath(pub.business.slug, page.slug)}`
     const linkUrl = clientLinkId && clientLinkUrl(clientLinkId)
     const session = await createCheckout(
-      { id: bookingId, businessId: pub.business.id, account: account!, email: input.email, priceCents: page.priceCents!, minutes: page.durationMinutes, businessName: pub.business.name,
+      { id: bookingId, businessId: pub.business.id, account: account!, email: input.email, priceCents: price, minutes: page.durationMinutes, businessName: pub.business.name, discount: cut?.off ? `${extras.discount!.code}: ${offText(extras.discount!)}` : undefined,
         name: `${page.title} with ${await namesOn(pub, bookingId, hostMembershipId)}` },
       { success: `${linkUrl && !extras.oneOff ? `${linkUrl}?booked=${bookingId}&` : `${pageUrl}/booked/${bookingId}?`}session_id={CHECKOUT_SESSION_ID}`, cancel: `${linkUrl ?? pageUrl}?payment=cancelled&hold=${bookingId}${extras.routed ? `&form=${extras.routed.token}` : person ? `&with=${personKey(person, pub.hosts)}` : ''}` },
       new Date(now.getTime() + CHECKOUT_MINUTES * 60_000),
       `checkout:${bookingId}`,
     )
     await db.update(bookings).set({ stripeCheckoutSessionId: session.id }).where(eq(bookings.id, bookingId))
-    return { ok: true, bookingId, checkoutUrl: session.url! }
+    return { ok: true, bookingId, checkoutUrl: session.url!, priceCents: price }
   } catch (error) {
     await db.update(bookings).set({ status: 'expired' }).where(eq(bookings.id, bookingId))
     throw error
@@ -892,13 +911,13 @@ async function namesOn(pub: PublicPage, bookingId: string, hostMembershipId: str
  * Stripe's payment page for one booking, on the business's own account. If they're on Free, Stripe passes us our
  * share of the payment (D-124).
  */
-async function createCheckout(b: { id: string; businessId: string; account: string; email: string; priceCents: number; minutes: number; name: string; businessName: string }, back: { success: string; cancel: string }, until: Date, idempotencyKey?: string) {
+async function createCheckout(b: { id: string; businessId: string; account: string; email: string; priceCents: number; minutes: number; name: string; businessName: string; /** What a code took off, in words (D-171). */ discount?: string }, back: { success: string; cancel: string }, until: Date, idempotencyKey?: string) {
   const fee = feeCents(b.priceCents, (await workspacePlan(b.businessId)).limits.feePercent)
   return stripe().checkout.sessions.create(
     {
       mode: 'payment',
       customer_email: b.email,
-      line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: b.priceCents, product_data: { name: b.name, description: `${b.businessName} · ${b.minutes} minutes` } } }],
+      line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: b.priceCents, product_data: { name: b.name, description: [b.businessName, `${b.minutes} minutes`, b.discount].filter(Boolean).join(' · ') } } }],
       metadata: { booking_id: b.id },
       payment_intent_data: { metadata: { booking_id: b.id }, ...(fee ? { application_fee_amount: fee } : {}) },
       excluded_payment_method_types: SLOW_PAYMENTS,
@@ -1087,7 +1106,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     manageUrl: forGuest ? manageUrl(b.id) : undefined,
     cancelOnly: cancelOnlyFor(b),
     cancelPolicy: forGuest ? b.cancelPolicy : undefined,
-    paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
+    paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid${b.discountCents ? `, with ${formatCents(b.discountCents)} off` : ''}` : undefined,
     // The only host on a personal account is its owner.
     ...senderMark({ ...c.business, photoPath: c.hostPhoto }),
     color: c.color,

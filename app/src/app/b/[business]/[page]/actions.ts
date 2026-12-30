@@ -2,8 +2,9 @@
 
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { z } from 'zod'
 import type { FieldErrors } from '@/lib/validation'
-import { REASONS, readGuestForm } from '@/lib/booking/guest-form'
+import { REASONS, readCode, readGuestForm } from '@/lib/booking/guest-form'
 import { BOOKED_COOKIE, bookCall, bookingView, clientLinkPage, findPublicPage, guestToken, manageUrl, movedLink, type PublicPage } from '@/lib/booking/server'
 import { clientLink, clientLinkIdFromToken, isOver } from '@/lib/booking/client-links'
 import type { BookedInfo, RequestInfo } from '@/components/booking/booked-details'
@@ -12,6 +13,8 @@ import { parseAfterLinks, type AfterLink } from '@/lib/booking/after-booking'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { answersBooked, carriedTo } from '@/lib/booking/routing-forms'
+import { findCode } from '@/lib/booking/discount-codes'
+import type { AppliedCode } from '@/lib/booking/discounts'
 import { cancelOnlyFor, type CancelOnly } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
 import { countVisit } from '@/lib/booking/visits'
@@ -30,6 +33,18 @@ export interface GuestBookingState {
   booked?: { id: string; booking: BookedInfo; email: string; hostName: string; token: string; manageUrl?: string; cancelOnly?: CancelOnly; /** The host's own links, or the page to go on to (D-162). */ links?: AfterLink[]; next?: string; /** Only a request so far (D-105). */ request?: RequestInfo }
   /** The same, when they still have to pay: Stripe's page only opens on its own. */
   payUrl?: string
+  payPrice?: string
+}
+
+/** What a code takes off (D-171), so the guest sees the new price before they go on to pay. Booking checks it again. */
+export async function checkCode(businessId: string, typed: string): Promise<AppliedCode | { problem: string }> {
+  const address = visitorAddress(await headers())
+  if (address && !(await allow('codesPerAddress', address))) return { problem: 'That’s a lot of codes. Please try again in an hour' }
+  if (!z.uuid().safeParse(businessId).success || typeof typed !== 'string' || !typed.trim()) return { problem: 'Enter a code' }
+  const code = await findCode(businessId, typed)
+  if ('problem' in code) return code
+  const { found } = code
+  return { code: found.code, percentOff: found.percentOff, amountOffCents: found.amountOffCents }
 }
 
 const tooMany = {
@@ -91,17 +106,20 @@ async function book(pub: PublicPage, formData: FormData, { embedded = false, one
   const length = lengths.length === 1 ? lengths[0] : lengths.find((o) => String(o.minutes) === formData.get('minutes'))
   if (!length) return { message: 'That length isn’t offered any more. Please choose again.', taken: true, values }
 
-  if (!guest) return { errors, values }
+  const { discount, error: badCode } = await readCode(pub, formData, length.priceCents)
+  if (badCode) errors.code = badCode
+  if (!guest || badCode) return { errors, values }
 
   let result: Awaited<ReturnType<typeof bookCall>>
   try {
     const over = await overLimit(guest.email, pub.page.id, others)
     if (over) return { message: tooMany[over], values }
-    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers: [...carried?.answers ?? [], ...answers], others, host: carried?.host?.id ?? person?.id, routed: carried?.host && { token: carried.token }, clientLinkId: oneOff, oneOff: Boolean(oneOff) })
+    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers: [...carried?.answers ?? [], ...answers], others, host: carried?.host?.id ?? person?.id, routed: carried?.host && { token: carried.token }, clientLinkId: oneOff, oneOff: Boolean(oneOff), discount })
   } catch (error) {
     report('Booking failed', error)
     return { message: 'Something went wrong with your booking. Please try again.', values }
   }
+  if (!result.ok && result.reason === 'code') return { errors: { code: REASONS.code }, values }
   if (!result.ok) return { message: result.reason === 'sessions' ? ONE_OFF_GONE : REASONS[result.reason], taken: result.reason === 'taken' || result.reason === 'sessions', values }
   if (carried) await answersBooked(carried.id, result.bookingId).catch((error) => report('Linking a form’s answers to a booking failed', error))
   // For Analytics (D-146). A booking is fine without it, so nobody waits for it and it can't stop one.
@@ -112,7 +130,7 @@ async function book(pub: PublicPage, formData: FormData, { embedded = false, one
   const token = guestToken(result.bookingId)
   // Inside another website, browsers drop our cookies and only the embedded page itself may be shown (D-096).
   if (embedded) {
-    if (result.checkoutUrl) return { payUrl: result.checkoutUrl }
+    if (result.checkoutUrl) return { payUrl: result.checkoutUrl, payPrice: formatCents(result.priceCents ?? 0) }
     const view = await bookingView(result.bookingId)
     if (view && token) {
       const { title, startsAt, endsAt, guestTimezone, locationType, locationDetail, guestInvite, status, holdExpiresAt, priceCents } = view.booking

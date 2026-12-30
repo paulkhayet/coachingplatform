@@ -2468,7 +2468,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     it('hands over Stripe’s page to open on its own when there’s something to pay', async () => {
       await sql`UPDATE public.booking_pages SET price_cents = 5000 WHERE id = ${emi.page}`
       await sql`INSERT INTO public.stripe_accounts (business_id, stripe_account_id, livemode, charges_enabled) VALUES (${emi.account}, 'acct_emi', false, true)`
-      expect(await submit(true)).toEqual({ payUrl: 'https://checkout.stripe.com/c/pay/cs_embed' })
+      expect(await submit(true)).toEqual({ payUrl: 'https://checkout.stripe.com/c/pay/cs_embed', payPrice: expect.stringMatching(/^\$\d+/) })
       const [held] = await sql`SELECT status, price_cents FROM public.bookings WHERE host_user_id = ${emi.id}`
       expect(held).toEqual({ status: 'pending_payment', price_cents: 5000 })
       // Coming back from Stripe leads to our own pages, never the one for other sites.

@@ -1,5 +1,6 @@
 import 'server-only'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
+import { findCode, type DiscountCode } from './discount-codes'
 import { mayCall } from './hosting'
 import { hasWebAddress, readOthers } from './others'
 import { parseQuestions, readAnswers } from './questions'
@@ -15,6 +16,15 @@ export const REASONS = {
   calendar: 'We can’t confirm times right now. Please try again in a few minutes.',
   payments: 'This can’t be booked online right now. Please contact the host.',
   sessions: 'There are no sessions left to book with this link.',
+  code: 'Someone has just used that discount code for the last time, so nothing was booked. Take it off, or try another.',
+}
+
+/** The discount code they typed (D-171), or why it can't be used. Without a price there's nothing for one to do. */
+export async function readCode(pub: PublicPage, formData: FormData, priceCents: number | null): Promise<{ discount?: DiscountCode; error?: string }> {
+  const typed = String(formData.get('code') ?? '').trim()
+  if (!typed || priceCents === null) return {}
+  const code = await findCode(pub.business.id, typed)
+  return 'found' in code ? { discount: code.found } : { error: code.problem }
 }
 
 /**
@@ -26,7 +36,7 @@ export function readGuestForm(pub: PublicPage, formData: FormData, { known, pers
   const byPhone = mayCall(pub.page, person ? [person] : pub.hosts)
   const values: Record<string, string | string[]> = {}
   for (const key of new Set(formData.keys())) {
-    if (key === 'name' || key === 'email' || key === 'phone' || key === 'notes' || key === 'others') values[key] = String(formData.get(key) ?? '')
+    if (key === 'name' || key === 'email' || key === 'phone' || key === 'notes' || key === 'others' || key === 'code') values[key] = String(formData.get(key) ?? '')
     else if (key.startsWith('q_')) values[key] = formData.getAll(key).map(String)
   }
   const who = known ?? { name: String(values.name ?? ''), email: String(values.email ?? '') }

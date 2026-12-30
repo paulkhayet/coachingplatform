@@ -15,6 +15,7 @@ import { businessLogoUrl } from '@/lib/business-logo'
 import { availableStartsFor, bookingWindow, groupStarts, paymentAccount, type Host, type HostSlots, type PublicPage } from '@/lib/booking/server'
 import { mayCall, personFrom, personKey, placeOf } from '@/lib/booking/hosting'
 import { timeFrom } from '@/lib/booking/email-times'
+import { takesCodes } from '@/lib/booking/discount-codes'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { only, type Prefill } from '@/lib/booking/prefill'
@@ -22,9 +23,8 @@ import { parseQuestions } from '@/lib/booking/questions'
 import type { Carried } from '@/lib/booking/routing-forms'
 import { profilePhotoUrl } from '@/lib/profile-photo'
 import { hostSendsLink } from '@/lib/booking/meeting'
-import { formatCents } from '@/lib/booking/policy'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
-import { bookAction } from './actions'
+import { bookAction, checkCode } from './actions'
 import { BookingFlow } from './picker'
 
 const where = {
@@ -181,7 +181,7 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
       wanted={wanted}
       embedded={embedded}
       visit={client ? undefined : { business: pub.business.slug, page: pub.page.slug }}
-      lengths={options.map((o, i) => ({ minutes: o.minutes, priceLabel: o.priceCents === null ? undefined : formatCents(o.priceCents), starts: found[i].starts.map((s) => s.toISOString()), free: choosing && !group ? freeWith(found[i] as HostSlots, pub.hosts) : undefined }))}
+      lengths={options.map((o, i) => ({ minutes: o.minutes, priceCents: o.priceCents ?? undefined, starts: found[i].starts.map((s) => s.toISOString()), free: choosing && !group ? freeWith(found[i] as HostSlots, pub.hosts) : undefined }))}
       left={group ? Object.fromEntries([...group.left].map(([start, n]) => [new Date(start).toISOString(), n])) : undefined}
       questions={parseQuestions(pub.page.questions)}
       askNotes={pub.page.askNotes}
@@ -191,6 +191,7 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
       prefill={{ name: prefill.name || carried?.name || '', email: prefill.email || carried?.email || '' }}
       carried={carried?.token}
       notice={paymentCancelled ? <Alert variant="info"><AlertDescription>Payment wasn’t completed, so nothing was booked. You can choose a time again.</AlertDescription></Alert> : undefined}
+      checkCode={options.some((o) => o.priceCents !== null) && (await takesCodes(pub.business.id)) ? checkCode.bind(null, pub.business.id) : undefined}
       action={client?.action ?? bookAction.bind(null, pub.business.slug, pub.page.slug, embedded)}
     />
   )

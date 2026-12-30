@@ -13,13 +13,16 @@ import { CancelPolicy } from '@/components/booking/cancel-policy'
 import { BookedDetails, RequestDetails } from '@/components/booking/booked-details'
 import { measureBooking } from '@/components/booking/measure-visit'
 import { bringIntoView } from '@/components/booking/bring-into-view'
+import { DiscountField } from '@/components/booking/discount-field'
 import { countVisit } from '@/components/booking/count-visit'
 import { GuestFrame, StatusHeader } from '@/components/booking/guest-frame'
 import { QuestionFields } from '@/components/booking/question-fields'
 import { SlotPicker } from '@/components/booking/slot-picker'
 import { SlotsLoading, useGuestTimezone } from '@/components/booking/time-grid'
 import { TimeZonePicker } from '@/components/booking/time-zone-picker'
+import { afterDiscount, type AppliedCode } from '@/lib/booking/discounts'
 import { MAX_OTHERS } from '@/lib/booking/others'
+import { formatCents } from '@/lib/booking/money'
 import type { Prefill } from '@/lib/booking/prefill'
 import { timeRange } from '@/lib/booking/when'
 import { CHECK_SPAM } from '@/lib/site'
@@ -36,7 +39,7 @@ import type { GuestBookingState } from './actions'
 /** One length guests can book, with its open times. */
 export interface LengthChoice {
   minutes: number
-  priceLabel?: string
+  priceCents?: number
   starts: string[]
   /** Where guests choose who they meet (D-150): for each person, a 1 or a 0 for each start, for whether they're free. */
   free?: string[]
@@ -53,7 +56,7 @@ export interface PersonChoice {
   askPhone: boolean
 }
 
-export function BookingFlow({ info, facts, description, people, person, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, carried, client, policy, notice, wanted, embedded, visit, action }: {
+export function BookingFlow({ info, facts, description, people, person, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, carried, client, policy, notice, wanted, embedded, visit, checkCode, action }: {
   /** Who it's with and what it's called. */
   info: React.ReactNode
   /** The rest of what there is to know. Phones leave it and the description out once a time is chosen. */
@@ -90,6 +93,8 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
   embedded: boolean
   /** Which page to count this on when they choose a time (D-146). */
   visit?: { business: string; page: string }
+  /** Looks up a discount code (D-171), where the host has some. */
+  checkCode?: (typed: string) => Promise<AppliedCode | { problem: string }>
   action: (prev: GuestBookingState, fd: FormData) => Promise<GuestBookingState>
 }) {
   const router = useRouter()
@@ -98,7 +103,9 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
   const [chosenZone, setChosenZone] = useState<string | null>(null)
   const tz = chosenZone ?? detected
   const [minutes, setMinutes] = useState((lengths.find((l) => l.minutes === wanted?.minutes) ?? lengths[0]).minutes)
-  const { starts: all, free, priceLabel, minutes: durationMinutes } = lengths.find((l) => l.minutes === minutes) ?? lengths[0]
+  const { starts: all, free, priceCents, minutes: durationMinutes } = lengths.find((l) => l.minutes === minutes) ?? lengths[0]
+  // Kept here so it's still on if they go back for another time.
+  const [code, setCode] = useState<AppliedCode | null>(null)
   const [who, setWho] = useState(person)
   // Someone who can't be chosen any more isn't there after a refresh.
   const chosenPerson = people?.find((p) => p.key === who)
@@ -180,7 +187,7 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
       ) : state.payUrl ? (
         <div className="mx-auto grid max-w-md gap-6 text-sm" role="status">
           <StatusHeader as="h2" icon={CreditCard} tone="waiting" title="One step left">We’re holding {left ? 'your place' : 'this time'} for 30 minutes. You’re booked once you’ve paid, and we’ll email you a confirmation. Payment opens in a new tab.</StatusHeader>
-          <Button asChild size="lg" className="justify-self-center"><a href={state.payUrl} target="_blank">Pay {priceLabel} <ExternalLink /></a></Button>
+          <Button asChild size="lg" className="justify-self-center"><a href={state.payUrl} target="_blank">Pay {state.payPrice} <ExternalLink /></a></Button>
         </div>
       ) : !chosen || !tz ? (
         <div className="grid grid-cols-1 gap-5">
@@ -220,7 +227,8 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
           prefill={prefill}
           carried={carried}
           client={client}
-          priceLabel={priceLabel}
+          priceCents={priceCents}
+          discount={checkCode && priceCents !== undefined ? { applied: code, onApply: setCode, check: checkCode } : undefined}
           policy={policy}
           onBack={() => setChosen(null)}
         />
@@ -259,7 +267,7 @@ function LengthPicker({ lengths, value, onChange }: { lengths: LengthChoice[]; v
           <label key={l.minutes} className="has-checked:border-primary has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:outline-ring has-focus-visible:outline-2 has-focus-visible:outline-offset-2 hover:not-has-checked:bg-muted border-input flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-md border px-3 py-1.5 text-sm transition-colors sm:px-5">
             <input type="radio" name="length-choice" value={l.minutes} checked={l.minutes === value} onChange={() => onChange(l.minutes)} className="sr-only" />
             <span className="font-semibold whitespace-nowrap">{l.minutes} min<span className="max-sm:sr-only">utes</span></span>
-            {l.priceLabel && <span className="text-muted-foreground text-xs">{l.priceLabel}</span>}
+            {l.priceCents !== undefined && <span className="text-muted-foreground text-xs">{formatCents(l.priceCents)}</span>}
           </label>
         ))}
       </div>
@@ -270,7 +278,7 @@ function LengthPicker({ lengths, value, onChange }: { lengths: LengthChoice[]; v
 /** Most people start by typing their name. Someone with a client link has nothing to type, so they start from the heading. */
 const focusOn = (el: HTMLElement | null) => el?.focus({ preventScroll: true })
 
-function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, questions, askNotes, askOthers, askPhone, asks, prefill, carried, client, priceLabel, policy, onBack }: {
+function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, questions, askNotes, askOthers, askPhone, asks, prefill, carried, client, priceCents, discount, policy, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
@@ -289,7 +297,8 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
   prefill: Prefill
   carried?: string
   client?: { name: string; phone?: string }
-  priceLabel?: string
+  priceCents?: number
+  discount?: Pick<React.ComponentProps<typeof DiscountField>, 'applied' | 'onApply' | 'check'>
   policy?: string
   onBack: () => void
 }) {
@@ -299,6 +308,11 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
     const x = state.values?.[k]
     return typeof x === 'string' ? x : ''
   }
+  // What was wrong with their code stops mattering once they've changed it.
+  const [fixed, setFixed] = useState<GuestBookingState>()
+  const codeError = fixed === state ? undefined : e.code
+  const toPay = priceCents !== undefined && discount?.applied && !codeError ? afterDiscount(priceCents, discount.applied).price : priceCents
+  const priceLabel = toPay ? formatCents(toPay) : undefined
   // After a mistake, go to the first field that needs another look.
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => {
@@ -335,6 +349,12 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
         <Field id="notes" label="Anything else you’d like to share?" optional>
           <Textarea id="notes" name="notes" rows={3} maxLength={2000} defaultValue={val('notes')} />
         </Field>
+      )}
+      {discount && (
+        <div className="grid grid-cols-1 gap-1.5">
+          <DiscountField key={e.code ? `${e.code} ${val('code')}` : 'code'} {...discount} onApply={(code) => { setFixed(state); discount.onApply(code) }} error={codeError} typed={e.code ? val('code') : ''} />
+          {toPay !== priceCents && <p className="text-muted-foreground text-sm">{toPay ? <>You pay <span className="text-foreground font-medium">{formatCents(toPay)}</span> instead of <s>{formatCents(priceCents!)}</s>.</> : 'There’s nothing to pay.'}</p>}
+        </div>
       )}
       <div className="grid grid-cols-1 gap-3">
         {/* On a phone, what's beside the calendar is out of sight by now. */}

@@ -73,6 +73,8 @@ export interface PlanLimits {
   emailTimes: boolean
   /** Everyone who has booked, with private notes (D-169). */
   contacts: boolean
+  /** Discount codes (D-171). Charging for event types is on every plan. */
+  selling: boolean
   /** The Analytics page (D-145). */
   analytics: boolean
   /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
@@ -91,8 +93,8 @@ export const CLIENT_LINKS: boolean = false
 
 /** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
 export function planLimits(plan: PlanId, seats = 1): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, bookingLimits: false, guestExtras: false, anyHours: false, severalLengths: false, clientLinks: false, oneOffs: false, polls: false, emailTimes: false, contacts: false, analytics: false, measuring: false, hideBranding: false, brandColor: false }
-  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, bookingLimits: true, guestExtras: true, anyHours: true, severalLengths: true, clientLinks: CLIENT_LINKS, oneOffs: true, polls: true, emailTimes: true, contacts: true, analytics: true, measuring: true, hideBranding: true, brandColor: true }
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, bookingLimits: false, guestExtras: false, anyHours: false, severalLengths: false, clientLinks: false, oneOffs: false, polls: false, emailTimes: false, contacts: false, selling: false, analytics: false, measuring: false, hideBranding: false, brandColor: false }
+  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, bookingLimits: true, guestExtras: true, anyHours: true, severalLengths: true, clientLinks: CLIENT_LINKS, oneOffs: true, polls: true, emailTimes: true, contacts: true, selling: true, analytics: true, measuring: true, hideBranding: true, brandColor: true }
 }
 
 /** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
@@ -102,6 +104,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Event types', free: '1 active', paid: 'Unlimited' },
     ...(personal ? [] : [{ feature: 'Event types shared by several people', free: 'No', paid: 'Yes, guests get whoever is free, or choose who they meet' }]),
     { feature: 'Charging for bookings, with your own Stripe', free: `Yes, and we keep ${FREE_FEE_PERCENT}%`, paid: 'Yes, and we keep nothing' },
+    { feature: 'Discount codes', free: 'No', paid: 'Yes, as many as you like' },
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, reminders and follow-ups, when you choose' },
     { feature: 'A most bookings you’ll take', free: 'In a day', paid: 'In a day, a week or a month, for one event type or everything you do' },
@@ -134,6 +137,7 @@ const BLOCKED = {
   clientLinks: ['Client links are part of {plan}.', ''],
   oneOffs: ['One-off meetings are part of {plan}.', ''],
   polls: ['Meeting polls are part of {plan}.', ''],
+  selling: ['Discount codes are part of {plan}.', ''],
   contacts: ['Contacts are part of {plan}.', ''],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
   measuring: ['Google Analytics and Meta Pixel are part of {plan}.', ''],

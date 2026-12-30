@@ -2,13 +2,13 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { BookUser, CalendarCheck, CalendarClock, ChartColumn, Ellipsis, Gauge, Home, Link2, Settings, Sparkles, UsersRound } from 'lucide-react'
+import { BookUser, CalendarCheck, CalendarClock, ChartColumn, CreditCard, Ellipsis, Gauge, Home, Link2, Settings, Sparkles, UsersRound } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { PLAN_PATH } from '@/lib/settings-paths'
 import { cn } from '@/lib/utils'
 import { AccountItems } from './account-menu'
 
-type Item = { href: string; label: string; icon: typeof Home; team?: boolean; company?: boolean; /** In the bar on phones. The rest are under More. */ main?: boolean }
+type Item = { href: string; label: string; icon: typeof Home; team?: boolean; payments?: boolean; company?: boolean; /** In the bar on phones. The rest are under More. */ main?: boolean }
 
 const items: Item[] = [
   { href: '/app', label: 'Today', icon: Home, main: true },
@@ -16,6 +16,7 @@ const items: Item[] = [
   { href: '/app/booking-pages', label: 'Event types', icon: Link2, main: true },
   { href: '/app/availability', label: 'Availability', icon: CalendarClock, main: true },
   { href: '/app/contacts', label: 'Contacts', icon: BookUser },
+  { href: '/app/payments', label: 'Payments', icon: CreditCard, payments: true },
   { href: '/app/analytics', label: 'Analytics', icon: ChartColumn },
   { href: '/app/team', label: 'Team', icon: UsersRound, team: true },
   { href: '/app/company', label: 'Company', icon: Gauge, company: true },
@@ -23,9 +24,9 @@ const items: Item[] = [
 const settings: Item = { href: '/app/settings', label: 'Settings', icon: Settings }
 
 /** Team appears only for businesses: a personal account has nobody to add (D-077). */
-export type NavOptions = { team: boolean; /** Whoever runs schedulefa.st (D-147). The page checks for itself. */ company: boolean }
+export type NavOptions = { team: boolean; /** Owners and administrators (D-171). */ payments: boolean; /** Whoever runs schedulefa.st (D-147). The page checks for itself. */ company: boolean }
 
-const visible = ({ team, company }: NavOptions) => items.filter((it) => (team || !it.team) && (company || !it.company))
+const visible = ({ team, payments, company }: NavOptions) => items.filter((it) => (team || !it.team) && (payments || !it.payments) && (company || !it.company))
 
 const isActive = (path: string, item: Item) => (item.href === '/app' ? path === '/app' : path.startsWith(item.href))
 

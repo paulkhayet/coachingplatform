@@ -1,6 +1,8 @@
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto'
 import { ANSWER_DAYS } from './answers'
 
+export { formatCents, parseDollars } from './money'
+
 // Booking rules that need no database: refunds, when guests can change a call, signed manage links,
 // and money formatting. Pure so they can be unit tested.
 
@@ -56,16 +58,3 @@ export function deriveKey(masterBase64: string, purpose: string) {
   return Buffer.from(hkdfSync('sha256', Buffer.from(masterBase64, 'base64'), Buffer.alloc(0), `schedulefa.st ${purpose}`, 32))
 }
 
-// ── Money ────────────────────────────────────────────────────────────────────────────────────────────
-
-export function formatCents(cents: number) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 === 0 ? 0 : 2 }).format(cents / 100)
-}
-
-/** "45", "45.5", "$45.00" → 4500 / 4550. Returns null for blank (free) and NaN for nonsense. */
-export function parseDollars(input: string): number | null {
-  const cleaned = input.replace(/[$,\s]/g, '')
-  if (!cleaned) return null
-  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return Number.NaN
-  return Math.round(Number(cleaned) * 100)
-}

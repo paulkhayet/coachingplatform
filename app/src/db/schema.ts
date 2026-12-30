@@ -866,6 +866,33 @@ export const oldPageLinks = pgTable('old_page_links', {
 }, (t) => [primaryKey({ columns: [t.businessId, t.slug] }), index('old_page_links_page_idx').on(t.bookingPageId)])
 
 /**
+ * Money off whatever a business charges for (D-171): a percentage or an amount, up to a last day and a number of uses. Uses
+ * are counted from what was bought with it, never kept here. Only the server reads and writes these.
+ */
+export const discountCodes = pgTable('discount_codes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  /** In capitals, whatever they type. */
+  code: text('code').notNull(),
+  percentOff: integer('percent_off'),
+  amountOffCents: integer('amount_off_cents'),
+  /** The moment after its last day, or null for no last day. */
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  /** Null means as many as they like. */
+  maxUses: integer('max_uses'),
+  /** Turned off by the host. */
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  createdBy: uuid('created_by').references(() => profiles.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('discount_codes_code_key').on(t.businessId, t.code),
+  index('discount_codes_created_by_idx').on(t.createdBy),
+  check('discount_codes_code', sql`${t.code} ~ '^[A-Z0-9][A-Z0-9-]{2,29}$'`),
+  check('discount_codes_off', sql`num_nonnulls(${t.percentOff}, ${t.amountOffCents}) = 1 and coalesce(${t.percentOff}, 1) between 1 and 100 and coalesce(${t.amountOffCents}, 1) between 1 and 1000000`),
+  check('discount_codes_max_uses', sql`${t.maxUses} is null or ${t.maxUses} between 1 and 100000`),
+])
+
+/**
  * A private link one person books their sessions with (D-137), at /c/<token>, with settings of its own in
  * `booking_pages` (D-138). How many are used is counted from its bookings, never stored. Server-only: no API access.
  */
@@ -987,6 +1014,9 @@ export const bookings = pgTable(
     addedBy: uuid('added_by').references(() => profiles.id, { onDelete: 'set null' }),
     paymentStatus: text('payment_status', { enum: PAYMENT_STATUSES }).notNull().default('not_required'),
     priceCents: integer('price_cents'),
+    /** The code they used (D-171), and what it took off. `priceCents` is what's left to pay, or null if that's nothing. */
+    discountCodeId: uuid('discount_code_id').references((): AnyPgColumn => discountCodes.id, { onDelete: 'set null' }),
+    discountCents: integer('discount_cents'),
     stripeAccountId: text('stripe_account_id'),
     stripeCheckoutSessionId: text('stripe_checkout_session_id'),
     stripePaymentIntentId: text('stripe_payment_intent_id'),
@@ -1065,6 +1095,8 @@ export const bookings = pgTable(
     check('bookings_status', sql`${t.status} in ('requested', 'pending_payment', 'confirmed', 'cancelled', 'expired')`),
     check('bookings_request', sql`${t.status} <> 'requested' or (${t.needsApproval} and ${t.holdExpiresAt} is not null and ${t.places} is null and ${t.sessionId} is null and ${t.coachingClientId} is null)`),
     index('bookings_client_link_idx').on(t.clientLinkId).where(sql`${t.clientLinkId} is not null`),
+    index('bookings_discount_code_idx').on(t.discountCodeId).where(sql`${t.discountCodeId} is not null`),
+    check('bookings_discount', sql`${t.discountCents} is null or ${t.discountCents} > 0`),
     index('bookings_added_by_idx').on(t.addedBy).where(sql`${t.addedBy} is not null`),
     index('bookings_lapsed_requests_idx').on(t.holdExpiresAt).where(sql`${t.status} = 'expired' and ${t.needsApproval} and ${t.lapseToldAt} is null and ${t.mainBookingId} is null`),
     check('bookings_payment_status', sql`${t.paymentStatus} in ('not_required', 'pending', 'paid', 'refunded', 'refund_failed')`),
