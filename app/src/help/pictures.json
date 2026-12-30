@@ -1,4 +1,8 @@
 {
+  "automatic-emails": {
+    "width": 678,
+    "height": 644
+  },
   "book-for-a-guest": {
     "width": 620,
     "height": 706
@@ -51,6 +55,10 @@
     "width": 678,
     "height": 584
   },
+  "reminders": {
+    "width": 678,
+    "height": 584
+  },
   "requests": {
     "width": 656,
     "height": 279
@@ -66,6 +74,10 @@
   "weekly-hours": {
     "width": 638,
     "height": 644
+  },
+  "your-color": {
+    "width": 680,
+    "height": 486
   },
   "your-link": {
     "width": 328,

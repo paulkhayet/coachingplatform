@@ -89,6 +89,7 @@ try {
         // The steps opened another page, where `then` goes on.
         if (shot.after) { let there = false; for (let i = 0; i < 60 && !there; i++) { await wait(200); there = (await run('return location.pathname').catch(() => '')).startsWith(shot.after) } if (!there) throw new Error(`never got to ${shot.after}, but ${await run('return location.href')}`); await settled(); await wait(400) }
         if (shot.then) await run(`${helpers} ${shot.then}`)
+        if (shot.more) await run(`${helpers} ${shot.more}`)
         // What's only here because this isn't the real site, and anything still moving.
         await run(`document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()); document.activeElement?.blur();
           // The bar with the save button would cover what's under it.
