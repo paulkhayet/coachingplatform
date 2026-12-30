@@ -2,8 +2,10 @@ import { timingSafeEqual } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { requireWorkspace } from '@/lib/workspace'
+import { saveAccount } from '@/lib/calendars/accounts'
+import { MAIN_CALENDAR } from '@/lib/google/calendar'
 import { OAUTH_COOKIE, idTokenClaims, missingCalendarScopes } from '@/lib/google/scopes'
-import { calendarAllowed, exchangeCode, isGoogleCalendarConfigured, revokeToken, saveConnection } from '@/lib/google/server'
+import { calendarAllowed, exchangeCode, isGoogleCalendarConfigured, revokeToken } from '@/lib/google/server'
 import { switchReadyMadeToMeet } from '@/lib/booking/server'
 import { report } from '@/lib/report'
 import { INTEGRATIONS_PATH } from '@/lib/settings-paths'
@@ -14,7 +16,7 @@ function sameString(a: string, b: string) {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
-/** Google sends the coach back here after the consent screen. */
+/** Google sends someone back here after the consent screen. */
 export async function GET(request: Request) {
   const { user } = await requireWorkspace()
   const params = new URL(request.url).searchParams
@@ -47,19 +49,12 @@ export async function GET(request: Request) {
       outcome = 'error'
     } else {
       const claims = idTokenClaims(tokens.id_token)
-      // The connection belongs to the person and serves every business they work with (D-057).
-      await saveConnection({
-        userId: user.id,
-        googleEmail: claims.email,
-        googleSub: claims.sub,
-        scopes: tokens.scope.split(' '),
-        refreshToken: tokens.refresh_token,
-        // Start simple: busy times from, and bookings into, the coach's main calendar. They can change both.
-        busyCalendarIds: ['primary'],
-        destinationCalendarId: 'primary',
-      })
+      // The account belongs to the person and serves every business they work with (D-057).
+      if ((await saveAccount({ userId: user.id, provider: 'google', accountId: claims.sub, email: claims.email, scopes: tokens.scope.split(' '), refreshToken: tokens.refresh_token, mainCalendarId: MAIN_CALENDAR })) === 'full') {
+        await revokeToken(tokens.refresh_token)
+        outcome = 'full'
       // The calendar is connected whatever happens here.
-      if (await switchReadyMadeToMeet(user.id).catch((error) => { report('Switching to Google Meet failed', error); return false })) outcome = 'connected_meet'
+      } else if (await switchReadyMadeToMeet(user.id).catch((error) => { report('Switching to Google Meet failed', error); return false })) outcome = 'connected_meet'
     }
   } catch (error) {
     report('Google Calendar connection failed', error)

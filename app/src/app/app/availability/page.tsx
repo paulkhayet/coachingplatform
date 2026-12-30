@@ -8,8 +8,9 @@ import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { timeZoneLabel } from '@/lib/time-zones'
 import { describeRanges, parseDateHours, parseWeeklyHours, subtract, zonedParts, zonedTime, type Interval } from '@/lib/slots'
-import { busyTimes } from '@/lib/google/calendar'
-import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
+import { busyOn, calendarsOn, openTo } from '@/lib/calendars'
+import { hasActive, lookupAccounts } from '@/lib/calendars/accounts'
+import { calendarChoice, calendarsName } from '@/lib/calendars/names'
 import { Badge } from '@/components/ui/badge'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
@@ -17,7 +18,6 @@ import { hasLimit } from '@/lib/booking/limits'
 import { ownLimits } from '@/lib/booking/server'
 import { PLAN_PATH } from '@/lib/settings-paths'
 import { BusinessOfferForm, DateHoursForm, LimitsForm, TimeOffForm, WeeklyHoursForm } from './forms'
-import { listCalendars, type CalendarSummary } from '@/lib/google/calendar'
 import { DEFAULT_WEEKLY_HOURS, describeHours, hoursForBusiness } from '@/lib/slots'
 import { adminDb } from '@/db/server'
 import { bookings } from '@/db/schema'
@@ -50,7 +50,7 @@ export default async function AvailabilityPage() {
       .gte('date', new Date(now.getTime() - 24 * 3600_000).toISOString().slice(0, 10))
       .order('date')
       .returns<{ date: string; hours: unknown }[]>(),
-    supabase.from('membership_availability').select('offered_hours, destination_calendar_id').eq('membership_id', membership.id).maybeSingle<{ offered_hours: unknown; destination_calendar_id: string | null }>(),
+    supabase.from('membership_availability').select('offered_hours, destination_account_id, destination_calendar_id').eq('membership_id', membership.id).maybeSingle<{ offered_hours: unknown; destination_account_id: string | null; destination_calendar_id: string | null }>(),
     supabase.from('businesses').select('opening_hours').eq('id', business.id).maybeSingle<{ opening_hours: unknown }>(),
   ])
   const openingHours = biz?.opening_hours ? parseWeeklyHours(biz.opening_hours) : null
@@ -83,9 +83,9 @@ export default async function AvailabilityPage() {
     timeOff: away.map((t) => ({ start: new Date(t.starts_at), end: new Date(t.ends_at) })),
     dateHours,
   })
-  // Busy times from Google Calendar, when connected. If Google can't be read, say so rather than guess.
+  // Busy times from their calendars, when connected. If one can't be read, say so rather than guess.
   let calendarBusy: 'none' | 'applied' | 'failed' = 'none'
-  const { connection } = isGoogleCalendarConfigured && calendarAllowed(user.email) ? await lookupConnection(user.id) : { connection: undefined }
+  const { accounts } = openTo(user.email).length ? await lookupAccounts(user.id) : { accounts: [] }
   // Your bookings from every business (only times, no details).
   const booked = await adminDb()
     .select({ start: bookings.startsAt, end: bookings.endsAt })
@@ -94,24 +94,19 @@ export default async function AvailabilityPage() {
   open = subtract(open, booked)
   const [{ limits }, { most, full }] = await Promise.all([workspacePlan(business.id), ownLimits(user.id, timezone, now, until, now)])
   const plan = personal ? PRO.name : TEAM.name
-  if (connection?.status === 'active') {
+  if (hasActive(accounts)) {
     try {
-      const busy: Interval[] = await busyTimes(user.id, connection.busyCalendarIds, now, until)
+      const busy: Interval[] = await busyOn(accounts, now, until)
       open = subtract(open, busy)
       calendarBusy = 'applied'
     } catch (e) {
-      report('Reading Google busy times failed', e, KEEPS_FAILING)
+      report('Reading busy times failed', e, KEEPS_FAILING)
       calendarBusy = 'failed'
     }
   }
-  let offerCalendars: CalendarSummary[] | null = null
-  if (multiBusiness && connection?.status === 'active') {
-    try {
-      offerCalendars = await listCalendars(user.id)
-    } catch {
-      offerCalendars = null
-    }
-  }
+  const offerCalendars = multiBusiness && hasActive(accounts) ? await calendarsOn(accounts) : null
+  // Chosen before there could be several accounts (D-177), so it's on Google.
+  const offerAccount = offer?.destination_account_id ?? accounts.find((a) => a.provider === 'google')?.id
   // A date has no time zone, so read it as UTC and show it as UTC.
   const dateFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
   const dateText = (date: string) => dateFmt.format(new Date(`${date}T00:00:00Z`))
@@ -128,7 +123,7 @@ export default async function AvailabilityPage() {
     <div className="grid grid-cols-1 gap-6">
       <PageHeader
         title="Availability"
-        actions={<Button asChild variant="outline" size="sm"><Link href="/app/settings/integrations">{connection ? 'Calendar settings' : 'Connect your calendar'}</Link></Button>}
+        actions={<Button asChild variant="outline" size="sm"><Link href="/app/settings/integrations">{accounts.length ? 'Calendar settings' : 'Connect your calendar'}</Link></Button>}
       >
         When people can book you{membership.coaches ? '' : ', once you take bookings here'}.{multiBusiness && ' It covers every business you work with.'}
       </PageHeader>
@@ -159,7 +154,7 @@ export default async function AvailabilityPage() {
               offered={offered}
               personal={weekly}
               calendars={offerCalendars}
-              destination={offer?.destination_calendar_id ?? ''}
+              destination={offer?.destination_calendar_id && offerAccount ? calendarChoice(offerAccount, offer.destination_calendar_id) : ''}
               openingNote={openingHours ? `${business.name} is open ${describeHours(openingHours)} (${timeZoneLabel(business.timezone)}). You can only be booked inside those hours.` : undefined}
             />
           </CardContent>
@@ -223,8 +218,8 @@ export default async function AvailabilityPage() {
           <CardTitle>Next {PREVIEW_DAYS} days</CardTitle>
           <CardDescription>
             {calendarBusy === 'failed'
-              ? 'We couldn’t read Google Calendar just now, so some of these times may already be taken.'
-              : `When ${who} can book you, after time off${calendarBusy === 'applied' ? ', bookings and Google Calendar' : ' and bookings'}.`}
+              ? `We couldn’t read ${calendarsName(accounts)} just now, so some of these times may already be taken.`
+              : `When ${who} can book you, after time off${calendarBusy === 'applied' ? `, bookings and ${calendarsName(accounts)}` : ' and bookings'}.`}
           </CardDescription>
         </CardHeader>
         <CardContent>

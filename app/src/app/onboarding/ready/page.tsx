@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { bookingPath } from '@/lib/booking/links'
 import { hostSendsLink } from '@/lib/booking/meeting'
 import { siteUrl } from '@/lib/env'
-import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
+import { openTo } from '@/lib/calendars'
+import { hasActive, lookupAccounts } from '@/lib/calendars/accounts'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 
@@ -28,8 +29,8 @@ export default async function LinkReadyPage() {
   ])
   // The ready-made meeting has no link of its own yet.
   const unlinked = pages?.find((p) => hostSendsLink({ locationType: p.location_type, locationDetail: p.location_detail }))
-  const calendarOpen = isGoogleCalendarConfigured && calendarAllowed(user.email)
-  const connected = calendarOpen && (await lookupConnection(user.id)).connection?.status === 'active'
+  const calendarOpen = openTo(user.email).includes('google')
+  const connected = calendarOpen && hasActive((await lookupAccounts(user.id)).accounts)
   const suggest = calendarOpen && !connected
   return (
     <SitePage>

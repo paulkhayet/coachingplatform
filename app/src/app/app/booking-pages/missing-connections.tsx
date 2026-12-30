@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { placeOf } from '@/lib/booking/hosting'
 import { hostsOf } from '@/lib/booking/server'
-import { withoutGoogleCalendar } from '@/lib/google/server'
+import { withoutAccount } from '@/lib/calendars/accounts'
 import { withoutZoom } from '@/lib/zoom/server'
 import type { PageRow } from './defaults'
 
@@ -20,7 +20,7 @@ export async function MissingConnections({ page, personal }: { page: Page; perso
     return page.needs_everyone && missing.length < ids.length ? [] : missing
   }
   // Google Meet links come from the host's Google Calendar.
-  const [zoom, google] = await Promise.all([find(meeting('zoom'), withoutZoom), find(meeting('google_meet'), withoutGoogleCalendar)])
+  const [zoom, google] = await Promise.all([find(meeting('zoom'), withoutZoom), find(meeting('google_meet'), (ids) => withoutAccount(ids, 'google'))])
   const who = (missing: string[]) => `${new Intl.ListFormat('en', { type: 'conjunction' }).format(missing)} ${missing.length === 1 ? 'hasn’t' : 'haven’t'} connected`
   return (
     <>

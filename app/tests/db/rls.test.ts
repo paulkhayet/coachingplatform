@@ -8,7 +8,8 @@ import { NO_MEET_LINK, READY_MADE_NOTE } from '@/lib/booking/meeting'
 import { adminDb } from '@/db/server'
 import { POST } from '@/app/api/cron/reminders/route'
 import { encryptSecret } from '@/lib/crypto'
-import { calendarApi, withoutGoogleCalendar } from '@/lib/google/server'
+import { withoutAccount } from '@/lib/calendars/accounts'
+import { calendarApi } from '@/lib/google/server'
 import { LIMITS, allow, clearOldLimits } from '@/lib/rate-limit'
 import { checkDeletion, deleteAccount } from '@/lib/account/server'
 import { checkBookingPageLimit, checkCanInvite, pagesInTheWay, readPlan, swapActivePages, workspacePlan } from '@/lib/billing/server'
@@ -261,9 +262,10 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     })
 
     it('tries once more when Google turns down a request, then tells the host once', async () => {
-      const status = async () => (await sql`SELECT status FROM public.google_calendar_connections WHERE user_id = ${rosa}`)[0].status
-      await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes) VALUES (${rosa}, 'rosa@example.com', 'g-rosa', '{}')`
-      await sql`INSERT INTO public.google_calendar_tokens (user_id, refresh_token_ciphertext) VALUES (${rosa}, ${encryptSecret('refresh', process.env.GOOGLE_TOKEN_ENCRYPTION_KEY!)})`
+      const status = async () => (await sql`SELECT status FROM public.calendar_accounts WHERE user_id = ${rosa}`)[0].status
+      await sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes) VALUES ('google', ${rosa}, 'rosa@example.com', 'g-rosa', '{}')`
+      await sql`INSERT INTO public.calendar_account_tokens (calendar_account_id, refresh_token_ciphertext) SELECT id, ${encryptSecret('refresh', process.env.GOOGLE_TOKEN_ENCRYPTION_KEY!)} FROM public.calendar_accounts WHERE user_id = ${rosa}`
+      const [{ id: account }] = await sql`SELECT id FROM public.calendar_accounts WHERE user_id = ${rosa}`
       let calendarStatuses: number[] = []
       let tokenOk = true
       const google = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
@@ -274,15 +276,15 @@ describe.skipIf(!DB_URL)('row-level security', () => {
         outside.sendEmail.mockClear()
         // A stale access token is replaced without anyone noticing.
         calendarStatuses = [401, 200]
-        expect(await calendarApi(rosa, '/test')).toEqual({ fine: true })
+        expect(await calendarApi(account, '/test')).toEqual({ fine: true })
         expect(await status()).toBe('active')
         expect(outside.sendEmail).not.toHaveBeenCalled()
 
         // Access was removed at Google.
         calendarStatuses = [401]
         tokenOk = false
-        await expect(calendarApi(rosa, '/test')).rejects.toThrow()
-        await expect(calendarApi(rosa, '/test')).rejects.toThrow()
+        await expect(calendarApi(account, '/test')).rejects.toThrow()
+        await expect(calendarApi(account, '/test')).rejects.toThrow()
         expect(await status()).toBe('needs_reconnect')
         expect(outside.sendEmail).toHaveBeenCalledTimes(1)
         expect(outside.sendEmail.mock.calls[0][0]).toBe('rosa@example.com')
@@ -775,8 +777,8 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       await sql`INSERT INTO public.inquiries (business_id, source, contact_name, contact_email, student_name, owner_membership_id) VALUES (${studio}, 'staff', 'Dana', 'dana@example.com', 'Maya', ${owner[studio]})`
       await sql`INSERT INTO public.licenses (business_id, source, livemode) VALUES (${ivyPage}, 'complimentary', false)`
       await sql`INSERT INTO public.workspace_billing_customers (business_id, livemode, stripe_customer_id) VALUES (${studio}, false, 'cus_ivy')`
-      await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes) VALUES (${ivy}, 'ivy@example.com', 'g-ivy', '{}')`
-      await sql`INSERT INTO public.google_calendar_tokens (user_id, refresh_token_ciphertext) VALUES (${ivy}, ${encryptSecret('refresh-ivy', process.env.GOOGLE_TOKEN_ENCRYPTION_KEY!)})`
+      await sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes) VALUES ('google', ${ivy}, 'ivy@example.com', 'g-ivy', '{}')`
+      await sql`INSERT INTO public.calendar_account_tokens (calendar_account_id, refresh_token_ciphertext) SELECT id, ${encryptSecret('refresh-ivy', process.env.GOOGLE_TOKEN_ENCRYPTION_KEY!)} FROM public.calendar_accounts WHERE user_id = ${ivy}`
       outside.checkoutSessions.mockResolvedValue({ data: [{ id: 'cs_ivy_open' }] })
       outside.subscriptions.mockResolvedValue({ data: [{ id: 'sub_ivy', status: 'past_due' }, { id: 'sub_ivy_old', status: 'incomplete_expired' }] })
       const google = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response())
@@ -927,7 +929,7 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       const link = 'https://meet.google.com/abc-defg-hij'
 
       // Google isn't connected: the booking stands, and both people know what happens next.
-      expect(await withoutGoogleCalendar([page.host])).toEqual(['Paula Rey'])
+      expect(await withoutAccount([page.host], 'google')).toEqual(['Paula Rey'])
       const first = await book(1)
       await afterConfirmed(first)
       expect(await saved(first)).toEqual({ location_detail: null, meeting_error: NO_MEET_LINK.notConnected, google_event_id: null })
@@ -935,10 +937,10 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       expect(emailTo('jo@example.com')).toContain('Paula Rey will send you the meeting link.')
       expect(emailTo('paula@example.com')).toContain(NO_MEET_LINK.notConnected)
 
-      await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, busy_calendar_ids, destination_calendar_id)
-        VALUES (${paula}, 'paula@example.com', 'g-paula', '{}', '{primary}', 'primary')`
+      await sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes, busy_calendar_ids, destination_calendar_id)
+        VALUES ('google', ${paula}, 'paula@example.com', 'g-paula', '{}', '{primary}', 'primary')`
       outside.createBookingEvent.mockResolvedValueOnce({ id: 'event-2', meetUrl: link })
-      expect(await withoutGoogleCalendar([page.host])).toEqual([])
+      expect(await withoutAccount([page.host], 'google')).toEqual([])
       const second = await book(2)
       await afterConfirmed(second)
       expect(outside.createBookingEvent.mock.lastCall![2]).toMatchObject({ meet: true, bookingId: second })

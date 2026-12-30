@@ -59,7 +59,7 @@ describe.skipIf(!DB_URL)('who hosts', () => {
   afterEach(async () => {
     await sql`DELETE FROM public.bookings WHERE business_id = ${biz}`
     await sql`DELETE FROM public.booking_pages WHERE business_id = ${biz}`
-    await sql`DELETE FROM public.google_calendar_connections`
+    await sql`DELETE FROM public.calendar_accounts`
     outside.createBookingEvent.mockReset()
     outside.busyTimes.mockReset().mockResolvedValue([])
   })
@@ -123,7 +123,7 @@ describe.skipIf(!DB_URL)('who hosts', () => {
     it('offers nothing while the calendar of someone who’s always there can’t be read', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined)
       await page({ needs_everyone: true }, { Ann: {}, Ben: { pool: 1 }, Cat: { pool: 1 } })
-      const connect = (who: Name) => sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, busy_calendar_ids, destination_calendar_id) VALUES (${team[who].user}, ${team[who].email}, ${who}, '{}', '{primary}', 'primary')`
+      const connect = (who: Name) => sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes, busy_calendar_ids, destination_calendar_id) VALUES ('google', ${team[who].user}, ${team[who].email}, ${who}, '{}', '{primary}', 'primary')`
       const look = async () => availableStarts((await pub()).page, new Date(`${WED}T00:00:00Z`), new Date(`${WED}T23:00:00Z`), now)
       await connect('Ben')
       outside.busyTimes.mockRejectedValue(new Error('Google is down'))
@@ -194,7 +194,7 @@ describe.skipIf(!DB_URL)('who hosts', () => {
 
     it('makes a Google Meet link only for whoever has one', async () => {
       await page({}, { Ann: { priority: 1, place: 'google_meet' }, Ben: {} })
-      await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, busy_calendar_ids, destination_calendar_id) VALUES (${team.Ann.user}, 'ann@example.com', 'ann', '{}', '{primary}', 'primary')`
+      await sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes, busy_calendar_ids, destination_calendar_id) VALUES ('google', ${team.Ann.user}, 'ann@example.com', 'ann', '{}', '{primary}', 'primary')`
       outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev', meetUrl: 'https://meet.google.com/ann' })
       expect(await saved(await book(`${WED}T09:00:00Z`))).toMatchObject({ location_type: 'google_meet', location_detail: 'https://meet.google.com/ann' })
       expect(await saved(await book(`${WED}T09:00:00Z`))).toMatchObject({ location_type: 'in_person', location_detail: '1 High Street' })
@@ -360,12 +360,12 @@ describe.skipIf(!DB_URL)('who hosts', () => {
 
     it('makes a new meeting link, and takes the old one away', async () => {
       await page({ location_type: 'google_meet', location_detail: null }, { Ann: { priority: 1 }, Ben: {} })
-      for (const who of ['Ann', 'Ben'] as const) await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, busy_calendar_ids, destination_calendar_id) VALUES (${team[who].user}, ${team[who].email}, ${who}, '{}', '{primary}', 'primary')`
+      for (const who of ['Ann', 'Ben'] as const) await sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes, busy_calendar_ids, destination_calendar_id) VALUES ('google', ${team[who].user}, ${team[who].email}, ${who}, '{}', '{primary}', 'primary')`
       outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-ann', meetUrl: 'https://meet.google.com/ann' }).mockResolvedValueOnce({ id: 'ev-ben', meetUrl: 'https://meet.google.com/ben' })
       const id = await book(`${WED}T09:00:00Z`)
       outside.sendEmail.mockClear()
       expect(await move(id, `${WED}T10:00:00Z`, team.Ben.id)).toEqual({ ok: true })
-      expect(outside.deleteBookingEvent.mock.lastCall).toEqual([team.Ann.user, 'primary', 'ev-ann', true])
+      expect(outside.deleteBookingEvent.mock.lastCall).toEqual([(await sql`SELECT id FROM public.calendar_accounts WHERE user_id = ${team.Ann.user}`)[0].id, 'primary', 'ev-ann', true])
       expect(await saved(id)).toMatchObject({ google_event_id: 'ev-ben', location_detail: 'https://meet.google.com/ben', host_user_id: team.Ben.user })
       const { text } = emailTo('gus@example.com')!
       expect(text).toContain('https://meet.google.com/ben')

@@ -9,7 +9,7 @@ import { accountDeletedEmail } from '@/lib/booking/emails'
 import { releaseMember } from '@/lib/booking/server'
 import { BUSINESS_LOGOS } from '@/lib/business-logo'
 import { sendEmail } from '@/lib/email/server'
-import { disconnect } from '@/lib/google/server'
+import { disconnectAll } from '@/lib/calendars'
 import { PROFILE_PHOTOS } from '@/lib/profile-photo'
 import { report } from '@/lib/report'
 import { disconnectZoom } from '@/lib/zoom/server'
@@ -124,7 +124,7 @@ export async function deleteAccount(user: { id: string; email: string; name: str
     for (const { membershipId } of [...owned, ...elsewhere]) await releaseMember(membershipId)
     await deleteFiles(storage, PROFILE_PHOTOS, user.id)
     for (const id of ids) await deleteFiles(storage, BUSINESS_LOGOS, id)
-    await disconnect(user.id)
+    await disconnectAll(user.id)
     await disconnectZoom(user.id)
 
     await db.transaction(async (tx) => {

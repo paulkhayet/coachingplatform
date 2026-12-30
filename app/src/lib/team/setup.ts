@@ -1,7 +1,7 @@
 import 'server-only'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
-import { availabilitySchedules, googleCalendarConnections, membershipAvailability, memberships } from '@/db/schema'
+import { availabilitySchedules, membershipAvailability, memberships } from '@/db/schema'
 import { isGoogleCalendarConfigured } from '@/lib/google/server'
 
 export type ToDo = 'hours' | 'calendar' | 'reconnect'
@@ -19,10 +19,9 @@ export const TO_DO: Record<ToDo, string> = {
  * the page checks who's asking.
  */
 export async function setupLeft(businessId: string, calendars = isGoogleCalendarConfigured): Promise<Map<string, ToDo[]>> {
-  const rows = await adminDb().select({ id: memberships.id, hours: availabilitySchedules.userId, ownHours: membershipAvailability.offeredHours, calendar: googleCalendarConnections.status }).from(memberships)
+  const rows = await adminDb().select({ id: memberships.id, hours: availabilitySchedules.userId, ownHours: membershipAvailability.offeredHours, calendar: sql<string | null>`(select case when bool_and(a.status = 'active') then 'active' when count(*) > 0 then 'needs_reconnect' end from public.calendar_accounts a where a.user_id = ${memberships.userId})` }).from(memberships)
     .leftJoin(availabilitySchedules, eq(availabilitySchedules.userId, memberships.userId))
     .leftJoin(membershipAvailability, eq(membershipAvailability.membershipId, memberships.id))
-    .leftJoin(googleCalendarConnections, eq(googleCalendarConnections.userId, memberships.userId))
     .where(and(eq(memberships.businessId, businessId), eq(memberships.status, 'active'), eq(memberships.coaches, true)))
   return new Map(rows.flatMap((r) => {
     const left: ToDo[] = []

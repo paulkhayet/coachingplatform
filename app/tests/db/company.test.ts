@@ -104,7 +104,7 @@ describe.skipIf(!DB_URL)('how schedulefa.st is doing (D-147)', () => {
     await sql`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${ann.account}, ${invited.id}, 'coach')`
     // What's left of someone who deleted their account.
     await sql`INSERT INTO auth.users (email) VALUES (null)`
-    await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes) VALUES (${ann.id}, 'ann@example.net', '1', '{}')`
+    await sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes) VALUES ('google', ${ann.id}, 'ann@example.net', '1', '{}')`
     await sql`INSERT INTO public.page_visits (business_id, on_index, visitor) VALUES (${ann.account}, true, gen_random_uuid()), (${bea.account}, true, gen_random_uuid())`
     await book(ann)
     await book(ann, { status: 'cancelled', cancelled_by: 'guest' })
@@ -182,7 +182,7 @@ describe.skipIf(!DB_URL)('how schedulefa.st is doing (D-147)', () => {
   it('says what needs attention', async () => {
     const ann = await person('ann', days(-3))
     const boss = await person('boss', days(-3))
-    for (const p of [ann, boss]) await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, status) VALUES (${p.id}, ${`${p.id}@example.net`}, ${p.id}, '{}', 'needs_reconnect')`
+    for (const p of [ann, boss]) await sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes, status) VALUES ('google', ${p.id}, ${`${p.id}@example.net`}, ${p.id}, '{}', 'needs_reconnect')`
     await sql`INSERT INTO public.zoom_connections (user_id, zoom_user_id, zoom_email) VALUES (${ann.id}, 'z', 'ann@example.net')`
     const id = await book(ann, { calendar_sync_error: 'It didn’t work' })
     await book(ann, { meeting_error: 'No link', starts_at: days(-2), ends_at: days(-1.9) }) // Over.

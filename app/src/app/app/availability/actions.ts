@@ -1,7 +1,9 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { listCalendars } from '@/lib/google/calendar'
+import { listCalendars } from '@/lib/calendars'
+import { accountsOf } from '@/lib/calendars/accounts'
+import { PROVIDER_NAMES, readChoice } from '@/lib/calendars/names'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
@@ -190,13 +192,14 @@ export async function saveBusinessOffer(_prev: AvailabilityState, formData: Form
     if (parsed.data.length === 0) return { message: `Choose at least one block of time for ${business.name}, or use your default hours.` }
     offered = parsed.data.sort((a, b) => a.day - b.day || a.start - b.start)
   }
-  const destination = String(formData.get('destination') ?? '') || null
+  const destination = readChoice(String(formData.get('destination') ?? ''))
   if (destination) {
+    const account = (await accountsOf(user.id)).find((a) => a.id === destination.accountId)
+    if (!account) return { message: 'That calendar isn’t connected any more. Refresh the page and choose another.' }
     try {
-      const calendars = await listCalendars(user.id)
-      if (!calendars.some((c) => c.id === destination && c.owned)) return { message: 'Choose a calendar you own.' }
+      if (!(await listCalendars(account)).some((c) => c.id === destination.calendarId && c.owned)) return { message: 'Choose a calendar you own.' }
     } catch {
-      return { message: 'We couldn’t reach Google Calendar. Try again, or reconnect.' }
+      return { message: `We couldn’t reach ${PROVIDER_NAMES[account.provider]}. Try again, or reconnect.` }
     }
   }
   const supabase = await createClient()
@@ -204,7 +207,8 @@ export async function saveBusinessOffer(_prev: AvailabilityState, formData: Form
     membership_id: membership.id,
     business_id: business.id,
     offered_hours: offered,
-    destination_calendar_id: destination,
+    destination_account_id: destination?.accountId ?? null,
+    destination_calendar_id: destination?.calendarId ?? null,
     updated_at: new Date().toISOString(),
   })
   if (error) return { message: 'We couldn’t save that. Try again in a moment.' }

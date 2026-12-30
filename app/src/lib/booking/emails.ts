@@ -358,12 +358,17 @@ export function accountDeletedEmail(d: { name: string }): EmailMessage {
       `If you didn’t do this, email ${CONTACT_EMAIL} straight away.`], []) }
 }
 
-/** Google stopped letting us in, so nobody can book them until they reconnect (D-079). */
-export function reconnectCalendarEmail(d: { name: string | null; url: string }): EmailMessage {
-  const subject = 'Reconnect Google Calendar: people can’t book you'
-  return { subject, ...render(`${d.name ? `${d.name.split(' ')[0]}, your` : 'Your'} booking page has stopped showing times`,
-    ['Google is no longer sharing your calendar with schedulefa.st. This can happen after a password change, or if access was removed in your Google account.', 'We don’t offer times we can’t check, so nobody can book you until you reconnect. Bookings you already have aren’t affected.'],
-    [], { label: 'Reconnect Google Calendar', url: d.url }) }
+/** A calendar stopped letting us in, so nobody can book them until they reconnect (D-079). `account` says which, when they have several (D-177). `blocks` is false when we don't check that one for busy times. */
+export function reconnectCalendarEmail(d: { name: string | null; provider?: 'google' | 'microsoft'; account?: string; blocks?: boolean; url: string }): EmailMessage {
+  const { who, calendar } = d.provider === 'microsoft' ? { who: 'Microsoft', calendar: 'Outlook' } : { who: 'Google', calendar: 'Google Calendar' }
+  const { blocks = true } = d
+  const first = d.name ? `${d.name.split(' ')[0]}, your` : 'Your'
+  return {
+    subject: `Reconnect ${calendar}: ${blocks ? 'people can’t book you' : 'bookings aren’t reaching it'}`,
+    ...render(blocks ? `${first} booking page has stopped showing times` : `${first} ${calendar} needs reconnecting`,
+      [`${who} is no longer sharing your calendar${d.account ? ` (${d.account})` : ''} with schedulefa.st. This can happen after a password change, or if access was removed in your ${who} account.`,
+        blocks ? 'We don’t offer times we can’t check, so nobody can book you until you reconnect. Bookings you already have aren’t affected.' : 'People can still book you, but new bookings can’t be added to that calendar, or changed there, until you reconnect.'],
+      [], { label: `Reconnect ${calendar}`, url: d.url }) }
 }
 
 /** D-060: an owner invites someone to join their business. */

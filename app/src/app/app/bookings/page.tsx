@@ -25,8 +25,9 @@ import { siteUrl } from '@/lib/env'
 import { timeZoneLabel } from '@/lib/time-zones'
 import { cn } from '@/lib/utils'
 import { calendarRange, parseKey, sameDay, shiftAnchor, toKey, todayIn, type CalendarDisplay } from '@/lib/calendar-view'
-import { busyTimes } from '@/lib/google/calendar'
-import { lookupConnection } from '@/lib/google/server'
+import { busyOn } from '@/lib/calendars'
+import { hasActive, lookupAccounts } from '@/lib/calendars/accounts'
+import { PROVIDER_NAMES, calendarIn } from '@/lib/calendars/names'
 import { merge, subtract, type Interval } from '@/lib/slots'
 import { guestFilter, searchWords } from '@/lib/booking/search'
 import { guestCounts } from '@/lib/booking/server'
@@ -116,10 +117,12 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const anchor = parseKey(params.date) ?? today
   const range = display === 'list' ? null : calendarRange(display, anchor, timeZone)
 
-  // Google Calendar busy times (only the signed-in person's own, and only blocks, never event details).
-  const { connection } = await lookupConnection(user.id)
-  const googleReady = connection?.status === 'active' && connection.busyCalendarIds.length > 0
-  const showGoogle = googleReady && params.google === '1' && Boolean(range)
+  // Busy times on the signed-in person's own calendars: only blocks, never event details.
+  const { accounts } = await lookupAccounts(user.id)
+  const broken = accounts.find((a) => a.status !== 'active' && a.busyCalendarIds.length)
+  const calendarReady = !broken && hasActive(accounts) && accounts.some((a) => a.busyCalendarIds.length)
+  const showBusy = calendarReady && params.google === '1' && Boolean(range)
+  const myCalendar = accounts.length === 1 ? PROVIDER_NAMES[accounts[0].provider] : 'calendars'
 
   const list = () => {
     if (tab === 'upcoming' && !searching) return query().eq('status', 'confirmed').gt('ends_at', now).order('starts_at').limit(200).returns<Row[]>()
@@ -153,19 +156,19 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const nameOf = (b: Row) => (isGroup(b) ? b.title : `${b.title} with ${b.guest_name}`)
 
   let busy: Interval[] = []
-  let googleError = false
-  if (showGoogle && range && connection) {
+  let busyError = false
+  if (showBusy && range) {
     try {
-      // Your own bookings are already on your Google Calendar; don't show them twice.
+      // Your own bookings are already on your calendar; don't show them twice.
       const own = (calendarRows ?? []).filter((b) => b.host_user_id === user.id).map((b) => ({ start: new Date(b.starts_at), end: new Date(b.ends_at) }))
-      busy = subtract(merge(await busyTimes(user.id, connection.busyCalendarIds, range.from, range.to)), own)
+      busy = subtract(merge(await busyOn(accounts, range.from, range.to)), own)
     } catch {
-      googleError = true
+      busyError = true
     }
   }
 
   const href = (o: Partial<Params> = {}) => {
-    const next: Params = { view: mine ? 'mine' : undefined, display: display === 'list' ? undefined : display, date: params.date, google: showGoogle ? '1' : undefined, tab: tab === 'upcoming' ? undefined : tab, q: typed || undefined, ...o }
+    const next: Params = { view: mine ? 'mine' : undefined, display: display === 'list' ? undefined : display, date: params.date, google: showBusy ? '1' : undefined, tab: tab === 'upcoming' ? undefined : tab, q: typed || undefined, ...o }
     const q = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][])
     return `/app/bookings${q.size ? `?${q}` : ''}`
   }
@@ -225,7 +228,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         {b.no_show_at && <Badge variant="outline">No-show</Badge>}
         {b.payment_status === 'refunded' && <Badge variant="outline">Refunded</Badge>}
         {b.payment_status === 'refund_failed' && <Badge variant="outline" className="text-warning"><TriangleAlert /> Refund failed</Badge>}
-        {state === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> {b.google_event_id ? 'Google Calendar is out of date' : 'Not on Google Calendar yet'}</Badge>}
+        {state === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> {b.google_event_id ? `${calendarIn(b.calendar_sync_error)} is out of date` : `Not on ${calendarIn(b.calendar_sync_error)} yet`}</Badge>}
         {state === 'upcoming' && b.meeting_error && <p className="text-warning flex basis-full items-start gap-1.5 text-xs"><TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" /> {b.meeting_error}</p>}
       </>,
       action: joinable(b) ? <Button asChild variant="outline" size="sm"><a href={b.location_detail!} target="_blank" rel="noreferrer" aria-label={`Join ${nameOf(b)}`}><Video aria-hidden="true" /> Join</a></Button> : undefined,
@@ -262,16 +265,16 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
               <h2 className="ml-1 font-semibold @max-2xl:text-sm">{rangeLabel}</h2>
             </div>
           )}
-          {range && googleReady && (
-            <Link href={href({ google: showGoogle ? undefined : '1' })} role="switch" aria-checked={showGoogle}
+          {range && calendarReady && (
+            <Link href={href({ google: showBusy ? undefined : '1' })} role="switch" aria-checked={showBusy}
               className="text-muted-foreground hover:text-foreground flex items-center gap-2 text-sm @max-2xl:order-last @max-2xl:w-full @2xl:ml-auto">
-              <span className={cn('relative h-5 w-9 rounded-full transition-colors', showGoogle ? 'bg-primary' : 'bg-(--control)')}>
-                <span className={cn('absolute top-0.5 size-4 rounded-full bg-white shadow-xs transition-all', showGoogle ? 'left-[18px]' : 'left-0.5')} />
+              <span className={cn('relative h-5 w-9 rounded-full transition-colors', showBusy ? 'bg-primary' : 'bg-(--control)')}>
+                <span className={cn('absolute top-0.5 size-4 rounded-full bg-white shadow-xs transition-all', showBusy ? 'left-[18px]' : 'left-0.5')} />
               </span>
-              Show my Google Calendar
+              Show my {myCalendar}
             </Link>
           )}
-          <Segments small label="How to show bookings" className={cn('ml-auto', !range && 'order-last', (!range || googleReady) && '@2xl:ml-0')} items={(['list', 'week', 'month'] as const).map((d) => ({
+          <Segments small label="How to show bookings" className={cn('ml-auto', !range && 'order-last', (!range || calendarReady) && '@2xl:ml-0')} items={(['list', 'week', 'month'] as const).map((d) => ({
             label: d === 'list' ? 'List' : d === 'week' ? 'Week' : 'Month',
             icon: d === 'list' ? List : d === 'week' ? CalendarRange : CalendarDays,
             current: display === d,
@@ -290,17 +293,17 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       {range ? (
         <div className={cn('grid grid-cols-1 gap-3', fillWindow && 'md:flex md:min-h-0 md:flex-1 md:flex-col')}>
           {calendarError && <Alert variant="destructive"><AlertDescription>Couldn’t load bookings for this {display}. Refresh to try again.</AlertDescription></Alert>}
-          {googleError && <Alert variant="warning"><AlertDescription>Couldn’t read your Google Calendar right now, so busy times aren’t shown.</AlertDescription></Alert>}
+          {busyError && <Alert variant="warning"><AlertDescription>Couldn’t read your {myCalendar} right now, so busy times aren’t shown.</AlertDescription></Alert>}
           {display === 'week'
             ? <WeekView days={range.days} events={events} busy={busy} timeZone={timeZone} today={today} anchor={anchor} now={nowDate} canBook={!mine} />
             : <MonthView days={range.days} month={anchor.month} events={events} busy={busy} timeZone={timeZone} today={today} dayHref={(d) => href({ display: 'week', date: toKey(d) })} canBook={!mine} />}
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <span className="flex items-center gap-1.5"><span className="bg-primary size-2.5 rounded-sm" /> Booking</span>
             {events.some((e) => e.tone === 'request') && <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm border border-dashed border-amber-500" /> Request, not booked yet</span>}
-            {showGoogle && <span className="flex items-center gap-1.5"><span className="border-muted-foreground/40 size-2.5 rounded-sm border border-dashed" /> Busy on your Google Calendar (times only, no details)</span>}
-            {!googleReady && (
+            {showBusy && <span className="flex items-center gap-1.5"><span className="border-muted-foreground/40 size-2.5 rounded-sm border border-dashed" /> Busy on your {myCalendar} (times only, no details)</span>}
+            {!calendarReady && (
               <Link href="/app/settings/integrations" className="hover:text-foreground ml-auto hover:underline">
-                {connection?.status === 'needs_reconnect' ? 'Reconnect Google Calendar to see your events here' : 'Connect Google Calendar to see your events here'}
+                {broken ? `Reconnect ${PROVIDER_NAMES[broken.provider]} to see your events here` : `${accounts.length ? 'Choose' : 'Connect'} a calendar to see your events here`}
               </Link>
             )}
           </div>

@@ -8,6 +8,8 @@ import { Alert, AlertDescription, FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DateField } from '@/components/ui/date-field'
 import { Hint, TextField } from '@/components/ui/field'
+import { CalendarOptions } from '@/components/calendar-options'
+import type { AccountCalendars } from '@/lib/calendars/names'
 import { Label } from '@/components/ui/label'
 import { SaveRow } from '@/components/ui/save-row'
 import { TimeField } from '@/components/ui/time-field'
@@ -137,7 +139,7 @@ export function LimitsForm({ most }: { most: Most | null }) {
 }
 
 /** Your hours for one business (D-059): your default hours, or separate hours just for this business. */
-export function BusinessOfferForm({ businessName, offered, personal, calendars, destination, openingNote }: { businessName: string; offered: WeeklyWindow[] | null; personal: WeeklyWindow[]; calendars: { id: string; name: string; primary: boolean; owned: boolean }[] | null; destination: string; openingNote?: string }) {
+export function BusinessOfferForm({ businessName, offered, personal, calendars, destination, openingNote }: { businessName: string; offered: WeeklyWindow[] | null; personal: WeeklyWindow[]; calendars: AccountCalendars[] | null; destination: string; openingNote?: string }) {
   const [state, action, pending] = useActionState<AvailabilityState, FormData>(saveBusinessOffer, {})
   const [mode, setMode] = useState<'all' | 'some'>(offered ? 'some' : 'all')
   const { days, update, toggle, weekly } = useDays(offered ?? personal)
@@ -151,15 +153,15 @@ export function BusinessOfferForm({ businessName, offered, personal, calendars, 
       </fieldset>
       {mode === 'some' && <DayRows days={days} update={update} toggle={toggle} offLabel="Not working" />}
       {openingNote && <Hint>{openingNote}</Hint>}
-      {calendars && (
+      {calendars ? (
         <div className="grid gap-1.5 sm:max-w-xs">
           <Label htmlFor="offer-destination">Add {businessName} bookings to</Label>
           <NativeSelect id="offer-destination" name="destination" defaultValue={destination}>
             <option value="">My default calendar</option>
-            {calendars.filter((c) => c.owned).map((c) => <option key={c.id} value={c.id}>{c.name}{c.primary ? ' (main)' : ''}</option>)}
+            <CalendarOptions accounts={calendars} chosen={destination} />
           </NativeSelect>
         </div>
-      )}
+      ) : <input type="hidden" name="destination" value={destination} />}
       <SaveRow state={state} pending={pending} label="Save" variant="outline" />
     </form>
   )

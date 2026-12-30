@@ -610,6 +610,8 @@ export const membershipAvailability = pgTable('membership_availability', {
     .notNull()
     .references(() => businesses.id, { onDelete: 'cascade' }),
   offeredHours: jsonb('offered_hours').$type<WeeklyWindow[]>(),
+  /** On this account. One that isn't theirs, or isn't connected any more, counts as no choice. */
+  destinationAccountId: uuid('destination_account_id'),
   destinationCalendarId: text('destination_calendar_id'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
@@ -1220,13 +1222,17 @@ export const bookings = pgTable(
     guestTimezone: text('guest_timezone'),
     locationType: locationType('location_type').notNull(),
     locationDetail: text('location_detail'),
-    googleCalendarId: text('google_calendar_id'),
-    googleEventId: text('google_event_id'),
+    // The booking on the host's calendar: which of their accounts, which calendar and the event there. The last two are
+    // named after Google because it came first. No reference: an account keeps its ID when it's connected again (D-177).
+    calendarAccountId: uuid('calendar_account_id'),
+    hostCalendarId: text('google_calendar_id'),
+    hostEventId: text('google_event_id'),
     calendarSyncError: text('calendar_sync_error'),
-    // A Google Calendar change that didn't go through: how often we've tried, and when to try again (D-092).
+    // A calendar change that didn't go through: how often we've tried, and when to try again (D-092).
     calendarAttempts: integer('calendar_attempts').notNull().default(0),
     calendarRetryAt: timestamp('calendar_retry_at', { withTimezone: true }),
-    // How this reaches the guest's own calendar (D-087): Google invited them, or our emails carry a calendar file.
+    // How this reaches the guest's own calendar (D-087): the host's calendar invited them ('google', whichever kind it is),
+    // or our emails carry a calendar file.
     guestInvite: text('guest_invite', { enum: ['google', 'file'] }),
     // Zoom pages (D-038): the meeting on the host's Zoom account; its join link is in location_detail.
     zoomMeetingId: text('zoom_meeting_id'),
@@ -1324,8 +1330,48 @@ export const coachingReservationLocations = pgTable('coaching_reservation_locati
   detail: text('detail').notNull(),
 })
 
-/** A person's connected Google Calendar (D-039, D-057), used by every business they work with. Written
- *  only by the server; only the person can read it. */
+export const CALENDAR_PROVIDERS = ['google', 'microsoft'] as const
+export type CalendarProvider = (typeof CALENDAR_PROVIDERS)[number]
+
+/**
+ * A calendar account someone has connected, which every business they work with uses (D-057). They can have several (D-177),
+ * and are busy when any of the calendars they chose says so. Server only.
+ */
+export const calendarAccounts = pgTable('calendar_accounts', {
+  /** Always the same for one person and account, so connecting it again picks up the bookings that are on it. */
+  id: uuid('id').primaryKey().generatedAlwaysAs(sql`md5(user_id::text || ':' || provider || ':' || account_id)::uuid`),
+  userId: uuid('user_id').notNull().references(() => authUsers.id, { onDelete: 'cascade' }),
+  provider: text('provider').$type<CalendarProvider>().notNull(),
+  /** The account's own ID over there, which stays the same if its address changes. */
+  accountId: text('account_id').notNull(),
+  email: text('email').notNull(),
+  scopes: text('scopes').array().notNull().default(sql`'{}'::text[]`),
+  /** The calendars whose busy times block bookings. */
+  busyCalendarIds: text('busy_calendar_ids').array().notNull().default(sql`'{}'::text[]`),
+  /** Where bookings go, on the one account that has this (each business can choose another: membership_availability). */
+  destinationCalendarId: text('destination_calendar_id'),
+  status: text('status').$type<'active' | 'needs_reconnect'>().notNull().default('active'),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('calendar_accounts_user_idx').on(t.userId),
+  uniqueIndex('calendar_accounts_one_destination').on(t.userId).where(sql`${t.destinationCalendarId} is not null`),
+  check('calendar_accounts_provider', sql`${t.provider} in ('google', 'microsoft')`),
+  check('calendar_accounts_status', sql`${t.status} in ('active', 'needs_reconnect')`),
+])
+
+/** The encrypted refresh token for a calendar account. No API access at all; only the server reads it. */
+export const calendarAccountTokens = pgTable('calendar_account_tokens', {
+  calendarAccountId: uuid('calendar_account_id').primaryKey().references(() => calendarAccounts.id, { onDelete: 'cascade' }),
+  refreshTokenCiphertext: text('refresh_token_ciphertext').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+/**
+ * Before people could have several accounts (D-177): one Google Calendar each. Everything here was copied to
+ * `calendar_accounts`. Nothing reads it now, and disconnecting an account clears it from here too.
+ */
 export const googleCalendarConnections = pgTable(
   'google_calendar_connections',
   {
@@ -1349,7 +1395,7 @@ export const googleCalendarConnections = pgTable(
   ],
 )
 
-/** The encrypted refresh token for a connection. No API access at all; only the server reads it. */
+/** From before D-177, like the connections above. */
 export const googleCalendarTokens = pgTable('google_calendar_tokens', {
   userId: uuid('user_id')
     .primaryKey()

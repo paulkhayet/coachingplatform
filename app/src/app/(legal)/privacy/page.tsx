@@ -82,7 +82,7 @@ export default function PrivacyPage() {
         <li><strong>Reads busy times</strong> from the calendars you select, so guests can’t book over existing commitments. We see only that a time is busy, not the event’s title, attendees or details, and we don’t save these busy times. We check them when availability is shown, keep them in memory for up to a minute so pages load quickly, and check them again when a booking is made.</li>
         <li><strong>Reads the list of your calendars</strong> (names and IDs), so you can choose which calendars to check and which one receives bookings.</li>
         <li><strong>Adds, updates and removes events for bookings made in schedulefa.st</strong>, on a calendar you own and choose, with a Google Meet link when you ask for one. We never read, change or delete other events.</li>
-        <li><strong>Stores</strong> the connected Google account’s email address and account ID, the calendars you chose, and an access token, which is encrypted. We also store the ID and Google Meet link of each event we add, so we can update it.</li>
+        <li><strong>Stores</strong> the email address and account ID of each Google account you connect, the calendars you chose, and an access token for it, which is encrypted. We also store the ID and Google Meet link of each event we add, so we can update it.</li>
       </ul>
       <p>
         Google user data is used only to provide these features to the person who connected it. We do not sell it, share it with anyone except

@@ -68,8 +68,10 @@ describe.skipIf(!DB_URL)('scheduler', () => {
   const book = async (p: Person, start: string, over: { guest?: string; location?: string } = {}) => (await sql`INSERT INTO public.bookings (business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, guest_name, guest_email, guest_timezone, location_type, created_at)
     VALUES (${p.account}, ${p.page}, ${p.host}, ${p.id}, 'Chat', ${start}, ${start}::timestamptz + interval '30 minutes', 'Gus', ${over.guest ?? 'gus@example.com'}, 'UTC', ${over.location ?? 'phone'}, '2031-06-01T08:00:00Z') RETURNING id`)[0].id as string
   const saved = async (id: string) => (await sql`SELECT * FROM public.bookings WHERE id = ${id}`)[0]
-  const connectGoogle = (p: Person) => sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, busy_calendar_ids, destination_calendar_id)
-    VALUES (${p.id}, ${p.email}, ${`g-${p.slug}`}, '{}', '{primary}', 'primary')`
+  const connectGoogle = (p: Person) => sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes, busy_calendar_ids, destination_calendar_id)
+    VALUES ('google', ${p.id}, ${p.email}, ${`g-${p.slug}`}, '{}', '{primary}', 'primary')`
+  /** Their first calendar account, which is what the calendar calls are made for (D-177). */
+  const accountOf = async (userId: string) => (await sql`SELECT id FROM public.calendar_accounts WHERE user_id = ${userId} ORDER BY created_at, id LIMIT 1`)[0].id as string
   const emailTo = (to: string) => outside.sendEmail.mock.calls.findLast((call) => call[0] === to)?.[1] as EmailMessage | undefined
   const now = new Date('2031-06-02T08:00:00Z') // a Monday
 
@@ -237,6 +239,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
 
     it('tells the guest, with the message and an easy way out, and moves the calendar event', async () => {
       const id = await book(hugo, '2031-06-05T10:00:00Z')
+      await connectGoogle(hugo)
       await sql`UPDATE public.bookings SET google_calendar_id = 'primary', google_event_id = 'event-h', guest_invite = 'google', payment_status = 'paid', price_cents = 4500 WHERE id = ${id}`
       expect(await rescheduleBooking(id, new Date('2031-06-02T09:00:00Z'), now, { userId: hugo.id, note: 'I have a clash' })).toEqual({ ok: true })
       expect(outside.updateBookingEvent.mock.lastCall!.slice(1)).toMatchObject(['primary', 'event-h', { start: new Date('2031-06-02T09:00:00Z'), end: new Date('2031-06-02T09:30:00Z') }])
@@ -252,6 +255,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(await rescheduleBooking(id, new Date('2031-06-03T09:00:00Z'), now, { userId: other })).toEqual({ ok: true })
       expect(emailTo(hugo.email)!.text).toContain('This booking was moved to a new time.')
       await sql`DELETE FROM public.bookings WHERE id = ${id}`
+      await sql`DELETE FROM public.calendar_accounts WHERE user_id = ${hugo.id}`
     })
 
     it('refuses times that are taken, over or outside their hours, and bookings that can’t move', async () => {
@@ -515,11 +519,11 @@ describe.skipIf(!DB_URL)('scheduler', () => {
 
     it('waits while the host has to reconnect, and leaves bookings that are over', async () => {
       const id = await book(june, '2031-06-09T10:00:00Z')
-      await sql`UPDATE public.google_calendar_connections SET status = 'needs_reconnect' WHERE user_id = ${june.id}`
+      await sql`UPDATE public.calendar_accounts SET status = 'needs_reconnect' WHERE user_id = ${june.id}`
       await afterConfirmed(id)
       expect(await repair(id)).toMatchObject({ due: true, event: null })
       expect(await retryCalendarChanges(now)).toEqual({ fixed: 0, failed: 0 })
-      await sql`UPDATE public.google_calendar_connections SET status = 'active' WHERE user_id = ${june.id}`
+      await sql`UPDATE public.calendar_accounts SET status = 'active' WHERE user_id = ${june.id}`
       expect(await retryCalendarChanges(new Date('2031-06-09T10:30:00Z'))).toEqual({ fixed: 0, failed: 0 })
       expect(outside.createBookingEvent).not.toHaveBeenCalled()
       outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-5', meetUrl: null })
@@ -544,7 +548,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     afterEach(async () => {
       vi.mocked(console.error).mockRestore()
       await sql`DELETE FROM public.bookings WHERE business_id = ${zoe.account}`
-      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${zoe.id}`
+      await sql`DELETE FROM public.calendar_accounts WHERE user_id = ${zoe.id}`
       for (const f of [outside.createZoomMeeting, outside.updateZoomMeeting, outside.deleteZoomMeeting, outside.createBookingEvent, outside.updateBookingEvent]) f.mockReset()
     })
 
@@ -732,13 +736,13 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
 
     it('moves the calendar event and makes a new link', async () => {
-      for (const m of [member.Lea, member.Finn]) await sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, busy_calendar_ids, destination_calendar_id) VALUES (${m.user}, ${m.email}, ${m.id}, '{}', '{primary}', 'primary')`
+      for (const m of [member.Lea, member.Finn]) await sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes, busy_calendar_ids, destination_calendar_id) VALUES ('google', ${m.user}, ${m.email}, ${m.id}, '{}', '{primary}', 'primary')`
       const id = await team('Lea', '2031-06-05T10:00:00Z', { location: 'google_meet', detail: 'https://meet.google.com/old-link-old' })
       await sql`UPDATE public.bookings SET google_calendar_id = 'primary', google_event_id = 'ev-lea', guest_invite = 'google' WHERE id = ${id}`
       outside.createBookingEvent.mockResolvedValueOnce({ id: 'ev-finn', meetUrl: 'https://meet.google.com/new-link-new' })
       expect(await releaseMember(member.Lea.id, now, [member.Finn.id])).toMatchObject({ cancelled: 0 })
-      expect(outside.deleteBookingEvent.mock.lastCall).toEqual([member.Lea.user, 'primary', 'ev-lea', true])
-      expect(outside.createBookingEvent.mock.lastCall![0]).toBe(member.Finn.user)
+      expect(outside.deleteBookingEvent.mock.lastCall).toEqual([await accountOf(member.Lea.user), 'primary', 'ev-lea', true])
+      expect(outside.createBookingEvent.mock.lastCall![0]).toBe(await accountOf(member.Finn.user))
       expect(await saved(id)).toMatchObject({ host_user_id: member.Finn.user, google_event_id: 'ev-finn', location_detail: 'https://meet.google.com/new-link-new', guest_invite: 'google' })
       const { text } = emailTo('gus@example.com')!
       expect(text).toContain('https://meet.google.com/new-link-new')
@@ -780,7 +784,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
     afterEach(async () => {
       await sql`DELETE FROM public.bookings WHERE business_id = ${biz}`
-      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ANY(${team.map((t) => t.user)})`
+      await sql`DELETE FROM public.calendar_accounts WHERE user_id = ANY(${team.map((t) => t.user)})`
       outside.createBookingEvent.mockReset()
       outside.busyTimes.mockReset().mockResolvedValue([])
     })
@@ -906,7 +910,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       const [left, ...none] = await rows(id)
       expect(none).toEqual([])
       expect(left).toMatchObject({ id, host: 'Ben Bold', status: 'confirmed', google_event_id: 'ev-new', location_detail: 'https://meet.google.com/ben' })
-      expect(outside.deleteBookingEvent.mock.calls.map((c) => [c[0], c[2]])).toEqual([[team[0].user, 'ev-ann'], [team[1].user, 'ev-ben']])
+      expect(outside.deleteBookingEvent.mock.calls.map((c) => [c[0], c[2]])).toEqual([[await accountOf(team[0].user), 'ev-ann'], [await accountOf(team[1].user), 'ev-ben']])
       expect(emailTo('gus@example.com')!.text).toContain('https://meet.google.com/ben')
     })
   })
@@ -937,7 +941,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(times[1]).toEqual(['09:00', '09:30', '16:00', '16:30'])
       expect(times[2]).toEqual([])
       outside.busyTimes.mockResolvedValue([])
-      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${lou.id}`
+      await sql`DELETE FROM public.calendar_accounts WHERE user_id = ${lou.id}`
       // The same as asking for one at a time.
       for (const [i, minutes] of [15, 30, 90].entries()) {
         const all = await availableStartsFor(page, [15, 30, 90], from, to, now)
@@ -1179,7 +1183,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(emailTo('bo@example.com')!.subject).toContain('Cancelled: ')
       expect(emailTo('bo@example.com')!.text).not.toContain('Sorry Gus')
       expect(file('bo@example.com')).toContain('METHOD:CANCEL')
-      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${ora.id}`
+      await sql`DELETE FROM public.calendar_accounts WHERE user_id = ${ora.id}`
     })
 
     it('only when the host allows it, and only real addresses', async () => {
@@ -1700,7 +1704,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       outside.sendEmail.mockClear()
       await added('2031-06-06T10:00:00Z')
       expect(outside.sendEmail.mock.calls.map((c) => c[0])).not.toContain(hana.email)
-      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${hana.id}`
+      await sql`DELETE FROM public.calendar_accounts WHERE user_id = ${hana.id}`
       outside.createBookingEvent.mockReset()
     })
 
@@ -1753,7 +1757,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
     afterEach(async () => {
       await sql`DELETE FROM public.bookings WHERE business_id = ${gia.account}`
-      await sql`DELETE FROM public.google_calendar_connections WHERE user_id = ${gia.id}`
+      await sql`DELETE FROM public.calendar_accounts WHERE user_id = ${gia.id}`
       await sql`UPDATE public.booking_pages SET places = 3, price_cents = NULL, max_per_day = NULL, location_type = 'phone' WHERE id = ${gia.page}`
       for (const f of [outside.createBookingEvent, outside.updateBookingEvent, outside.deleteBookingEvent, outside.refund]) f.mockReset()
       outside.sendEmail.mockReset().mockResolvedValue(true)

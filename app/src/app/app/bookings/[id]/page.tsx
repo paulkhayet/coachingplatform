@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { calendarNameOf } from '@/lib/calendars/accounts'
 import { notFound, redirect } from 'next/navigation'
 import { TriangleAlert, Video } from 'lucide-react'
 import { z } from 'zod'
@@ -72,6 +73,7 @@ type Row = {
   location_type: string
   location_detail: string | null
   google_event_id: string | null
+  calendar_account_id: string | null
   calendar_sync_error: string | null
   meeting_error: string | null
   cancelled_by: 'guest' | 'business' | null
@@ -86,7 +88,7 @@ type Row = {
   page: { emails: AutoEmail[] } | null
 }
 
-const COLUMNS = 'id, added_by, client_link_id, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, discount_cents, discount_code_id, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, no_show_at, created_at, main_booking_id, business:businesses(name, timezone, kind), page:booking_pages(emails)'
+const COLUMNS = 'id, added_by, client_link_id, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, discount_cents, discount_code_id, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_account_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, no_show_at, created_at, main_booking_id, business:businesses(name, timezone, kind), page:booking_pages(emails)'
 
 type Guest = Pick<Row, 'id' | 'guest_name' | 'guest_email' | 'guest_phone' | 'payment_status' | 'cancelled_by' | 'no_show_at'> & { status: 'confirmed' | 'cancelled' | 'pending_payment' }
 
@@ -263,7 +265,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
             `${b.places ? 'First booked' : b.needs_approval && !b.added_by ? 'Requested' : 'Booked'} ${moment(b.created_at)}${b.added_by ? ` by ${b.added_by === user.id ? 'you' : adder?.full_name ?? 'someone on your team'}` : ''}`,
             b.approved_at && !b.added_by && `Accepted ${moment(b.approved_at)}`,
             cancelled && b.cancelled_at && `${!neverBooked ? 'Cancelled' : b.cancelled_by === 'guest' ? 'Taken back' : 'Declined'} ${moment(b.cancelled_at)}${b.cancelled_by === 'guest' ? (b.places ? ', when the last guest cancelled' : ` by ${b.guest_name}`) : personal && b.cancelled_by ? ' by you' : b.cancelled_by ? ' by the host or an administrator' : ''}`,
-            upcoming && b.google_event_id && 'On Google Calendar',
+            upcoming && b.google_event_id && `On ${await calendarNameOf(b.calendar_account_id)}`,
           ]}</Dots>
         </CardContent>
       </Card>

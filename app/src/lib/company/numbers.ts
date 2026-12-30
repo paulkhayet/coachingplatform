@@ -60,7 +60,7 @@ const everyone = () => sql`
     union select s.business_id, 'given' from public.workspace_subscriptions s join accounts a on a.id = s.business_id where s.source = 'complimentary'
   ), progress as materialized (
     select p.*, exists (select 1 from accounts a where a.created_by = p.id) as set_up,
-      exists (select 1 from public.google_calendar_connections c where c.user_id = p.id) as calendar,
+      exists (select 1 from public.calendar_accounts c where c.user_id = p.id) as calendar,
       exists (select 1 from accounts a join public.page_visits v on v.business_id = a.id where a.created_by = p.id) as opened,
       exists (select 1 from accounts a join booked k on k.business_id = a.id where a.created_by = p.id and k.by_guest) as booked,
       exists (select 1 from accounts a join bought l on l.business_id = a.id where a.created_by = p.id and l.status = 'active') as paid
@@ -107,7 +107,7 @@ export async function companyNumbers(period: Period, timeZone: string): Promise<
         'pro', count(*) filter (where kind = 'personal' and exists (select 1 from bought l where l.business_id = accounts.id and l.status = 'active')),
         'team', count(*) filter (where kind = 'business' and exists (select 1 from bought l where l.business_id = accounts.id and l.status = 'active')),
         'given', count(*) filter (where exists (select 1 from given g where g.business_id = accounts.id) and not exists (select 1 from bought l where l.business_id = accounts.id and l.status = 'active')),
-        'calendars', (select count(*) from people p join public.google_calendar_connections c on c.user_id = p.id),
+        'calendars', (select count(distinct p.id) from people p join public.calendar_accounts c on c.user_id = p.id),
         'zoom', (select count(*) from people p join public.zoom_connections c on c.user_id = p.id),
         'payments', (select count(*) from accounts a join public.stripe_accounts s on s.business_id = a.id where s.livemode = ${stripeLivemode} and s.charges_enabled and s.disconnected_at is null))
         from accounts)
@@ -148,7 +148,7 @@ export async function newestAccounts(most: number): Promise<{ total: number; peo
 export interface Attention {
   emails: { n: number; since: string | null }
   /** Hosts whose bookings may be missing from a calendar, or have no meeting link, until they connect it again. */
-  connections: { name: string; what: 'Google Calendar' | 'Zoom' }[]
+  connections: { name: string; what: 'Google Calendar' | 'Outlook' | 'Zoom' }[]
   /** Meetings still to come that didn't reach a calendar or have no link. */
   bookings: { n: number; accounts: number }
   messages: { total: number; newest: { id: string; name: string; email: string; organization: string; teamSize: string; message: string | null; at: string }[] }
@@ -156,12 +156,12 @@ export interface Attention {
 
 /** What's going wrong for customers right now, and who's waiting for an answer from us. */
 export async function needsAttention(now = new Date()): Promise<Attention> {
-  const broken = (table: string, what: string) => sql`select coalesce(p.name, p.email) as name, ${what}::text as what from ${sql.raw(`public.${table}`)} c
-    join (select u.id, u.email, nullif(f.full_name, '') as name from auth.users u join public.profiles f on f.id = u.id where ${isCustomer(sql`u.email`)}) p on p.id = c.user_id where c.status = 'needs_reconnect'`
+  const broken = (table: string, what: string, only = sql`true`) => sql`select coalesce(p.name, p.email) as name, ${what}::text as what from ${sql.raw(`public.${table}`)} c
+    join (select u.id, u.email, nullif(f.full_name, '') as name from auth.users u join public.profiles f on f.id = u.id where ${isCustomer(sql`u.email`)}) p on p.id = c.user_id where c.status = 'needs_reconnect' and ${only}`
   const [row] = await adminDb().execute<{ result: Attention }>(sql`
     select jsonb_build_object(
       'emails', (select jsonb_build_object('n', count(*), 'since', min(created_at)) from public.unsent_emails),
-      'connections', (select coalesce(jsonb_agg(c order by c.name, c.what), '[]') from (${broken('google_calendar_connections', 'Google Calendar')} union all ${broken('zoom_connections', 'Zoom')}) c),
+      'connections', (select coalesce(jsonb_agg(c order by c.name, c.what), '[]') from (${broken('calendar_accounts', 'Google Calendar', sql`c.provider = 'google'`)} union all ${broken('calendar_accounts', 'Outlook', sql`c.provider = 'microsoft'`)} union all ${broken('zoom_connections', 'Zoom')}) c),
       'bookings', (select jsonb_build_object('n', count(*), 'accounts', count(distinct b.business_id)) from public.bookings b
         where b.status = 'confirmed' and b.starts_at > ${moment(now)} and b.session_id is null and b.coaching_client_id is null and (b.calendar_sync_error is not null or b.meeting_error is not null)),
       'messages', jsonb_build_object('total', (select count(*) from public.contact_requests where answered_at is null),

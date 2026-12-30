@@ -6,11 +6,12 @@ export const DB_URL = process.env.TEST_DATABASE_URL
 
 const root = path.resolve(import.meta.dirname, '../..')
 
-/** Recreate a clean database: Supabase stand-in, then every migration in journal order. */
-export async function resetDatabase(sql: postgres.Sql) {
+/** Recreate a clean database: Supabase stand-in, then every migration in journal order. `before` puts things in just before one of them. */
+export async function resetDatabase(sql: postgres.Sql, before: Record<string, () => Promise<unknown>> = {}) {
   await sql.unsafe(readFileSync(path.join(root, 'tests/db/supabase-stub.sql'), 'utf8'))
   const journal = JSON.parse(readFileSync(path.join(root, 'drizzle/meta/_journal.json'), 'utf8')) as { entries: { tag: string }[] }
   for (const { tag } of journal.entries) {
+    await before[tag]?.()
     const file = readFileSync(path.join(root, 'drizzle', `${tag}.sql`), 'utf8')
     for (const statement of file.split('--> statement-breakpoint')) {
       if (statement.trim()) await sql.unsafe(statement)

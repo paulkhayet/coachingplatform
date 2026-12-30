@@ -24,6 +24,8 @@ export interface AuthUrlParams {
   state: string
   codeChallenge: string
   loginHint?: string
+  /** Let them pick, for connecting another account (D-177). Google otherwise goes for the one they're signed in with. */
+  choose?: boolean
 }
 
 /** Google's consent screen. offline + consent so we always get a refresh token. */
@@ -34,7 +36,7 @@ export function googleAuthUrl(p: AuthUrlParams) {
     response_type: 'code',
     scope: REQUESTED_SCOPES.join(' '),
     access_type: 'offline',
-    prompt: 'consent',
+    prompt: p.choose ? 'select_account consent' : 'consent',
     include_granted_scopes: 'false',
     state: p.state,
     code_challenge: p.codeChallenge,

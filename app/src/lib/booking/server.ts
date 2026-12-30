@@ -14,7 +14,6 @@ import {
   bookings,
   businesses,
   emailStops,
-  googleCalendarConnections,
   membershipAvailability,
   memberships,
   oldBusinessLinks,
@@ -40,8 +39,9 @@ import { isTimeZone } from '@/lib/time-zones'
 import { SLUG_PATTERN } from '@/lib/validation'
 import { daysNear, fullTimes, hasLimit, type Most } from './limits'
 import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, intersect, merge, parseDateHours, parseWeeklyHours, roundTheClock, subtract, type Interval } from '@/lib/slots'
-import { bookingEventId, busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
-import { getConnection } from '@/lib/google/server'
+import { CalendarDisconnected, busyTimesOf, createEvent, deleteEvent, spotFor, spotOf, updateEvent, type Spot } from '@/lib/calendars'
+import { accountsOf, hasActive } from '@/lib/calendars/accounts'
+import { PROVIDER_NAMES } from '@/lib/calendars/names'
 import { getStripeAccount } from '@/lib/stripe/connect'
 import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
@@ -300,7 +300,8 @@ async function hostContext(membershipId: string) {
     .select({
       userId: memberships.userId,
       businessHours: membershipAvailability.offeredHours,
-      destinationCalendarId: membershipAvailability.destinationCalendarId,
+      // The calendar first: picked columns read as nothing at all when the first of them is empty.
+      destination: { calendarId: membershipAvailability.destinationCalendarId, accountId: membershipAvailability.destinationAccountId },
       openingHours: businesses.openingHours,
       businessTimezone: businesses.timezone,
       timezone: sql<string>`coalesce(${availabilitySchedules.timezone}, ${businesses.timezone})`,
@@ -321,15 +322,15 @@ export type SlotsResult = { starts: Date[]; calendarUnavailable: boolean }
 
 /**
  * Bookable start times for a page between `from` and `to`: the host's weekly hours (limited to the
- * hours they offer this business), minus their time off, Google Calendar busy times, and their
+ * hours they offer this business), minus their time off, busy times on their calendars, and their
  * confirmed bookings and unexpired payment holds in every business they work with (D-057). If their
  * calendar can't be read, nothing is offered: an unknown time isn't a free one.
  */
 /**
  * A member's time for one business between the given bounds: their open hours (see hoursForBusiness:
  * their hours for that business inside its opening hours, minus time off) and everything that makes them busy (bookings and
- * payment holds in every business they work with, plus Google Calendar busy times). `unknown` when their
- * calendar can't be read: an unknown time is never treated as free. `recent` accepts what Google said up to
+ * payment holds in every business they work with, plus busy times on their calendars). `unknown` when their
+ * calendar can't be read: an unknown time is never treated as free. `recent` accepts what we heard up to
  * a minute ago, for showing times to guests (D-079). `hours` are the event type's own, if it has any (D-103).
  * `anyHours` is round the clock instead (D-163), when time off counts as something they're doing. So it does with the
  * `exact` times someone picked for a one-off meeting (D-167).
@@ -340,7 +341,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
   if (!host) return null
   // Their date may be a day either side of ours, so look a little wider.
   const dateNear = (at: Date, days: number) => new Date(at.getTime() + days * DAY_MS).toISOString().slice(0, 10)
-  const [[saved], timeOff, dates, booked, connection] = await Promise.all([
+  const [[saved], timeOff, dates, booked, onCalendars] = await Promise.all([
     db.select().from(availabilitySchedules).where(eq(availabilitySchedules.userId, host.userId)).limit(1),
     db.select({ start: availabilityTimeOff.startsAt, end: availabilityTimeOff.endsAt }).from(availabilityTimeOff).where(and(eq(availabilityTimeOff.userId, host.userId), lt(availabilityTimeOff.startsAt, open.to), gt(availabilityTimeOff.endsAt, open.from))),
     db.select({ date: availabilityDateHours.date, hours: availabilityDateHours.hours }).from(availabilityDateHours).where(and(eq(availabilityDateHours.userId, host.userId), between(availabilityDateHours.date, dateNear(open.from, -1), dateNear(open.to, 1)))),
@@ -348,28 +349,21 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
       .select({ start: bookings.startsAt, end: bookings.endsAt })
       .from(bookings)
       .where(and(eq(bookings.hostUserId, host.userId), holding(now), lt(bookings.startsAt, busyRange.to), gt(bookings.endsAt, busyRange.from), notPartOf(ignoreBookingId))),
-    getConnection(host.userId),
+    // Every calendar they've connected (D-177). One that can't be read means we don't know when they're free.
+    busyTimesOf(host.userId, busyRange.from, busyRange.to, { recent }).catch((error) => {
+      if (!(error instanceof CalendarDisconnected)) report('Reading busy times failed', error, KEEPS_FAILING)
+      return 'unknown' as const
+    }),
   ])
+  if (onCalendars === 'unknown') return 'unknown'
   // Nobody needs to save hours before they can be booked: until they do, weekdays 9 to 5 in this business's time zone.
   const schedule = saved ?? { timezone: host.businessTimezone, weeklyHours: DEFAULT_WEEKLY_HOURS }
 
   const busy: Interval[] = [...booked]
-  if (connection) {
-    if (connection.status !== 'active') return 'unknown'
-    try {
-      // Reading afresh also drops what was remembered, so a time that just turned out to be taken disappears.
-      if (!recent) forgetBusyTimes(host.userId)
-      let googleBusy = await (recent ? recentBusyTimes : busyTimes)(host.userId, connection.busyCalendarIds, busyRange.from, busyRange.to)
-      // When rescheduling, the booking's own Google event shows as busy; don't let it block itself.
-      if (ignoreBookingId) {
-        const [own] = await db.select({ start: bookings.startsAt, end: bookings.endsAt }).from(bookings).where(eq(bookings.id, ignoreBookingId)).limit(1)
-        if (own) googleBusy = googleBusy.filter((b) => !(b.start.getTime() === own.start.getTime() && b.end.getTime() === own.end.getTime()))
-      }
-      busy.push(...googleBusy)
-    } catch (error) {
-      report('Reading Google busy times failed', error, KEEPS_FAILING)
-      return 'unknown'
-    }
+  if (onCalendars.length) {
+    // When rescheduling, the booking's own event shows as busy; don't let it block itself.
+    const [own] = ignoreBookingId ? await db.select({ start: bookings.startsAt, end: bookings.endsAt }).from(bookings).where(eq(bookings.id, ignoreBookingId)).limit(1) : []
+    busy.push(...(own ? onCalendars.filter((b) => !(b.start.getTime() === own.start.getTime() && b.end.getTime() === own.end.getTime())) : onCalendars))
   }
 
   if (anyHours) return { open: roundTheClock(host.businessTimezone, open.from, open.to), busy: [...busy, ...timeOff], userId: host.userId, timezone: host.timezone, most: host.most }
@@ -625,8 +619,8 @@ async function leadHost(hosts: { userId: string }[], locationType: BookingPage['
     for (const [i, h] of hosts.entries()) if ((await getZoomConnection(h.userId))?.status === 'active') return i
     return 0
   }
-  // Also when there's no link to make: Google can then invite the guest.
-  for (const [i, h] of hosts.entries()) if ((await getConnection(h.userId))?.status === 'active') return i
+  // Also when there's no link to make: their calendar can then invite the guest.
+  for (const [i, h] of hosts.entries()) if (hasActive(await accountsOf(h.userId), locationType === 'google_meet' ? 'google' : undefined)) return i
   return 0
 }
 
@@ -736,7 +730,7 @@ type Within = (db: Exec, save: (tx: Exec) => Promise<unknown>) => Promise<unknow
  */
 async function takePlace(page: PageToBook & { places: number }, start: Date, now: Date, meeting: Omit<typeof bookings.$inferInsert, 'guestName' | 'hostMembershipId' | 'hostUserId'>, guest: Pick<typeof bookings.$inferInsert, 'guestName'> & Partial<typeof bookings.$inferInsert>, only: string[] | undefined, within: Within): Promise<{ host: string } | { reason: 'taken' | 'calendar' }> {
   const db = adminDb()
-  // The guest hears from us, never from Google Calendar, which would show everyone who else is coming.
+  // The guest hears from us, never from the host's calendar, which would show everyone who else is coming.
   const place = (sessionId: string, host: { membershipId: string; userId: string }) => ({ ...meeting, ...guest, sessionId, hostMembershipId: host.membershipId, hostUserId: host.userId, guestInvite: 'file' as const })
   let problem: 'taken' | 'calendar' = 'taken'
   for (let go = 0; go < 3; go++) {
@@ -856,7 +850,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
       ...place,
       ...guest,
       ...row,
-      // The guest pays, and is invited, once. The other hosts get a calendar file unless Google has it.
+      // The guest pays, and is invited, once. The other hosts get a calendar file unless it's on their calendar.
       ...(row.mainBookingId ? { guestInvite: 'file' as const } : { ...payment, clientLinkId }),
     })))
     const save = async (db: Exec, hosts: HostToBook[], lead: number, place: Place): Promise<unknown> => (cut?.off ? takeUse(extras.discount!.id, db, (tx) => insert(tx, hosts, lead, place), now) : insert(db, hosts, lead, place))
@@ -1118,10 +1112,10 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
 
 // ── Calendar files (D-087) ───────────────────────────────────────────────────────────────────────────
 
-/** Guests hear from Google Calendar or get a file from us, never both, or the booking would be on their calendar twice. */
+/** Guests are invited by the host's calendar or get a file from us, never both, or the booking would be on their calendar twice. */
 const guestGetsFile = (b: Booking) => b.guestInvite === 'file'
-/** A host whose Google Calendar has the booking, or is due to get it, needs no file. */
-const hostGetsFile = (b: Booking) => b.guestInvite === 'file' && !b.googleEventId && !b.calendarSyncError
+/** A host whose own calendar has the booking, or is due to get it, needs no file. */
+const hostGetsFile = (b: Booking) => b.guestInvite === 'file' && !b.hostEventId && !b.calendarSyncError
 
 /** What the booking is called on the host's calendar. */
 const hostSummary = (c: Ctx) => (isWholeGroup(c) ? `${c.booking.title} (${c.group!.guests.length} of ${c.group!.places})` : `${c.booking.title} with ${c.booking.guestName}`)
@@ -1147,7 +1141,7 @@ const guestFile = (c: Ctx, method: CalendarMethod, at: Date) => guestGetsFile(c.
 const hostFile = (c: Ctx, method: CalendarMethod, at: Date) => hostGetsFile(c.booking) && calendarAttachment(calendarEntry(c, false), method, at)
 
 /**
- * Tells the people a guest is bringing (D-101). They always hear from us rather than Google Calendar, with a
+ * Tells the people a guest is bringing (D-101). They always hear from us rather than the host's calendar, with a
  * file for their own calendar, and never get the link to change the booking.
  */
 async function emailOthers(c: Ctx, kind: Parameters<typeof invitedEmail>[1], key: string, at: Date) {
@@ -1158,10 +1152,10 @@ async function emailOthers(c: Ctx, kind: Parameters<typeof invitedEmail>[1], key
   await Promise.all(b.otherGuests.map((email, i) => sendEmail(email, attach(message, calendarAttachment({ ...entry, attendee: { name: email, email } }, kind === 'cancelled' ? 'cancel' : 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `other-${key}:${i}`, booking: b })))
 }
 
-/** Google didn't invite the guest, so their emails carry a file from now on, even if Google can be reached later. */
+/** The host's calendar didn't invite the guest, so their emails carry a file from now on, even if it can be reached later. */
 async function settleGuestInvite(bookingId: string) {
   await adminDb().update(bookings).set({ guestInvite: 'file' })
-    .where(and(eq(bookings.id, bookingId), isNull(bookings.guestInvite), isNull(bookings.googleEventId), isNotNull(bookings.guestEmail)))
+    .where(and(eq(bookings.id, bookingId), isNull(bookings.guestInvite), isNull(bookings.hostEventId), isNotNull(bookings.guestEmail)))
 }
 
 /** For the guest to download. Null once it's cancelled. */
@@ -1194,7 +1188,7 @@ function eventDescription(c: Ctx) {
 const meetingFor = (b: Booking, timeZone: string) => ({ topic: b.places ? b.title : `${b.title} with ${b.guestName}`, start: b.startsAt, durationMinutes: Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000), timeZone })
 
 // ── Trying again (D-092, D-109) ──────────────────────────────────────────────────────────────────────
-// Google Calendar and Zoom can be out of reach for a while. The booking stands, and the 15-minute job has another
+// Calendars and Zoom can be out of reach for a while. The booking stands, and the 15-minute job has another
 // go at whatever it still needs there, further apart each time, until the booking is over.
 
 const RETRY_FIRST_MS = 15 * 60_000
@@ -1300,16 +1294,17 @@ export async function retryZoomChanges(now = new Date()) {
     else await addZoomMeeting(c, now)
     const after = await context(c.booking.id)
     if (after && !isOff(after.booking) && after.booking.locationDetail && after.booking.locationDetail !== c.booking.locationDetail) {
-      await moveInGoogleCalendar(after, now)
+      await moveInCalendar(after, now)
       await emailLateLink(after)
     }
     return !after?.booking.zoomRetryAt
   })
 }
 
-// ── Google Calendar ──────────────────────────────────────────────────────────────────────────────────
+// ── The host's calendar ──────────────────────────────────────────────────────────────────────────────
 
-const NOT_ADDED = 'We couldn’t add this booking to Google Calendar.'
+/** What to call the calendar a booking is on, or was going to. */
+const calendarName = (spot: Spot | null) => (spot ? PROVIDER_NAMES[spot.account.provider] : 'your calendar')
 const CALENDAR_SETTLED = { calendarSyncError: null, calendarAttempts: 0, calendarRetryAt: null }
 
 /** A change that didn't go through gets another go later, further apart each time (D-092). */
@@ -1325,19 +1320,20 @@ async function saveCalendar(b: Booking, values: Partial<typeof bookings.$inferIn
 }
 
 /**
- * Has another go at Google Calendar changes that didn't go through (D-092): adding, moving or removing a
- * booking, whichever it needs now. Bookings that are over are left alone, and so are people who have to
- * reconnect Google first.
+ * Has another go at calendar changes that didn't go through (D-092): adding, moving or removing a booking, whichever it
+ * needs now. Bookings that are over are left alone, and so are people who have to connect that account again first.
  */
 export async function retryCalendarChanges(now = new Date()) {
-  const due = and(lte(bookings.calendarRetryAt, now), gt(bookings.endsAt, now))
+  const due = and(lte(bookings.calendarRetryAt, now), gt(bookings.endsAt, now), sql`exists (
+    select 1 from public.calendar_accounts a where a.user_id = ${bookings.hostUserId} and a.status = 'active' and (
+      a.id = coalesce(${bookings.calendarAccountId}, a.id) or ${bookings.hostEventId} is null
+      or (${bookings.status} = 'confirmed' and not exists (select 1 from public.calendar_accounts x where x.id = ${bookings.calendarAccountId}))))`)
   const waiting = await adminDb().select({ id: bookings.id }).from(bookings)
-    .innerJoin(googleCalendarConnections, and(eq(googleCalendarConnections.userId, bookings.hostUserId), eq(googleCalendarConnections.status, 'active')))
     .where(due).orderBy(bookings.calendarRetryAt).limit(RETRIES_PER_RUN)
   return retryEach(waiting, due, { calendarRetryAt: new Date(now.getTime() + RETRY_FIRST_MS) }, async (c) => {
-    if (isOff(c.booking)) await removeFromGoogleCalendar(c.booking, now)
-    else if (c.booking.googleEventId) await moveInGoogleCalendar(c, now)
-    else await addToGoogleCalendar(c, now)
+    if (isOff(c.booking)) await removeFromCalendar(c.booking, now)
+    else if (c.booking.hostEventId) await moveInCalendar(c, now)
+    else await addToCalendar(c, now)
     const after = await context(c.booking.id)
     if (after && !c.booking.locationDetail && makesMeetLink(after.booking) && after.booking.locationDetail) await emailLateLink(after)
     return !after?.booking.calendarRetryAt
@@ -1357,7 +1353,7 @@ async function emailLateLink(c: Ctx, except?: string) {
   })
   if (c.hostEmail) await sendEmail(c.hostEmail, hostMeetingLink(details(c, false), kind), { replyTo: b.guestEmail, idempotencyKey: `host-link:${b.id}${once}`, booking: b })
   await forExtraHosts(b.id, async (other) => {
-    await moveInGoogleCalendar(other)
+    await moveInCalendar(other)
     if (other.hostEmail) await sendEmail(other.hostEmail, hostMeetingLink(details(other, false), kind), { replyTo: b.guestEmail, idempotencyKey: `host-link:${other.booking.id}${once}`, booking: other.booking })
   })
 }
@@ -1377,7 +1373,7 @@ async function forExtraHosts(bookingId: string, run: (c: Ctx) => Promise<void>) 
   }
 }
 
-/** The booking as an event on the host's Google Calendar. */
+/** The booking as an event on the host's calendar. */
 const eventFor = (c: Ctx) => ({
   summary: hostSummary(c),
   description: eventDescription(c),
@@ -1392,60 +1388,73 @@ const eventFor = (c: Ctx) => ({
 })
 
 /**
- * Puts a booking on the host's Google Calendar, if they've connected one. A Google Meet booking (D-078)
- * gets its link from that event, and the link becomes the booking's location. If it can't be made the
- * booking still stands, and the host is told to send a link themselves.
+ * Puts a booking on the host's calendar, if they've connected one. A Google Meet booking (D-078) gets its link from that
+ * event, and the link becomes the booking's location. If it can't be made the booking still stands, and the host is told
+ * to send a link themselves.
  */
-async function addToGoogleCalendar(c: Ctx, now = new Date()) {
+async function addToCalendar(c: Ctx, now = new Date()) {
   const b = c.booking
   const meet = makesMeetLink(b)
-  let destination: string | null | undefined
+  let spot: Spot | null = null
+  const later = () => tryAgain(b, `We couldn’t add this booking to ${calendarName(spot)}.`, now)
   try {
-    const connection = await getConnection(b.hostUserId)
-    destination = (await hostContext(b.hostMembershipId))?.destinationCalendarId ?? connection?.destinationCalendarId
-    if (connection?.status !== 'active' || !destination) {
+    spot = spotFor(await accountsOf(b.hostUserId), (await hostContext(b.hostMembershipId))?.destination, meet)
+    if (spot?.account.status !== 'active') {
       // Once they've reconnected, it's added.
-      const waiting = connection?.status === 'needs_reconnect'
-      await saveCalendar(b, { ...(waiting ? tryAgain(b, NOT_ADDED, now) : CALENDAR_SETTLED), ...(meet ? { meetingError: NO_MEET_LINK.notConnected } : {}) })
+      await saveCalendar(b, { ...(spot ? later() : CALENDAR_SETTLED), ...(meet ? { meetingError: NO_MEET_LINK.notConnected } : {}) })
       return
     }
-    const event = await createBookingEvent(b.hostUserId, destination, { ...eventFor(c), meet })
+    // Only Google can make one.
+    const link = meet && spot.account.provider === 'google'
+    const event = await createEvent(spot, { ...eventFor(c), meet: link })
     await saveCalendar(b, {
       ...CALENDAR_SETTLED,
-      googleCalendarId: destination,
-      googleEventId: event.id,
+      calendarAccountId: spot.account.id,
+      hostCalendarId: spot.calendarId,
+      hostEventId: event.id,
       guestInvite: event.alreadyInvited ? 'google' : (b.guestInvite ?? (b.guestEmail ? 'google' : null)),
-      ...(meet ? (event.meetUrl ? { locationDetail: event.meetUrl, meetingError: null } : { meetingError: NO_MEET_LINK.failed }) : {}),
+      ...(meet ? (event.meetUrl ? { locationDetail: event.meetUrl, meetingError: null } : { meetingError: link ? NO_MEET_LINK.failed : NO_MEET_LINK.notConnected }) : {}),
     })
   } catch (error) {
-    report('Adding the booking to Google Calendar failed', error, KEEPS_FAILING)
-    // Google may have added it without our hearing back, so remember where.
-    await saveCalendar(b, { ...tryAgain(b, NOT_ADDED, now), googleCalendarId: destination, ...(meet ? { meetingError: NO_MEET_LINK.waiting } : {}) })
+    report('Adding a booking to the host’s calendar failed', error, KEEPS_FAILING)
+    // It may have been added without our hearing back, so remember where.
+    await saveCalendar(b, { ...later(), ...(spot ? { calendarAccountId: spot.account.id, hostCalendarId: spot.calendarId } : {}), ...(meet ? { meetingError: NO_MEET_LINK.waiting } : {}) })
   }
 }
 
 /** Brings the booking's event up to date with its new time. */
-async function moveInGoogleCalendar(c: Ctx, now = new Date()) {
+async function moveInCalendar(c: Ctx, now = new Date()) {
   const b = c.booking
-  if (!b.googleEventId || !b.googleCalendarId) return
+  if (!b.hostEventId || !b.hostCalendarId) return
+  let spot: Spot | null = null
   try {
-    if (await updateBookingEvent(b.hostUserId, b.googleCalendarId, b.googleEventId, eventFor(c)) === false) await addToGoogleCalendar(c, now)
+    const accounts = await accountsOf(b.hostUserId)
+    spot = spotOf(accounts, b)
+    // They've disconnected that account. If they use another now, that's where it belongs.
+    if (!spot && accounts.length) return await addToCalendar(c, now)
+    if (!spot) throw new CalendarDisconnected('Its calendar isn’t connected any more')
+    if (await updateEvent(spot, b.hostEventId, eventFor(c)) === false) await addToCalendar(c, now)
     else if (b.calendarRetryAt || b.calendarSyncError) await saveCalendar(b, CALENDAR_SETTLED)
   } catch (error) {
-    report('Moving the Google Calendar event failed', error, KEEPS_FAILING)
-    await saveCalendar(b, tryAgain(b, 'We couldn’t move this booking in Google Calendar.', now))
+    if (!(error instanceof CalendarDisconnected)) report('Moving a booking in the host’s calendar failed', error, KEEPS_FAILING)
+    await saveCalendar(b, tryAgain(b, `We couldn’t move this booking in ${calendarName(spot)}.`, now))
   }
 }
 
 /** Takes a cancelled booking off the host's calendar. */
-async function removeFromGoogleCalendar(b: Booking, now = new Date()) {
-  const eventId = b.googleEventId ?? (b.calendarRetryAt ? bookingEventId(b.id) : null)
+async function removeFromCalendar(b: Booking, now = new Date()) {
+  let spot: Spot | null = null
   try {
-    if (eventId && b.googleCalendarId) await deleteBookingEvent(b.hostUserId, b.googleCalendarId, eventId, true)
+    // One we never heard back about may be there too.
+    if (b.hostCalendarId && (b.hostEventId || b.calendarRetryAt)) {
+      spot = spotOf(await accountsOf(b.hostUserId), b)
+      if (spot) await deleteEvent(spot, b.hostEventId, b.id, true)
+      else if (b.hostEventId) throw new CalendarDisconnected('Its calendar isn’t connected any more')
+    }
     if (b.calendarRetryAt || b.calendarSyncError) await saveCalendar(b, CALENDAR_SETTLED)
   } catch (error) {
-    report('Removing the cancelled booking from Google Calendar failed', error, KEEPS_FAILING)
-    await saveCalendar(b, tryAgain(b, 'We couldn’t remove this booking from Google Calendar.', now))
+    if (!(error instanceof CalendarDisconnected)) report('Removing a cancelled booking from the host’s calendar failed', error, KEEPS_FAILING)
+    await saveCalendar(b, tryAgain(b, `We couldn’t remove this booking from ${calendarName(spot)}.`, now))
   }
 }
 
@@ -1455,7 +1464,7 @@ async function setUpMeeting(c: Ctx): Promise<Ctx> {
   // The Zoom link comes first, so the calendar invitation and emails include it.
   await addZoomMeeting(c)
   const linked = locationType === 'zoom' ? ((await context(id)) ?? c) : c
-  await addToGoogleCalendar(linked)
+  await addToCalendar(linked)
   await settleGuestInvite(id)
   // The calendar event may have brought a Google Meet link, and decides who gets a calendar file.
   return (await context(id)) ?? linked
@@ -1507,11 +1516,11 @@ async function tellConfirmed(bookingId: string, together?: 'more' | 'last') {
 
 /** Brings a group session's calendar event up to date with who's coming, or makes its meeting if this is its first guest. */
 async function refreshSession(s: Ctx): Promise<Ctx> {
-  if (s.booking.googleEventId) await moveInGoogleCalendar(s)
+  if (s.booking.hostEventId) await moveInCalendar(s)
   else await setUpMeeting(s)
   const now = (await context(s.booking.id)) ?? s
   // Someone else booked or cancelled meanwhile, so what we wrote may already be out of date.
-  if (now.group?.guests.length !== s.group?.guests.length) await moveInGoogleCalendar(now)
+  if (now.group?.guests.length !== s.group?.guests.length) await moveInCalendar(now)
   return now
 }
 
@@ -1788,7 +1797,7 @@ async function cancelSession(id: string, cancelled: Pick<typeof bookings.$inferI
     // As for other bookings: everyone hosting it but the person who cancelled.
     const tell = (s.hostNames?.length ?? 0) > 1 || Boolean(userId)
     const finish = async (h: Ctx) => {
-      await removeFromGoogleCalendar(h.booking)
+      await removeFromCalendar(h.booking)
       if (tell && userId !== h.booking.hostUserId && h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(h, false), guestEmail: null, cancelledByTeam: true }, 'cancelled', refunded ? 'full' : 'not_paid'), hostFile(h, 'cancel', new Date())), { idempotencyKey: `host-cancel:${h.booking.id}`, booking: h.booking })
     }
     await removeZoomMeeting(s.booking)
@@ -1808,8 +1817,8 @@ async function afterPlaceCancelled(b: Booking, decision: 'full' | 'none' | 'not_
   if (!c || !s) return
   const on = s.booking.status === 'confirmed' || s.booking.status === 'pending_payment'
   const finish = async (h: Ctx) => {
-    if (on) await moveInGoogleCalendar(h)
-    else await removeFromGoogleCalendar(h.booking)
+    if (on) await moveInCalendar(h)
+    else await removeFromCalendar(h.booking)
     if (by === 'guest' || userId !== h.booking.hostUserId) {
       if (h.hostEmail) await sendEmail(h.hostEmail, attach(hostGuestChange({ ...details(c, false), guestEmail: b.guestEmail, cancelledByTeam: by === 'business', placesTaken: on ? placesTaken(h.group!) : 'none' }, 'cancelled', decision), hostFile(h, on ? 'publish' : 'cancel', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-cancel:${b.id}:${h.booking.id}`, booking: c.booking })
     }
@@ -1830,7 +1839,7 @@ export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none
 async function tellCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid', userId?: string) {
   if (b.sessionId) return afterPlaceCancelled(b, decision, userId)
   const by = b.cancelledBy ?? 'business'
-  await removeFromGoogleCalendar(b)
+  await removeFromCalendar(b)
   await removeZoomMeeting(b)
   const c = await context(b.id)
   if (c) {
@@ -1846,7 +1855,7 @@ async function tellCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid',
     const together = (c.hostNames?.length ?? 0) > 1
     if (by === 'guest' || ((together || userId) && userId !== b.hostUserId)) await tellHost(c)
     if (together) await forExtraHosts(b.id, async (other) => {
-      await removeFromGoogleCalendar(other.booking)
+      await removeFromCalendar(other.booking)
       if (by === 'guest' || userId !== other.booking.hostUserId) await tellHost(other)
     })
   }
@@ -1986,15 +1995,15 @@ async function tellMoved(moved: Booking, host?: HostMove) {
     else await addZoomMeeting(c)
     c = (await context(moved.id)) ?? c
   }
-  // Booked before the host connected Google Calendar, or it couldn't be added: this is another chance.
-  const addNow = !c.booking.googleEventId && (c.booking.locationType === 'google_meet' || c.booking.calendarRetryAt !== null)
-  if (addNow) await addToGoogleCalendar(c)
+  // Booked before the host connected a calendar, or it couldn't be added: this is another chance.
+  const addNow = !c.booking.hostEventId && (c.booking.locationType === 'google_meet' || c.booking.calendarRetryAt !== null)
+  if (addNow) await addToCalendar(c)
   if (addNow || !c.booking.guestInvite) {
     await settleGuestInvite(moved.id)
     c = (await context(moved.id)) ?? c
   }
   const b = c.booking
-  if (!addNow) await moveInGoogleCalendar(c)
+  if (!addNow) await moveInCalendar(c)
   const at = new Date()
   const stamp = at.getTime()
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestRescheduled(details(c, true), host && { note: host.note, paid: b.paymentStatus === 'paid' }), guestFile(c, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `moved:${b.id}:${stamp}`, booking: b })
@@ -2005,8 +2014,8 @@ async function tellMoved(moved: Booking, host?: HostMove) {
   }
   await tellHost(c)
   await forExtraHosts(b.id, async (other) => {
-    if (other.booking.googleEventId) await moveInGoogleCalendar(other)
-    else await addToGoogleCalendar(other)
+    if (other.booking.hostEventId) await moveInCalendar(other)
+    else await addToCalendar(other)
     await tellHost((await context(other.booking.id)) ?? other)
   })
 }
@@ -2019,8 +2028,9 @@ const underNewHost = (b: Booking, membershipId: string, userId: string, { locati
   locationDetail: makesOwnLink(locationType) ? null : locationDetail,
   zoomMeetingId: null,
   ...ZOOM_SETTLED,
-  googleCalendarId: null,
-  googleEventId: null,
+  calendarAccountId: null,
+  hostCalendarId: null,
+  hostEventId: null,
   ...CALENDAR_SETTLED,
   // The new host's calendar invites them if it can. Someone with a file keeps getting files.
   guestInvite: b.guestInvite === 'google' ? null : b.guestInvite,
@@ -2118,12 +2128,12 @@ async function moveToNewHost(b: Booking, newStart: Date, now: Date, host: HostMo
 /** Clears up after a host whose place in a booking someone else has taken: their calendar event and Zoom meeting. */
 async function clearOldMeeting(old: Booking) {
   // One we never heard back about may still be there (D-092).
-  const eventId = old.googleEventId ?? (old.calendarRetryAt ? bookingEventId(old.id) : null)
-  if (eventId && old.googleCalendarId) {
+  if (old.hostEventId || old.calendarRetryAt) {
     try {
-      await deleteBookingEvent(old.hostUserId, old.googleCalendarId, eventId, true)
+      const spot = spotOf(await accountsOf(old.hostUserId), old)
+      if (spot) await deleteEvent(spot, old.hostEventId, old.id, true)
     } catch (error) {
-      report('Removing the handed-over booking from the old host’s Google Calendar failed', error)
+      report('Removing the handed-over booking from the old host’s calendar failed', error)
     }
   }
   if (old.zoomMeetingId) {
@@ -2226,7 +2236,7 @@ async function leaveTogether(b: Booking): Promise<boolean> {
     await tellHost(c)
     await forExtraHosts(mainId, async (other) => {
       // The meeting may have a new link.
-      await moveInGoogleCalendar(other)
+      await moveInCalendar(other)
       await tellHost(other)
     })
     await tellNewHosts(mainId)

@@ -26,8 +26,8 @@ describe.skipIf(!DB_URL)('who still has something to set up (D-153)', () => {
     await sql?.end()
   })
 
-  const calendar = (name: string, status: string) => sql`INSERT INTO public.google_calendar_connections (user_id, google_email, google_sub, scopes, status) VALUES (${member[name].user}, ${`${name}@example.com`}, ${name}, '{}', ${status})
-    ON CONFLICT (user_id) DO UPDATE SET status = EXCLUDED.status`
+  const calendar = (name: string, status: string) => sql`INSERT INTO public.calendar_accounts (provider, user_id, email, account_id, scopes, status) VALUES ('google', ${member[name].user}, ${`${name}@example.com`}, ${name}, '{}', ${status})
+    ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status`
 
   it('names what’s missing for people who take calls, and drops them once it’s done', async () => {
     const before = await setupLeft(biz, true)
