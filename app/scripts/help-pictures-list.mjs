@@ -59,4 +59,9 @@ export const shots = [
   { name: 'poll-results', as: ME, path: '/app/booking-pages/polls', steps: `const a = await until(() => [...document.querySelectorAll('main a')].find((e) => e.innerText.trim() === 'Planning session'), 'the poll'); location.assign(a.href); await wait(100)`, after: '/app/booking-pages/polls/', clip: `[...document.querySelectorAll('[data-slot=card], main section')].filter((e) => e.innerText.includes('Best')).at(-1)`, most: 620 },
   { name: 'times-in-an-email', as: ME, path: '/app/booking-pages', width: 1000, steps: `(await until(() => document.querySelector('[aria-label="More for Project meeting"]'), 'its menu')).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); await press('Times for an email', '[role=menuitem], [role=menuitem] a'); await wait(100)`, after: '/app/booking-pages/times', then: `await wait(1500); ${pickDay} const open = await until(() => { const all = [...document.querySelectorAll('[data-start]')].filter(shown); return all.length && all }, 'the times'); for (const n of [0, 0.5, 0.95]) { open[Math.floor(open.length * n)].click(); await wait(250) }`, clip: `[card('What you’ll paste'), card('Pick times for')]`, most: 900 },
   { name: 'client-links', as: ME, path: '/app/booking-pages/client-links', width: 1000, clip: page, most: 460 },
+  { name: 'price', as: ME, ...type('Intro call', 'Price'), more: `fill('#price', '40'); await wait(400); if (document.querySelector('#refundCutoffHours')) fill('#refundCutoffHours', '24'); await wait(300)` },
+  { name: 'packages', as: ME, path: '/app/payments/packages', width: 1000, clip: page, most: 460 },
+  { name: 'payment-links', as: ME, path: '/app/payments/links', width: 1000, clip: page, most: 460 },
+  { name: 'invoices', as: ME, path: '/app/payments/invoices', width: 1000, clip: page, most: 560 },
+  { name: 'discount-codes', as: ME, path: '/app/payments/codes', width: 1000, clip: page, most: 520 },
 ]
