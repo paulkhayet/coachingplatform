@@ -1,6 +1,10 @@
 import type Stripe from 'stripe'
 import type { StripeAccountRow } from '@/db/schema'
 
+/** Every Stripe account we open is for this country, so whoever takes payments has to be there (D-188). */
+export const PAYMENTS_COUNTRY = 'US'
+export const PAYMENTS_WHERE = 'To charge your guests, you or your business have to be in the United States. They can pay from anywhere.'
+
 /** Where a business is with Stripe Connect (D-055). Pure, so it can be unit tested. */
 export type PaymentsStatus = 'not_connected' | 'disconnected' | 'onboarding' | 'restricted' | 'active'
 

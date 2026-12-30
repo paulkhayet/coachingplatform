@@ -1,5 +1,6 @@
 import { DUE_IN, MAX_LINES } from '@/lib/booking/invoice-lines'
 import { MAX_SESSIONS } from '@/lib/booking/sessions-left'
+import { PAYMENTS_WHERE } from '@/lib/payments'
 import { price } from './facts'
 import type { Section } from './guides'
 
@@ -17,7 +18,7 @@ export const payments: Section = {
       body: `
 Guests pay you through Stripe, a company that handles card payments. The money goes to your own Stripe account, never through us.
 
-> For now, you can only take payments if you or your business are in the United States. Your guests can pay from anywhere.
+> ${PAYMENTS_WHERE}
 
 1. Open **Settings → Integrations**.
 2. On the Stripe card, choose **Connect Stripe**.

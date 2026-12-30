@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
 import { stripeAccounts, type StripeAccountRow } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
-import { accountFields } from '@/lib/payments'
+import { PAYMENTS_COUNTRY, accountFields } from '@/lib/payments'
 import { INTEGRATIONS_PATH } from '@/lib/settings-paths'
 import type { Workspace } from '@/lib/workspace'
 import { stripe, stripeLivemode } from './server'
@@ -35,7 +35,7 @@ export async function getOrCreateConnectedAccount(ws: Workspace): Promise<string
 
   const account = await stripe().accounts.create(
     {
-      country: 'US',
+      country: PAYMENTS_COUNTRY,
       email: ws.user.email || undefined,
       controller: {
         stripe_dashboard: { type: 'full' },

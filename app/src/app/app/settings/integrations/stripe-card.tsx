@@ -9,7 +9,7 @@ import { workspacePlan } from '@/lib/billing/server'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { canManagePayments, canSeePayments } from '@/lib/roles'
-import { paymentsStatus } from '@/lib/payments'
+import { PAYMENTS_WHERE, paymentsStatus } from '@/lib/payments'
 import { KEEPS_FAILING, report } from '@/lib/report'
 import { isStripeConfigured, stripeLivemode } from '@/lib/stripe/server'
 import { PAYMENTS_PATH, refreshStripeAccount } from '@/lib/stripe/connect'
@@ -84,6 +84,7 @@ export async function StripeCard({ returned, error }: { returned?: string; error
 
       {off && <>
         <Facts>{[
+          PAYMENTS_WHERE,
           `Guests pay ${business.name} directly. The money goes to your Stripe account, never through schedulefa.st.`,
           plan.limits.feePercent ? `On Free, schedulefa.st keeps ${FREE_FEE_PERCENT}% of each payment. With ${paidName}, it keeps nothing.` : 'schedulefa.st takes no cut.',
           'You pay Stripe’s standard processing fees.',

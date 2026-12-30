@@ -5,6 +5,7 @@ import { SiteHeader, homeWidth } from '@/components/site-frame'
 import { Button } from '@/components/ui/button'
 import { CLIENT_LINKS, FREE_FEE_PERCENT, PRO, TEAM } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
+import { PAYMENTS_WHERE } from '@/lib/payments'
 import { HELP_PATH } from '@/lib/settings-paths'
 import { SUPPORT } from '@/lib/site'
 import { cn } from '@/lib/utils'
@@ -31,7 +32,7 @@ const steps = [
 const ZOOM_OPEN = process.env.ZOOM_OPEN === 'true'
 
 // These lists have to match planLimits in lib/billing/plans.ts, which is what the app allows (D-083, D-086).
-const freeIncludes = ['1 active event type', 'Google Calendar and Google Meet', 'Confirmation emails to you and your guests', 'Guests can reschedule or cancel by themselves', 'Your own questions on the booking form', `Charge for bookings with your own Stripe account. We keep ${FREE_FEE_PERCENT}%`]
+const freeIncludes = ['1 active event type', 'Google Calendar and Google Meet', 'Confirmation emails to you and your guests', 'Guests can reschedule or cancel by themselves', 'Your own questions on the booking form', `Charge for bookings with your own US Stripe account. We keep ${FREE_FEE_PERCENT}%`]
 const proIncludes = ['Unlimited event types', `No ${FREE_FEE_PERCENT}% fee on what your guests pay you`, ...(ZOOM_OPEN ? ['Connect Zoom, and each booking gets its own meeting link'] : []), 'Reminders and other emails to guests, when you choose and in your own words', 'Let guests choose how long to book, with a price for each length', 'Packages, payment links, invoices and discount codes', `One-off meetings, ${CLIENT_LINKS ? 'client links, ' : ''}and polls to find a time`, 'Contacts, with your private notes', 'Analytics, and webhooks for your own software', 'Weekly and monthly limits, and your own cancellation policy', 'Your own color, and no “Powered by schedulefa.st”']
 const teamIncludes = ['A seat for each person you pay for', 'Event types that go to whoever’s free, let guests choose a person, or bring several people into one meeting', 'Groups, each with its own booking page and administrator', 'Templates: set an event type up once and give it to everyone', 'Forms that ask a few questions and send each guest to the right person', 'See when everyone on your team is free', 'Add more seats whenever you need them']
 
@@ -49,7 +50,7 @@ function faqs(price: string, extraPrice: string, googleOpen: boolean): [string, 
     ['Do my guests need an account?', 'No. They pick a time and type their name and email. Their confirmation has a private link for rescheduling or cancelling.'],
     ['How does it stop double bookings?', 'It only offers times inside your weekly hours when you’re free on every calendar you choose to check. You can connect up to six Google accounts. It checks again at the moment someone books. We see when you’re busy, never what you’re doing.', { guide: 'double-bookings', label: 'More about double bookings' }],
     ['What if I don’t use Google Meet?', `${ZOOM_OPEN ? 'With Pro or Team, connect Zoom and each booking gets its own Zoom link. On any plan, you can use your own Teams, Zoom or other meeting link, take the call by phone, or meet in person.' : 'Use your own Zoom, Teams or other meeting link, take the call by phone, or meet in person.'}${googleOpen ? '' : ' Google is still reviewing our app, so Google Calendar and Google Meet are opening to everyone gradually. Everything else works today.'}`, { guide: 'where-you-meet', label: 'Every way to meet' }],
-    ['Can I charge for bookings?', `Yes, on every plan. You connect your own Stripe account, and guests pay by card, in US dollars, when they book. The money goes straight to you. On Free we keep ${FREE_FEE_PERCENT}% of each payment, and with Pro or Team we keep nothing. Stripe charges its usual fees either way. Pro and Team can also sell several sessions at once, take a payment without a booking, send invoices and give discount codes.`, { guide: 'charge-for-a-booking', label: 'How to charge for a booking' }],
+    ['Can I charge for bookings?', `Yes, on every plan. ${PAYMENTS_WHERE} You connect your own Stripe account, and guests pay by card, in US dollars, when they book. The money goes straight to you. On Free we keep ${FREE_FEE_PERCENT}% of each payment, and with Pro or Team we keep nothing. Stripe charges its usual fees either way. Pro and Team can also sell several sessions at once, take a payment without a booking, send invoices and give discount codes.`, { guide: 'charge-for-a-booking', label: 'How to charge for a booking' }],
     ['How does it work for a team?', `Create a business and invite people by email. The first person is ${price} and each one after is ${extraPrice}, paid once. If someone leaves, their seat goes to whoever comes next. If you start on your own, you can upgrade to a team later: you keep your link and event types, and Pro counts as the first person. An event type can go to whoever’s free, let guests choose who they meet, or bring several of you into one meeting at a time that suits everyone. You can also sort people into groups, set an event type up once for all of them, and ask guests a few questions to find them the right person.`, { guide: 'start-a-team', label: 'How to start a team' }],
     ['Can I leave whenever I want?', 'Yes. You can download all your bookings as a spreadsheet and delete your account yourself, in Settings.', { guide: 'your-data', label: 'What happens when you leave' }],
   ]
@@ -187,7 +188,7 @@ export function LandingPage() {
 
         <section id="getting-paid" className={section}>
           <div className={homeWidth}>
-            <Heading kicker="Getting paid" title={<>Get paid when<br />they book you.</>}>Connect your own Stripe account and the money goes straight to you, in US dollars. We keep {FREE_FEE_PERCENT}% on Free and nothing on Pro or Team. Stripe charges its usual fees.</Heading>
+            <Heading kicker="Getting paid" title={<>Get paid when<br />they book you.</>}>Connect your own Stripe account and the money goes straight to you, in US dollars. We keep {FREE_FEE_PERCENT}% on Free and nothing on Pro or Team. Stripe charges its usual fees. {PAYMENTS_WHERE}</Heading>
             <WaysToBePaid />
           </div>
         </section>
@@ -221,7 +222,7 @@ export function LandingPage() {
                 <Refund />
               </Plan>
             </div>
-            <p className="text-muted-foreground mt-6 text-center text-xs">Prices in US dollars, before any sales tax.</p>
+            <p className="text-muted-foreground mt-6 text-center text-xs">Prices in US dollars, before any sales tax. {PAYMENTS_WHERE}</p>
             <Savings />
             <Points items={[
               { icon: BadgeCheck, title: 'Yours once you’ve paid', text: 'No renewal and nothing to cancel. Pro and Team stay on your account for as long as schedulefa.st is running, and if it ever closed you’d hear at least 60 days before.' },

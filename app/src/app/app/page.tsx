@@ -100,7 +100,7 @@ export default async function TodayPage() {
   ]
   if (googleOpen) steps.push({ label: 'Connect Google Calendar', detail: sendsLink ? 'Your busy times block bookings, and each one gets a Google Meet link. Until then, you email the link yourself.' : 'Your busy times block bookings, and each booking can get its own Google Meet link.', done: hasActive(google.accounts), href: '/app/settings/integrations', action: 'Connect' })
   if (zoom.available) steps.push({ label: 'Connect Zoom', detail: 'Give each booking its own meeting link.', done: zoom.connected, href: '/app/settings/integrations', action: 'Connect', optional: true })
-  if (managesPayments) steps.push({ label: 'Connect Stripe to take payments', detail: 'Charge for bookings, paid straight to your account.', done: Boolean(stripe.data?.charges_enabled && !stripe.data.disconnected_at), href: '/app/settings/integrations#stripe-connect', action: 'Set up', optional: true })
+  if (managesPayments) steps.push({ label: 'Connect Stripe to take payments', detail: 'Charge for bookings, paid straight to your account, if you’re in the United States.', done: Boolean(stripe.data?.charges_enabled && !stripe.data.disconnected_at), href: '/app/settings/integrations#stripe-connect', action: 'Set up', optional: true })
   if (isOwner) steps.push({ label: 'Invite your team', detail: 'Add people by email.', done: (members.count ?? 0) > 1 || (invites.count ?? 0) > 0, href: '/app/team', action: 'Invite', optional: true })
   const doneCount = steps.filter((s) => s.done).length
   const setupDone = steps.every((s) => s.done || s.optional)

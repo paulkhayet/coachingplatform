@@ -108,7 +108,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
       { feature: 'Groups, each with its own booking page and administrator', free: 'No', paid: 'Yes, as many as you like' },
       { feature: 'Templates, to set an event type up once for several people', free: 'No', paid: 'Yes, as many as you like' },
       { feature: 'Routing forms, to send each guest to the right person', free: 'No', paid: 'Yes, as many as you like' }]),
-    { feature: 'Charging for bookings, with your own Stripe', free: `Yes, and we keep ${FREE_FEE_PERCENT}%`, paid: 'Yes, and we keep nothing' },
+    { feature: 'Charging for bookings, with your own US Stripe account', free: `Yes, and we keep ${FREE_FEE_PERCENT}%`, paid: 'Yes, and we keep nothing' },
     { feature: 'Packages: several sessions for one price', free: 'No', paid: 'Yes, and each buyer gets a link to book them' },
     { feature: 'Payment links, to be paid without a booking', free: 'No', paid: 'Yes, as many as you like' },
     { feature: 'Invoices, paid online', free: 'No', paid: 'Yes, as many as you like' },
