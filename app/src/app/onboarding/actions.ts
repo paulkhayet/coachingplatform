@@ -1,11 +1,12 @@
 'use server'
 
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { linkProblem } from '@/lib/booking/link-check'
 import { switchReadyMadeToMeet } from '@/lib/booking/server'
 import { meetForHost } from '@/lib/google/server'
 import { noteSignUp } from '@/lib/company/visits'
+import { allow, visitorAddress } from '@/lib/rate-limit'
 import { report } from '@/lib/report'
 import { BUSINESS_COOKIE, getUser } from '@/lib/workspace'
 import { createClient } from '@/lib/supabase/server'
@@ -24,9 +25,15 @@ async function openWorkspace(id: string) {
 
 const read = (formData: FormData) => ({ name: String(formData.get('name') ?? ''), slug: String(formData.get('slug') ?? ''), timezone: String(formData.get('timezone') ?? '') })
 
-/** While someone types their link: null when it's free, otherwise why not. */
-export async function checkLink(slug: string): Promise<string | null> {
-  if (!(await getUser())) return null
+/**
+ * While someone types their link: null when it's free, otherwise why not. The home page asks too (D-183), so people who
+ * aren't signed in have a limit; past it, undefined says we don't know, and they find out once they've signed up.
+ */
+export async function checkLink(slug: string): Promise<string | null | undefined> {
+  if (!(await getUser())) {
+    const address = visitorAddress(await headers())
+    if (address && !(await allow('linksPerAddress', address))) return undefined
+  }
   return linkProblem(String(slug))
 }
 

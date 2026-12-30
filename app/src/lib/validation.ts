@@ -61,9 +61,12 @@ export function fieldErrors(error: z.ZodError): FieldErrors {
   return out
 }
 
-/** Only allow redirects to paths inside this app. Browsers treat `/\host` like `//host`, so backslashes are rejected too. */
-export function safeNext(next: string | null | undefined, fallback = '/app') {
-  return next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : fallback
+/**
+ * Only allow redirects to paths inside this app. Browsers treat `/\host` like `//host`, and drop tabs and line breaks
+ * wherever they are, which makes `/<tab>/host` the same thing, so those are rejected too. An address can also have two of them.
+ */
+export function safeNext(next: unknown, fallback = '/app'): string {
+  return typeof next === 'string' && /^\/(?!\/)[^\\\u0000-\u001f]*$/.test(next) ? next : fallback
 }
 
 export const emailLinkSchema = z.object({ email })

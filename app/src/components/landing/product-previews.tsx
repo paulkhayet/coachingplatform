@@ -3,8 +3,7 @@ import { Dots } from '@/components/booking/booking-list'
 import { DetailRow, Details, StatusHeader } from '@/components/booking/guest-frame'
 import { WhenRow } from '@/components/booking/when-row'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
-import { BookingDemo } from './booking-demo'
+import { Frame } from './frame'
 import { HOST, LINK, sampleMonth } from './sample'
 
 // Real schedulefa.st screens for the home page, made from the app's own parts with sample people (example.com
@@ -17,27 +16,8 @@ function UiButton({ children, ...props }: React.ComponentProps<typeof Button>) {
   return <Button asChild {...props}><span>{children}</span></Button>
 }
 
-/** A browser window with a screen in it. It's a picture: `label` describes it, and nothing in it can be reached, unless it's `live`. */
-function Frame({ url, label, live = false, className, children }: { url: string; label: string; live?: boolean; className?: string; children: React.ReactNode }) {
-  return (
-    <figure role={live ? 'group' : 'img'} aria-label={label} className={cn('bg-card text-card-foreground overflow-hidden rounded-xl border text-left shadow-xl shadow-black/5', live && 'border-primary/50 ring-primary/10 ring-4', className)}>
-      <div aria-hidden="true" className="bg-muted/60 text-muted-foreground flex h-9 items-center gap-3 border-b px-3.5 text-xs">
-        <span className="flex gap-1.5">{[0, 1, 2].map((i) => <span key={i} className="bg-foreground/15 size-2 rounded-full" />)}</span>
-        <span className="bg-background min-w-0 flex-1 truncate rounded-md px-3 py-1 text-center">{url}</span>
-        <span className="w-9 max-sm:hidden" />
-      </div>
-      <div aria-hidden={live ? undefined : true} inert={!live} className={cn('@container', !live && 'select-none')}>{children}</div>
-    </figure>
-  )
-}
-
-/** The one screen people can use right here (D-126). */
-export function BookingPageDemo() {
-  return <Frame live url={`${LINK}/30min`} label="A schedulefa.st booking page to try"><BookingDemo now={Date.now()} /></Frame>
-}
-
 const eventTypes = [
-  { title: '30-minute meeting', icon: Video, facts: ['30 min', 'Google Meet'] },
+  { title: 'Intro call', icon: Video, facts: ['30 min', 'Google Meet'] },
   { title: 'Project kickoff', icon: Video, facts: ['45 or 60 min', 'Google Meet'] },
   { title: 'Coffee chat', icon: MapPin, facts: ['45 min', 'In person'] },
   { title: 'Quick question', icon: Phone, facts: ['15 min', 'Phone call'] },
@@ -68,9 +48,9 @@ export function ConfirmationPreview() {
   const { year, month, tuesday } = sampleMonth()
   const at = (hour: number, minute: number) => new Date(Date.UTC(year, month, tuesday, hour, minute))
   return (
-    <Frame url={`${LINK}/30min/booked`} label="What a guest sees after booking: the time, the Google Meet link, and a button to reschedule or cancel.">
+    <Frame url={`${LINK}/intro-call/booked`} label="What a guest sees after booking: the time, the Google Meet link, and a button to reschedule or cancel.">
       <div className="mx-auto grid max-w-md gap-6 p-6 text-sm @md:py-9">
-        <StatusHeader as="h2" icon={CircleCheck} tone="success" title="You’re booked">30-minute meeting with {HOST}. A confirmation is on its way to sam.rivera@example.com.</StatusHeader>
+        <StatusHeader as="h2" icon={CircleCheck} tone="success" title="You’re booked">Intro call with {HOST}. A confirmation is on its way to sam.rivera@example.com.</StatusHeader>
         <Details>
           <WhenRow start={at(9, 30)} end={at(10, 0)} timeZone="UTC" zone="Pacific Time" />
           <DetailRow icon={Video} label="Join with Google Meet"><span className="text-primary font-medium break-all">meet.google.com/abc-defg-hij</span></DetailRow>
@@ -83,9 +63,9 @@ export function ConfirmationPreview() {
 }
 
 const bookings = [
-  { after: 0, time: '9:30 – 10:00 AM', guest: 'Sam Rivera', details: ['30-minute meeting', 'Google Meet'], answer: 'The spring launch' },
+  { after: 0, time: '9:30 – 10:00 AM', guest: 'Sam Rivera', details: ['Intro call', 'Google Meet'], answer: 'The spring launch' },
   { after: 0, time: '2:00 – 3:00 PM', guest: 'Priya Shah', details: ['Project kickoff', 'Google Meet'], answer: 'Northside Studio, a team of 8' },
-  { after: 2, time: '11:00 – 11:30 AM', guest: 'Jonas Weber', details: ['30-minute meeting', 'Google Meet'], answer: 'I’m in Berlin, so mornings suit me best.' },
+  { after: 2, time: '11:00 – 11:30 AM', guest: 'Jonas Weber', details: ['Intro call', 'Google Meet'], answer: 'I’m in Berlin, so mornings suit me best.' },
 ]
 
 export function BookingsPreview() {

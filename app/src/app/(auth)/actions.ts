@@ -20,6 +20,9 @@ export interface FormState {
 /** Supabase sends each person one email a minute, and says how long is left. Any other limit is on everyone's together. */
 const justSentOne = (error: { status?: number; message: string }) => error.status === 429 && /after \d+ seconds?/.test(error.message)
 
+/** Where people wait for their confirmation email. `next` stays with them, for when they need another one. */
+const waitFor = (email: string, next: string, again = false) => `/check-email?${new URLSearchParams({ ...(again && { again: '1' }), email, ...(next !== '/onboarding' && { next }) })}`
+
 export async function signIn(_prev: FormState, formData: FormData): Promise<FormState> {
   const raw = { email: String(formData.get('email') ?? ''), password: String(formData.get('password') ?? '') }
   const parsed = signInSchema.safeParse(raw)
@@ -51,14 +54,14 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
     if (error.code === 'email_address_invalid') return { errors: { email: 'We can’t send email to that address. Check it for typos.' }, values }
     if (error.code === 'weak_password') return { errors: { password: 'Choose a stronger password.' }, values }
     if (error.code === 'user_already_exists') return { message: 'An account with that email already exists. Sign in instead.', values }
-    if (justSentOne(error)) redirect(`/check-email?email=${encodeURIComponent(parsed.data.email)}`)
+    if (justSentOne(error)) redirect(waitFor(parsed.data.email, next))
     // Nobody can sign up while this lasts, and they won't tell us.
     report('Creating an account failed', error)
     return { message: error.status === 429 ? 'We can’t send your confirmation email right now. Continue with Google instead, or try again in an hour.' : 'We couldn’t create your account. Try again in a moment.', values }
   }
   if (data.user) await noteSignUp(data.user.id)
   // With email confirmation on (recommended), there is no session until the link is clicked.
-  if (!data.session) redirect(`/check-email?email=${encodeURIComponent(parsed.data.email)}`)
+  if (!data.session) redirect(waitFor(parsed.data.email, next))
   redirect(next)
 }
 
@@ -67,15 +70,16 @@ export async function resendConfirmation(_prev: FormState, formData: FormData): 
   const raw = { email: String(formData.get('email') ?? '') }
   const parsed = emailLinkSchema.safeParse(raw)
   if (!parsed.success) return { errors: fieldErrors(parsed.error), values: raw }
+  const next = safeNext(String(formData.get('next') ?? ''), '/onboarding')
   const supabase = await createClient()
-  const { error } = await supabase.auth.resend({ type: 'signup', email: parsed.data.email, options: { emailRedirectTo: authCallbackUrl(siteUrl, '/onboarding') } })
+  const { error } = await supabase.auth.resend({ type: 'signup', email: parsed.data.email, options: { emailRedirectTo: authCallbackUrl(siteUrl, next) } })
   if (error?.name === 'AuthRetryableFetchError') return { message: 'We couldn’t reach the sign-in service. Try again in a moment.', values: raw }
   if (error && justSentOne(error)) return { message: 'We only just sent one. Wait a minute, then try again.', values: raw }
   if (error && error.code !== 'email_address_invalid') {
     report('Sending a confirmation email again failed', error)
     return { message: 'We can’t send email right now. Try again in an hour.', values: raw }
   }
-  redirect(`/check-email?again=1&email=${encodeURIComponent(parsed.data.email)}`)
+  redirect(waitFor(parsed.data.email, next, true))
 }
 
 /** Starts Google sign-in. New and returning people both use this; /app sends anyone without a business to onboarding. */

@@ -57,6 +57,8 @@ export const LIMITS = {
   /** Answers to routing forms (D-165), from one internet address and to one form. */
   answersPerAddress: { max: 30, seconds: HOUR },
   answersPerForm: { max: 300, seconds: HOUR },
+  /** Links looked up on the home page (D-183), from one internet address. Trying a few names takes several each. */
+  linksPerAddress: { max: 120, seconds: HOUR },
   contactPerAddress: { max: 5, seconds: HOUR },
   /** Emails to us when something fails (D-143): one for each problem in this time, and so many a day in all. */
   sameProblem: { max: 1, seconds: 6 * HOUR },

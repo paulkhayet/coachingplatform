@@ -1,19 +1,17 @@
 'use client'
 
-import { useActionState, useEffect, useState } from 'react'
-import { CircleCheck } from 'lucide-react'
+import { useActionState, useState } from 'react'
+import { LinkIsFree, typedLink, useLinkCheck } from '@/components/link-check'
 import { TimeZoneSelect } from '@/components/time-zone-select'
 import { Button } from '@/components/ui/button'
 import { Field, TextField } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { slugify } from '@/lib/validation'
-import { checkLink, createBusiness, createPersonalAccount, type OnboardingState } from './actions'
-
-const toSlug = (typed: string) => typed.toLowerCase().replace(/[^a-z0-9-]/g, '-')
+import { createBusiness, createPersonalAccount, type OnboardingState } from './actions'
 
 /**
- * `suggested` is a free link based on the person's name, worked out by the server. `savedZone` is set for
+ * `suggested` is the link they asked for on the home page (D-183), or a free one based on their name, worked out by the server. `savedZone` is set for
  * someone who already has weekly hours, from working at a business.
  */
 export function PersonalAccountForm({ name: startName, suggested, savedZone }: { name: string; suggested: string; savedZone?: string }) {
@@ -22,22 +20,9 @@ export function PersonalAccountForm({ name: startName, suggested, savedZone }: {
   const [slug, setSlug] = useState(suggested)
   const [slugEdited, setSlugEdited] = useState(Boolean(suggested))
   const shownSlug = slugEdited ? slug : slugify(name)
-  // The answer is kept with the link it was about, so an old answer never shows against a new link.
-  const [checked, setChecked] = useState<{ slug: string; problem: string | null } | null>(null)
-  useEffect(() => {
-    if (shownSlug.length < 3) return
-    let current = true
-    const timer = setTimeout(() => {
-      checkLink(shownSlug).then((problem) => { if (current) setChecked({ slug: shownSlug, problem }) }).catch(() => undefined)
-    }, 400)
-    return () => {
-      current = false
-      clearTimeout(timer)
-    }
-  }, [shownSlug])
-  const live = checked?.slug === shownSlug ? checked : null
+  const { problem } = useLinkCheck(shownSlug)
   const submittedError = state.values?.slug === shownSlug ? state.errors?.slug : undefined
-  const slugError = live ? live.problem : submittedError
+  const slugError = problem === undefined ? submittedError : problem
 
   return (
     <form action={action} className="grid grid-cols-1 gap-5" noValidate>
@@ -45,9 +30,9 @@ export function PersonalAccountForm({ name: startName, suggested, savedZone }: {
       <TextField id="name" label="Your name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Alex Rivera" autoFocus={!startName} error={state.errors?.name} hint="Shown to the people who book with you." />
       <Field id="slug" label="Your link">
         <Input id="slug" name="slug" before="schedulefa.st/" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={50} value={shownSlug} placeholder="alex-rivera" aria-invalid={slugError ? true : undefined} aria-describedby="slug-note"
-          onChange={(e) => { setSlugEdited(true); setSlug(toSlug(e.target.value)) }} />
+          onChange={(e) => { setSlugEdited(true); setSlug(typedLink(e.target.value)) }} />
         <p id="slug-note" aria-live="polite" className={slugError ? 'text-destructive text-xs' : 'text-muted-foreground text-xs'}>
-          {slugError ?? (live ? <span className="text-success inline-flex items-center gap-1"><CircleCheck className="size-3.5" aria-hidden="true" /> This link is yours if you want it</span> : 'You can change it later in Settings.')}
+          {slugError ?? (problem === null ? <LinkIsFree /> : 'You can change it later in Settings.')}
         </p>
       </Field>
       <Field id="timezone" label="Your time zone" error={state.errors?.timezone} hint={savedZone ? 'People can book you in the weekly hours you’ve already set.' : 'People can book you weekdays, 9 to 5. You can change your hours any time.'}>
@@ -70,7 +55,7 @@ export function BusinessForm() {
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <TextField id="name" label="Business name" autoComplete="organization" value={name} onChange={(e) => setName(e.target.value)} placeholder="Willow Studio" autoFocus error={state.errors?.name} />
       <TextField id="slug" label="Your booking link" before="schedulefa.st/" autoComplete="off" autoCapitalize="none" spellCheck={false} value={shownSlug} placeholder="willow-studio" error={state.errors?.slug} hint="You can change it later in Settings."
-        onChange={(e) => { setSlugEdited(true); setSlug(toSlug(e.target.value)) }} />
+        onChange={(e) => { setSlugEdited(true); setSlug(typedLink(e.target.value)) }} />
       <Field id="timezone" label="Business time zone" error={state.errors?.timezone}>
         <TimeZoneSelect invalid={!!state.errors?.timezone} />
       </Field>

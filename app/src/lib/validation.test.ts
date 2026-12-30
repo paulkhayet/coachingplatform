@@ -39,6 +39,9 @@ describe('safeNext', () => {
     expect(safeNext('//evil.example')).toBe('/app')
     expect(safeNext(null)).toBe('/app')
     expect(safeNext('/\\evil.example')).toBe('/app')
+    for (const hidden of ['\t', '\n', '\r']) expect(safeNext(`/${hidden}/evil.example`)).toBe('/app')
+    expect(safeNext(['/app/team', '/app'])).toBe('/app')
+    expect(safeNext('/onboarding?link=alex-morgan')).toBe('/onboarding?link=alex-morgan')
   })
 })
 

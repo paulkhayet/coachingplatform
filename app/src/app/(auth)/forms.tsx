@@ -91,11 +91,11 @@ export function SignInForm({ next, notice, done }: { next?: string; notice?: str
   )
 }
 
-/** `invite` is set when someone arrives from an invitation link: they join that business instead of creating one. */
-export function SignUpForm({ next, invite }: { next?: string; invite?: { businessName: string; email: string } }) {
+/** `invite` is set when someone arrives from an invitation link: they join that business instead of creating one. `link` is the one they typed on the home page. */
+export function SignUpForm({ next, invite, link }: { next?: string; invite?: { businessName: string; email: string }; link?: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(signUp, {})
   return (
-    <SiteCard title="Create your account" description={invite ? `Then you’ll join ${invite.businessName}. Free for you.` : 'Then pick your booking link and share it. Free to start.'}>
+    <SiteCard title="Create your account" description={invite ? `Then you’ll join ${invite.businessName}. Free for you.` : link ? <>Then set up <span className="text-foreground font-medium">schedulefa.st/{link}</span> and share it. Free to start.</> : 'Then pick your booking link and share it. Free to start.'}>
       <GoogleSignIn next={next ?? '/onboarding'} />
       <form action={action} className="grid grid-cols-1 gap-4" noValidate>
         {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
@@ -115,12 +115,13 @@ export function SignUpForm({ next, invite }: { next?: string; invite?: { busines
 }
 
 /** For someone whose confirmation email hasn't come. */
-export function ResendForm({ email }: { email: string }) {
+export function ResendForm({ email, next }: { email: string; next: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(resendConfirmation, {})
   return (
     <form action={action} className="grid grid-cols-1 gap-4" noValidate>
       {(state.message ?? state.errors?.email) && <Alert variant="destructive"><AlertDescription>{state.message ?? state.errors?.email}</AlertDescription></Alert>}
       <input type="hidden" name="email" value={email} />
+      <input type="hidden" name="next" value={next} />
       <Button type="submit" variant="outline" className="justify-self-center" disabled={pending}>{pending ? 'Sending…' : 'Send it again'}</Button>
     </form>
   )

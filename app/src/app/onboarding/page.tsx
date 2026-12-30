@@ -9,11 +9,12 @@ import { roleLabel } from '@/lib/roles'
 import { DELETE_ACCOUNT_PATH, TEAM_UPGRADE_PATH } from '@/lib/settings-paths'
 import { JoinButton } from '../(auth)/join/form'
 import { suggestLink } from '@/lib/booking/link-check'
+import { wantedLink } from '@/lib/wanted-link'
 import { BusinessForm, PersonalAccountForm } from './form'
 
 export const metadata: Metadata = { title: 'Set up your booking link' }
 
-export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ another?: string; personal?: string }> }) {
+export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ another?: string; personal?: string; link?: string | string[] }> }) {
   // New people get a personal account (D-077). From the account menu, someone who already runs or works for
   // a business can add another one (?another=1, D-057), or their own personal page (?personal=1). Someone who
   // signed up for a team on the landing page also comes with ?another=1, and has no account yet (D-086).
@@ -49,7 +50,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
             ))}
           </SiteCard>
         )}
-        <SiteCard title={firstBusiness ? 'Set up your team' : another ? 'Create another business' : 'Get your booking link'} description={firstBusiness ? 'Start with your business. It’s free until you add people.' : another ? 'It gets its own team, event types and settings. Your availability and calendar are shared, so you can’t be double-booked.' : 'Check these three things and you’re ready to share it.'}>{another ? <BusinessForm /> : <PersonalAccountForm name={name} suggested={await suggestLink(name)} savedZone={schedule?.timezone} />}</SiteCard>
+        <SiteCard title={firstBusiness ? 'Set up your team' : another ? 'Create another business' : 'Get your booking link'} description={firstBusiness ? 'Start with your business. It’s free until you add people.' : another ? 'It gets its own team, event types and settings. Your availability and calendar are shared, so you can’t be double-booked.' : 'Check these three things and you’re ready to share it.'}>{another ? <BusinessForm /> : <PersonalAccountForm name={name} suggested={wantedLink(params.link) || await suggestLink(name)} savedZone={schedule?.timezone} />}</SiteCard>
         {firstBusiness && <p className="text-muted-foreground text-center text-sm">Just you? <Link href="/onboarding" className="text-primary font-medium hover:underline">Get a personal link instead</Link></p>}
         {canUpgrade && <p className="text-muted-foreground text-center text-sm">Want to keep your link and event types? <Link href={TEAM_UPGRADE_PATH} className="text-primary font-medium hover:underline">Upgrade your account to Team instead</Link></p>}
         {!accounts?.length && <p className="text-muted-foreground text-center text-sm">Don’t need an account after all? <Link href={DELETE_ACCOUNT_PATH} className="text-primary font-medium hover:underline">Delete it</Link></p>}

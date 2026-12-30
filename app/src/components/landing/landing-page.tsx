@@ -1,18 +1,23 @@
 import Link from 'next/link'
-import { ArrowRight, CalendarClock, CalendarX2, Check, ChevronDown, Globe, Link2, MailCheck, Pointer, Scale, Sparkles, UserRoundPlus, Users } from 'lucide-react'
+import { BadgeCheck, CalendarClock, CalendarX2, Check, ChevronDown, FileDown, Globe, Link2, MailCheck, MessageCircle, Pointer, Scale, Sparkles, Undo2, UserRoundPlus, Users } from 'lucide-react'
 import { Mark } from '@/components/brand'
 import { SiteHeader, homeWidth } from '@/components/site-frame'
 import { Button } from '@/components/ui/button'
 import { CLIENT_LINKS, FREE_FEE_PERCENT, PRO, TEAM } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
+import { SUPPORT } from '@/lib/site'
 import { cn } from '@/lib/utils'
+import { ClaimLink } from './claim-link'
+import { DemoExamples } from './demo-examples'
+import { WaysToBePaid } from './paid'
 import { PlanPrice } from './plan-price'
+import { Savings } from './savings'
 import { TeamPrice } from './team-price'
-import { BookingPageDemo, BookingsPreview, ConfirmationPreview, EventTypesPreview } from './product-previews'
+import { BookingsPreview, ConfirmationPreview, EventTypesPreview } from './product-previews'
 
 // The home page (D-084, D-086): a scheduling link that’s free, or a single payment for Pro (one person) or Team
 // (a payment per person). It only promises what works today. It’s made from the same parts as the app and follows
-// its light and dark mode (D-117). Only trying the booking page and choosing a team's size need a script; without one they're examples. Its type, buttons and spacing are bigger than
+// its light and dark mode (D-117). Only trying the booking page, checking a link and choosing a team's size need a script; without one they're examples, and the link still goes to sign-up (D-183). Its type, buttons and spacing are bigger than
 // the app's, the sizes the first home page had (D-121).
 
 const steps = [
@@ -32,10 +37,12 @@ const teamIncludes = ['A seat for each person you pay for', 'Event types that go
 /** Creates a business, not a personal page, once they’ve signed up. */
 const TEAM_SIGN_UP = `/sign-up?next=${encodeURIComponent('/onboarding?another=1')}`
 const EXAMPLE_TEAM = 5
+/** As in the terms, under Refunds. */
+const REFUND_DAYS = 14
 
 function faqs(price: string, extraPrice: string, googleOpen: boolean): [string, string][] {
   return [
-    ['Is it really a single payment?', `Yes. Pro is ${price} once, and a team pays once for each person, plus any sales tax. It’s yours for as long as schedulefa.st is running. There’s no renewal and nothing to cancel. If it isn’t right for you, tell us within 14 days and we’ll refund you.`],
+    ['Is it really a single payment?', `Yes. Pro is ${price} once, and a team pays once for each person, plus any sales tax. It’s yours for as long as schedulefa.st is running. There’s no renewal and nothing to cancel. If it isn’t right for you, tell us within ${REFUND_DAYS} days and we’ll refund you.`],
     ['What do I get for free?', 'A booking page with one active event type and your own questions for guests, Google Calendar and Google Meet connected, and confirmation emails. Your page says “Powered by schedulefa.st” at the bottom. You can stay on Free for as long as you like.'],
     ['Do my guests need an account?', 'No. They pick a time and type their name and email. Their confirmation has a private link for rescheduling or cancelling.'],
     ['How does it stop double bookings?', 'It only offers times inside your weekly hours when you’re free on every calendar you choose to check. You can connect up to six Google accounts. It checks again at the moment someone books. We see when you’re busy, never what you’re doing.'],
@@ -52,7 +59,6 @@ type Icon = React.ComponentType<{ className?: string }>
 
 const section = 'scroll-mt-17.5 py-15 md:scroll-mt-20 sm:py-22'
 const headline = 'text-[min(2.125rem,9.2vw)] leading-[1.16] font-[620] tracking-[-0.04em] sm:text-[2.4375rem] lg:text-[2.75rem]'
-const bigButton = 'h-12 px-5 has-[>svg]:px-5 sm:h-13 sm:px-6 sm:text-[0.9375rem] sm:has-[>svg]:gap-4 sm:[&_svg]:size-4.5!'
 
 /** What a part of the page is about, its headline and a line or two, side by side where there's room. */
 function Heading({ kicker, title, children, centered = false }: { kicker: string; title: React.ReactNode; children: React.ReactNode; centered?: boolean }) {
@@ -67,7 +73,7 @@ function Heading({ kicker, title, children, centered = false }: { kicker: string
   )
 }
 
-function Points({ items }: { items: { icon: Icon; title: string; text: string }[] }) {
+function Points({ items }: { items: { icon: Icon; title: string; text: React.ReactNode }[] }) {
   return (
     <ul className="mt-10 grid gap-8 sm:mt-16 md:grid-cols-3 md:gap-8 lg:gap-11">
       {items.map(({ icon: Icon, title, text }) => (
@@ -80,6 +86,9 @@ function Points({ items }: { items: { icon: Icon; title: string; text: string }[
     </ul>
   )
 }
+
+/** Where they decide, not only in the questions further down (D-183). It's in the terms. */
+const Refund = () => <p className="flex items-center gap-2 text-sm font-medium"><Undo2 aria-hidden="true" className="text-primary size-4 shrink-0" /> Full refund within {REFUND_DAYS} days</p>
 
 function Plan({ icon: Icon, name, about, children, button, href, includes, items, featured = false }: { icon: Icon; name: string; about: string; /** The price, and a line about it. */ children: React.ReactNode; button: string; href: string; includes: string; items: string[]; featured?: boolean }) {
   return (
@@ -127,20 +136,17 @@ export function LandingPage() {
           <div className="mx-auto grid max-w-3xl justify-items-center text-center">
             <p className="bg-accent text-accent-foreground rounded-full px-3.5 py-1 text-sm font-medium">Scheduling without the subscription</p>
             <h1 className="mt-6 text-[clamp(2.25rem,10vw,3rem)] leading-[1.08] font-[650] tracking-[-0.052em] sm:text-[3.625rem] lg:text-[clamp(4rem,5.2vw,4.5rem)]">Share your link.<br />Get booked.</h1>
-            <p className="text-muted-foreground mt-6 max-w-[41.5rem] leading-[1.75] text-pretty sm:text-lg sm:leading-[1.75]">People pick a time when you’re both free. It goes straight on your calendar with a Google Meet link, and nobody has to ask “does Tuesday work?”</p>
-            <div className="mt-7 flex flex-wrap justify-center gap-2.5 sm:gap-3.5 max-sm:[&>a]:px-4">
-              <Button asChild className={bigButton}><Link href="/sign-up">Get your free link <ArrowRight aria-hidden="true" /></Link></Button>
-              <Button asChild variant="outline" className={bigButton}><a href="#how-it-works">See how it works</a></Button>
-            </div>
-            <p className="text-muted-foreground mt-5 text-[0.8125rem] leading-[1.7] text-pretty"><span className="text-foreground font-medium">Free to use. Pro is {price} once, not every month.</span><br />No credit card needed. Your guests don’t need an account.</p>
+            <p className="text-muted-foreground mt-6 max-w-[41.5rem] leading-[1.75] text-pretty sm:text-lg sm:leading-[1.75]">For coaches, tutors, consultants and anyone else who meets with clients. They pick a time when you’re both free, and it goes straight on your calendar with a Google Meet link.</p>
+            <ClaimLink className="mt-8" />
+            <p className="text-muted-foreground mt-3 text-[0.8125rem] leading-[1.7] text-pretty"><span className="text-foreground font-medium">Free to use. Pro is {price} once, not every month.</span><br />No credit card needed. Your guests don’t need an account.</p>
           </div>
           <div className="mt-10 grid grid-cols-1 gap-5 sm:mt-12">
             {/* Above it, because it looks like a picture until you know (D-149). */}
             <div className="grid justify-items-center gap-1 text-center">
               <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight"><Pointer aria-hidden="true" className="text-primary size-5" /> Try it yourself</h2>
-              <p className="text-muted-foreground text-sm leading-[1.7] text-pretty">Pick a day and a time, the way your guests will. Nothing gets booked or sent.</p>
+              <p className="text-muted-foreground text-sm leading-[1.7] text-pretty">Choose what you do, then pick a day and a time the way your clients will. Nothing gets booked or sent.</p>
             </div>
-            <BookingPageDemo />
+            <DemoExamples now={Date.now()} />
           </div>
           <ul aria-label="What schedulefa.st does today" className="text-muted-foreground mt-9 flex flex-wrap justify-center gap-x-7.5 gap-y-3 text-[0.8125rem] font-medium">
             {['Google Calendar', 'Google Meet', 'Any time zone', 'Email confirmations', 'Self-service rescheduling'].map((item) => <li key={item} className="flex items-center gap-2"><Check aria-hidden="true" className="text-primary size-4" />{item}</li>)}
@@ -176,7 +182,14 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section id="teams" className={section}>
+        <section id="getting-paid" className={section}>
+          <div className={homeWidth}>
+            <Heading kicker="Getting paid" title={<>Get paid when<br />they book you.</>}>Connect your own Stripe account and the money goes straight to you, in US dollars. We keep {FREE_FEE_PERCENT}% on Free and nothing on Pro or Team. Stripe charges its usual fees.</Heading>
+            <WaysToBePaid />
+          </div>
+        </section>
+
+        <section id="teams" className={cn(section, 'border-t')}>
           <div className={homeWidth}>
             <Heading kicker="For teams" title={<>One link for<br />your whole team.</>}>Share a single event type between several people. Guests see every time at least one of you is free, and the booking goes to someone who is.</Heading>
             <Points items={[
@@ -198,12 +211,20 @@ export function LandingPage() {
               <Plan featured icon={Sparkles} name={PRO.name} about="For one person with more than one kind of meeting." button="Start free, upgrade inside" href="/sign-up" includes="Everything in Free, plus" items={proIncludes}>
                 <PlanPrice price={price} unit="once" />
                 <p className={planNote}>One payment. It isn’t a subscription.</p>
+                <Refund />
               </Plan>
               <Plan icon={Users} name={TEAM.name} about="For a business where several people take bookings." button="Set up your team" href={TEAM_SIGN_UP} includes="Everything in Pro, plus" items={teamIncludes}>
                 <TeamPrice start={EXAMPLE_TEAM} />
+                <Refund />
               </Plan>
             </div>
             <p className="text-muted-foreground mt-6 text-center text-xs">Prices in US dollars, before any sales tax.</p>
+            <Savings />
+            <Points items={[
+              { icon: BadgeCheck, title: 'Yours once you’ve paid', text: 'No renewal and nothing to cancel. Pro and Team stay on your account for as long as schedulefa.st is running, and if it ever closed you’d hear at least 60 days before.' },
+              { icon: FileDown, title: 'Your bookings stay yours', text: 'Download all of them as a spreadsheet, or delete your account and everything in it, whenever you like. You don’t have to ask us.' },
+              { icon: MessageCircle, title: 'You talk to the person who makes it', text: <>schedulefa.st is built and run by one person, who answers every message {SUPPORT.reply}. <Link href="/contact" className="text-primary font-medium underline-offset-4 hover:underline">Say hello</Link></> },
+            ]} />
           </div>
         </section>
 
@@ -231,8 +252,8 @@ export function LandingPage() {
           <div className="bg-accent grid justify-items-center rounded-2xl px-6 py-12 text-center sm:px-11 sm:py-16">
             <Mark className="text-primary size-11" />
             <h2 className={cn(headline, 'mt-6 lg:text-[2.875rem]')}>Your next client<br />is one link away.</h2>
-            <p className="text-muted-foreground mt-5 leading-[1.8]">Sign up, choose your link and start taking bookings.</p>
-            <Button asChild className={cn(bigButton, 'mt-7')}><Link href="/sign-up">Get your free link <ArrowRight aria-hidden="true" /></Link></Button>
+            <p className="text-muted-foreground mt-5 leading-[1.8]">Choose your link, sign up and start taking bookings.</p>
+            <ClaimLink className="mt-7" />
             <p className="text-muted-foreground mt-4 text-[0.8125rem]">Already have an account? <Link href="/sign-in" className="text-primary font-medium underline-offset-4 hover:underline">Sign in</Link></p>
           </div>
         </section>
@@ -243,6 +264,7 @@ export function LandingPage() {
           <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-3">
             <a href="#features" className={footerLink}>Features</a>
             <a href="#how-it-works" className={footerLink}>How it works</a>
+            <a href="#getting-paid" className={footerLink}>Getting paid</a>
             <a href="#teams" className={footerLink}>For teams</a>
             <a href="#pricing" className={footerLink}>Pricing</a>
             <a href="#questions" className={footerLink}>Questions</a>

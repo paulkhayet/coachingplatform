@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { MailCheck } from 'lucide-react'
 import { StatusHeader } from '@/components/booking/guest-frame'
 import { SiteCard } from '@/components/site-frame'
+import { safeNext } from '@/lib/validation'
 import { ResendForm } from '../forms'
 
 export const metadata: Metadata = { title: 'Check your email' }
@@ -17,20 +18,22 @@ const again = { ...confirmation, before: 'We sent a new confirmation link to', a
 const linkClass = 'text-primary font-medium hover:underline'
 
 /** Nobody can go on without that email, so this says what to do when it doesn't come. */
-export default async function CheckEmailPage({ searchParams }: { searchParams: Promise<{ email?: string; kind?: string; again?: string }> }) {
-  const { email, kind, again: sentAgain } = await searchParams
+export default async function CheckEmailPage({ searchParams }: { searchParams: Promise<{ email?: string; kind?: string; again?: string; next?: string }> }) {
+  const { email, kind, again: sentAgain, next: raw } = await searchParams
+  const next = safeNext(raw, '/onboarding')
+  const keep = raw ? `?next=${encodeURIComponent(next)}` : ''
   const known = messages[kind ?? '']
   const { before, after, retry } = known ?? (sentAgain ? again : confirmation)
   return (
     <SiteCard className="text-sm">
       <StatusHeader icon={MailCheck} tone="waiting" title="Check your email">{before} {email ? <strong className="text-foreground font-medium">{email}</strong> : 'your email'}{after}</StatusHeader>
       <p className="text-muted-foreground text-center text-pretty">Nothing after a few minutes? Look in your spam folder, and mark it “not spam” so the next ones reach you.{known && <> Or <Link href={retry} className={linkClass}>try again</Link>.</>}</p>
-      {!known && email && <ResendForm email={email} />}
+      {!known && email && <ResendForm email={email} next={next} />}
       <div className="text-muted-foreground grid gap-1 text-center">
         {known ? <p><Link href="/sign-in" className={linkClass}>Back to sign in</Link></p> : (
           <>
-            <p>Wrong address? <Link href={retry} className={linkClass}>Sign up again</Link></p>
-            <p>Already have an account? <Link href="/sign-in" className={linkClass}>Sign in</Link></p>
+            <p>Wrong address? <Link href={`${retry}${keep}`} className={linkClass}>Sign up again</Link></p>
+            <p>Already have an account? <Link href={`/sign-in${keep}`} className={linkClass}>Sign in</Link></p>
           </>
         )}
       </div>
