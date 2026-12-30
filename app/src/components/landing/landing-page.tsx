@@ -230,8 +230,8 @@ export function LandingPage() {
         <section className={cn(homeWidth, 'pb-15 sm:pb-22')}>
           <div className="bg-accent grid justify-items-center rounded-2xl px-6 py-12 text-center sm:px-11 sm:py-16">
             <Mark className="text-primary size-11" />
-            <h2 className={cn(headline, 'mt-6 lg:text-[2.875rem]')}>Your link could be in<br />your next email.</h2>
-            <p className="text-muted-foreground mt-5 leading-[1.8]">Sign up, choose your link and share it.</p>
+            <h2 className={cn(headline, 'mt-6 lg:text-[2.875rem]')}>Your next client<br />is one link away.</h2>
+            <p className="text-muted-foreground mt-5 leading-[1.8]">Sign up, choose your link and start taking bookings.</p>
             <Button asChild className={cn(bigButton, 'mt-7')}><Link href="/sign-up">Get your free link <ArrowRight aria-hidden="true" /></Link></Button>
             <p className="text-muted-foreground mt-4 text-[0.8125rem]">Already have an account? <Link href="/sign-in" className="text-primary font-medium underline-offset-4 hover:underline">Sign in</Link></p>
           </div>
