@@ -23,6 +23,8 @@ import {
   type BookingAnswer,
   type BookingPage,
   zoomConnections,
+  oldGroupLinks,
+  teamGroups,
 } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
 import { EMAIL_SENDER } from '@/lib/site'
@@ -51,7 +53,7 @@ import { answerBy, deriveKey, formatCents, guestCanChange, manageToken, payBy, r
 import { DEFAULT_REMINDERS } from './reminders'
 import { type CallDetails, type EmailMessage, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGaveAway, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail } from './emails'
 import { NoSessionsLeft, clientLink, clientLinkUrl, isOver, takeSession } from './client-links'
-import type { GuestBookingInput } from './schemas'
+import { PAGE_SLUG_PATTERN, type GuestBookingInput } from './schemas'
 import { MAX_LOOKAHEAD_DAYS } from './when'
 
 // Public booking (D-049, D-056). Guests have no account, so these run with the server's own database
@@ -168,8 +170,13 @@ export async function movedLink(businessSlug: string, pageSlug?: string): Promis
   const [page] = await db.select({ slug: bookingPages.slug }).from(bookingPages)
     .leftJoin(oldPageLinks, and(eq(oldPageLinks.bookingPageId, bookingPages.id), eq(oldPageLinks.slug, pageSlug)))
     .where(and(eq(bookingPages.businessId, business.id), eq(bookingPages.active, true), isEventType, or(eq(bookingPages.slug, pageSlug), isNotNull(oldPageLinks.slug)))).limit(1)
-  if (!page || (business.slug === businessSlug && page.slug === pageSlug)) return null
-  return { business: business.slug, page: page.slug }
+  // Otherwise a group's page (D-152).
+  const [group] = page ? [] : await db.select({ slug: teamGroups.slug }).from(teamGroups)
+    .leftJoin(oldGroupLinks, and(eq(oldGroupLinks.groupId, teamGroups.id), eq(oldGroupLinks.slug, pageSlug)))
+    .where(and(eq(teamGroups.businessId, business.id), or(eq(teamGroups.slug, pageSlug), isNotNull(oldGroupLinks.slug)))).limit(1)
+  const now = page ?? group
+  if (!now || (business.slug === businessSlug && now.slug === pageSlug)) return null
+  return { business: business.slug, page: now.slug }
 }
 
 /**
@@ -204,19 +211,25 @@ export const brandColorOf = cache(async (businessId: string) => {
   return row?.color ?? null
 })
 
-export async function listPublicPages(businessSlug: string) {
+export async function listPublicPages(businessSlug: string, groupSlug?: string) {
   // Any one-word address on the site lands here (D-077), so don't ask the database about impossible ones.
-  if (!SLUG_PATTERN.test(businessSlug)) return null
-  const rows = await adminDb()
-    .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { id: bookingPages.id, hostMembershipId: bookingPages.hostMembershipId, guestPicks: bookingPages.guestPicks, slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents, lengths: bookingPages.lengths, places: bookingPages.places } })
-    .from(businesses)
-    .leftJoin(bookingPages, and(eq(bookingPages.businessId, businesses.id), eq(bookingPages.active, true), eq(bookingPages.unlisted, false)))
-    .leftJoin(profiles, and(eq(businesses.kind, 'personal'), eq(profiles.id, businesses.createdBy)))
-    .where(eq(businesses.slug, businessSlug))
-    .orderBy(bookingPages.title)
+  if (!SLUG_PATTERN.test(businessSlug) || (groupSlug !== undefined && !PAGE_SLUG_PATTERN.test(groupSlug))) return null
+  const db = adminDb()
+  const [rows, groups] = await Promise.all([
+    db.select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { id: bookingPages.id, hostMembershipId: bookingPages.hostMembershipId, guestPicks: bookingPages.guestPicks, groupId: bookingPages.groupId, slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents, lengths: bookingPages.lengths, places: bookingPages.places } })
+      .from(businesses)
+      .leftJoin(bookingPages, and(eq(bookingPages.businessId, businesses.id), eq(bookingPages.active, true), eq(bookingPages.unlisted, false)))
+      .leftJoin(profiles, and(eq(businesses.kind, 'personal'), eq(profiles.id, businesses.createdBy)))
+      .where(eq(businesses.slug, businessSlug))
+      .orderBy(bookingPages.title),
+    db.select({ id: teamGroups.id, name: teamGroups.name, slug: teamGroups.slug, about: teamGroups.about }).from(teamGroups)
+      .innerJoin(businesses, eq(businesses.id, teamGroups.businessId)).where(eq(businesses.slug, businessSlug)).orderBy(teamGroups.name),
+  ])
   if (rows.length === 0) return null
-  const pages = rows.flatMap((r) => (r.page?.slug ? [r.page] : []))
-  return { business: rows[0].business, photoPath: rows[0].photoPath, pages, people: await peopleToChoose(pages) }
+  const group = groupSlug === undefined ? null : groups.find((g) => g.slug === groupSlug)
+  if (group === undefined) return null
+  const pages = rows.flatMap((r) => (r.page?.slug && (!group || r.page.groupId === group.id) ? [r.page] : []))
+  return { business: rows[0].business, photoPath: rows[0].photoPath, pages, people: await peopleToChoose(pages), group, /** Groups with something to book. */ groups: groups.filter((g) => pages.some((p) => p.groupId === g.id)) }
 }
 
 /** Who guests can choose from (D-150), and the event types each can be chosen for. */

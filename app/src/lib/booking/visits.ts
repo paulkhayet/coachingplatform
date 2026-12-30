@@ -2,7 +2,7 @@ import 'server-only'
 import { createHmac } from 'node:crypto'
 import { and, eq, isNotNull, lt, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
-import { bookingPages, businesses, memberships, pageVisits, siteVisits } from '@/db/schema'
+import { bookingPages, businesses, memberships, pageVisits, siteVisits, teamGroups } from '@/db/schema'
 import { deriveKey } from '@/lib/booking/policy'
 import { cleanSource } from '@/lib/booking/visit-source'
 import { allow, visitorAddress } from '@/lib/rate-limit'
@@ -34,18 +34,22 @@ export function visitorFrom(headers: Sent, now: Date) {
 }
 
 /** The page at a public link. Null when there's nothing there to visit. */
-export async function visitedPage(business: string, page: string | null): Promise<{ businessId: string; pageId: string | null } | null> {
+export async function visitedPage(business: string, page: string | null): Promise<{ businessId: string; pageId: string | null; groupId: string | null } | null> {
   if (!SLUG_PATTERN.test(business) || (page !== null && !PAGE_SLUG_PATTERN.test(page))) return null
-  const [row] = await adminDb().select({ businessId: businesses.id, pageId: bookingPages.id }).from(businesses)
+  const [row] = await adminDb().select({ businessId: businesses.id, pageId: bookingPages.id, groupId: teamGroups.id }).from(businesses)
     .leftJoin(bookingPages, and(eq(bookingPages.businessId, businesses.id), page === null ? sql`false` : eq(bookingPages.slug, page), eq(bookingPages.active, true), eq(bookingPages.forClientLink, false)))
+    // The two never share a link (D-152).
+    .leftJoin(teamGroups, and(eq(teamGroups.businessId, businesses.id), page === null ? sql`false` : eq(teamGroups.slug, page)))
     .where(eq(businesses.slug, business)).limit(1)
-  return !row || (page !== null && !row.pageId) ? null : row
+  return !row || (page !== null && !row.pageId && !row.groupId) ? null : row
 }
 
 export interface Visit {
   businessId: string
   /** Null for the page that lists every event type. */
   pageId: string | null
+  /** The group whose page it is, which lists only its event types (D-152). */
+  groupId?: string | null
   source?: unknown
   choseTime?: boolean
   bookingId?: string
@@ -55,7 +59,7 @@ export interface Visit {
  * Counts someone opening a page, choosing a time or booking. Doing it again the same day adds to the same visit.
  * Leaves out robots, and the account's own people while they're signed in. Says whether it counted.
  */
-export async function countVisit({ businessId, pageId, source, choseTime = false, bookingId }: Visit, from: { headers: Sent; userId?: string }, now = new Date()): Promise<boolean> {
+export async function countVisit({ businessId, pageId, groupId = null, source, choseTime = false, bookingId }: Visit, from: { headers: Sent; userId?: string }, now = new Date()): Promise<boolean> {
   const who = visitorFrom(from.headers, now)
   if (!who) return false
   const db = adminDb()
@@ -70,8 +74,8 @@ export async function countVisit({ businessId, pageId, source, choseTime = false
   const at = sql`${now.toISOString()}::timestamptz`
   const earlier = (column: 'visitor' | 'source') => sql`(select v.${sql.raw(column)} from public.page_visits v where v.business_id = ${businessId}::uuid and v.created_at > ${at} - interval '1 day' and v.visitor_key = ${visitorKey} and v.${sql.raw(column)} is not null order by v.created_at limit 1)`
   await db.execute(sql`
-    insert into public.page_visits (business_id, booking_page_id, on_index, visitor, visitor_key, visit_key, source, chose_time, booking_id, created_at)
-    values (${businessId}::uuid, ${pageId}::uuid, ${pageId === null}, coalesce(${earlier('visitor')}, gen_random_uuid()), ${visitorKey}, ${who.key(businessId, pageId ?? 'index')},
+    insert into public.page_visits (business_id, booking_page_id, group_id, on_index, visitor, visitor_key, visit_key, source, chose_time, booking_id, created_at)
+    values (${businessId}::uuid, ${pageId}::uuid, ${groupId}::uuid, ${pageId === null}, coalesce(${earlier('visitor')}, gen_random_uuid()), ${visitorKey}, ${who.key(businessId, pageId ?? groupId ?? 'index')},
       coalesce(${earlier('source')}, ${cleanSource(source)}::text), ${choseTime || Boolean(bookingId)}, ${bookingId ?? null}::uuid, ${at})
     on conflict (visit_key) do update set
       chose_time = page_visits.chose_time or excluded.chose_time,

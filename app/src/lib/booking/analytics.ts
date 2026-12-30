@@ -39,7 +39,8 @@ export const wentThrough = sql`(b.status = 'confirmed' or (b.status = 'cancelled
 
 /**
  * An account's bookings added up (D-145), by when they were made. With `person`, only the ones they host, alone or
- * with others. With `type`, only that event type. This doesn't check who's asking: analyticsScope does.
+ * with others. With `type`, only that event type, and with
+ * `group`, only the ones in that group (D-152). This doesn't check who's asking: analyticsScope does.
  *
  * A booking counts once it has gone through. Requests that were declined, taken back or ran out never did, and
  * neither did ones nobody paid for. The same goes for which visitors booked.
@@ -47,8 +48,9 @@ export const wentThrough = sql`(b.status = 'confirmed' or (b.status = 'cancelled
  * Visits belong to an event type, not to a person. With `person`, they're the ones to event types that person hosts,
  * whoever ends up hosting the meeting.
  */
-export async function analyticsFor({ businessId, person = null, type = null, period, timeZone }: { businessId: string; person?: string | null; type?: string | null; period: Period; timeZone: string }): Promise<Analytics> {
+export async function analyticsFor({ businessId, person = null, type = null, group = null, period, timeZone }: { businessId: string; person?: string | null; type?: string | null; group?: string | null; period: Period; timeZone: string }): Promise<Analytics> {
   const at = (d: Date) => sql`${d.toISOString()}::timestamptz`
+  const inGroup = sql`select g.id from public.booking_pages g where g.business_id = ${businessId}::uuid and g.group_id = ${group}::uuid`
   const [row] = await adminDb().execute<{ result: Analytics }>(sql`
     with counted as materialized (
       select b.id, coalesce(b.session_id, b.id) as meeting, b.host_membership_id, b.booking_page_id, b.title, b.created_at, b.starts_at, b.ends_at, b.moves,
@@ -58,6 +60,7 @@ export async function analyticsFor({ businessId, person = null, type = null, per
         and b.main_booking_id is null and b.places is null and b.coaching_client_id is null
         and ${wentThrough}
         and (${type}::uuid is null or b.booking_page_id = ${type}::uuid)
+        and (${group}::uuid is null or b.booking_page_id in (${inGroup}))
         and (${person}::uuid is null or b.host_membership_id = ${person}::uuid
           or exists (select 1 from public.bookings o where o.main_booking_id = coalesce(b.session_id, b.id) and o.host_membership_id = ${person}::uuid))
     ), made as (
@@ -68,6 +71,7 @@ export async function analyticsFor({ businessId, person = null, type = null, per
       where m.business_id = ${businessId}::uuid and m.created_at >= ${at(period.from)} and m.created_at <= ${at(period.to)}
         and m.status = 'confirmed' and m.session_id is null and m.coaching_client_id is null
         and (${type}::uuid is null or m.booking_page_id = ${type}::uuid)
+        and (${group}::uuid is null or m.booking_page_id in (${inGroup}))
     ), hosting as (
       select host_membership_id as host, cancelled from made
       union all
@@ -77,6 +81,7 @@ export async function analyticsFor({ businessId, person = null, type = null, per
       from public.page_visits v left join public.bookings b on b.id = v.booking_id and ${wentThrough}
       where v.business_id = ${businessId}::uuid and v.created_at >= ${at(period.before.from)} and v.created_at <= ${at(period.to)}
         and (${type}::uuid is null or v.booking_page_id = ${type}::uuid)
+        and (${group}::uuid is null or v.group_id = ${group}::uuid or v.booking_page_id in (${inGroup}))
         and (${person}::uuid is null or v.booking_page_id in (
           select p.id from public.booking_pages p where p.business_id = ${businessId}::uuid and p.host_membership_id = ${person}::uuid
           union all select h.booking_page_id from public.booking_page_hosts h where h.membership_id = ${person}::uuid))
@@ -121,7 +126,7 @@ export async function analyticsFor({ businessId, person = null, type = null, per
           (select count(*) from hosting where host = m.id) as n, (select count(*) from hosting where host = m.id and cancelled) as cancelled,
           (select coalesce(sum(minutes), 0) from meetings where host_membership_id = m.id) as minutes
         from public.memberships m left join public.profiles p on p.id = m.user_id
-        where m.business_id = ${businessId}::uuid and ((m.status = 'active' and m.coaches) or exists (select 1 from hosting where host = m.id))) x)
+        where m.business_id = ${businessId}::uuid and ((m.status = 'active' and m.coaches and (${group}::uuid is null or exists (select 1 from public.team_group_members gm where gm.group_id = ${group}::uuid and gm.membership_id = m.id))) or exists (select 1 from hosting where host = m.id))) x)
     ) as result`)
   return row.result
 }

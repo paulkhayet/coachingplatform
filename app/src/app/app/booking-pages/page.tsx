@@ -22,6 +22,7 @@ import { createClient } from '@/lib/supabase/server'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
 import { canAssignHosts } from '@/lib/roles'
+import { groupsOf } from '../team/groups/data'
 import { hostLabels } from './hosts'
 import { SwappedOff } from './limit-text'
 import { EventTypeTabs } from './tabs'
@@ -46,6 +47,7 @@ type Row = {
   hours: unknown
   needs_approval: boolean
   unlisted: boolean
+  group_id: string | null
 }
 
 const locationLabels = { google_meet: 'Google Meet', video_link: 'Video call', zoom: 'Zoom', phone: 'Phone call', in_person: 'In person' } satisfies Record<Row['location_type'], string>
@@ -54,7 +56,7 @@ const options = (page: Row) => lengthOptions({ durationMinutes: page.duration_mi
 
 const locationIcons = { google_meet: Video, video_link: Video, zoom: Video, phone: Phone, in_person: MapPin } satisfies Record<Row['location_type'], unknown>
 
-function EventType({ page, host, publicPath, canEdit, othersOn, justOff }: { page: Row; host: string | null; publicPath: string; canEdit: boolean; /** How many are on. When that changes, so may the reason this one couldn’t be. */ othersOn: number; /** Turning another one on has just turned it off (D-130). */ justOff: boolean }) {
+function EventType({ page, group, host, publicPath, canEdit, othersOn, justOff }: { page: Row; /** The group it's in (D-152). */ group?: string; host: string | null; publicPath: string; canEdit: boolean; /** How many are on. When that changes, so may the reason this one couldn’t be. */ othersOn: number; /** Turning another one on has just turned it off (D-130). */ justOff: boolean }) {
   const Icon = locationIcons[page.location_type]
   const price = priceText(options(page))
   return (
@@ -77,6 +79,7 @@ function EventType({ page, host, publicPath, canEdit, othersOn, justOff }: { pag
           <Dots>{[
             host && (host === 'You' ? 'Hosted by you' : host),
             page.needs_approval && (host && host !== 'You' ? 'The host accepts each booking' : 'You accept each booking'),
+            group && `In ${group}`,
             page.unlisted && 'Hidden from your booking page',
             page.hours !== null && describeHours(parseWeeklyHours(page.hours)),
           ]}</Dots>
@@ -101,9 +104,10 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const plan = await workspacePlan(business.id)
   const manager = canAssignHosts(membership.role)
   const supabase = await createClient()
-  const [{ data: all, error }, hostLabel, { archived: justArchived, swapped }] = await Promise.all([
+  const [groups, { data: all, error }, hostLabel, { archived: justArchived, swapped }] = await Promise.all([
+    personal ? [] : groupsOf(business.id),
     supabase.from('booking_pages')
-      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval, unlisted')
+      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval, unlisted, group_id')
       .eq('business_id', business.id)
       .eq('for_client_link', false)
       .order('created_at')
@@ -137,7 +141,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       ) : (
         <ul className="bg-card @container divide-y overflow-hidden rounded-xl border shadow-xs">
           {pages.map((page) => (
-            <EventType key={page.id} page={page} host={personal ? null : hostLabel({ id: page.id, hostId: page.host_membership_id, together: page.needs_everyone })} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} othersOn={on} justOff={page.id === justOff?.id} />
+            <EventType key={page.id} page={page} group={groups.find((g) => g.id === page.group_id)?.name} host={personal ? null : hostLabel({ id: page.id, hostId: page.host_membership_id, together: page.needs_everyone })} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} othersOn={on} justOff={page.id === justOff?.id} />
           ))}
         </ul>
       )}

@@ -21,8 +21,13 @@ export function eventPreview(pub: { page: { title: string } & Parameters<typeof 
 const ABOUT_LENGTH = 160
 
 /** Someone's main booking link: what they say about themselves, if they've written anything. */
-export function hostPreview(business: { name: string; about: string | null }, hideBranding: boolean) {
-  const about = business.about?.replace(/\s+/g, ' ').trim()
+export const hostPreview = (business: { name: string; about: string | null }, hideBranding: boolean) => listingPreview(business.name, business.about, hideBranding)
+
+/** One group's own page (D-152). */
+export const groupPreview = (business: { name: string }, group: { name: string; about: string | null }, hideBranding: boolean) => listingPreview(`${group.name} at ${business.name}`, group.about, hideBranding)
+
+function listingPreview(name: string, says: string | null, hideBranding: boolean) {
+  const about = says?.replace(/\s+/g, ' ').trim()
   const short = about && about.length > ABOUT_LENGTH ? `${about.slice(0, ABOUT_LENGTH).replace(/\s+\S*$/, '')}…` : about
-  return preview(`Book with ${business.name}`, short || 'Choose a meeting and pick a time that suits you.', hideBranding)
+  return preview(`Book with ${name}`, short || 'Choose a meeting and pick a time that suits you.', hideBranding)
 }

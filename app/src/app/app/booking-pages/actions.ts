@@ -15,6 +15,7 @@ import { pagesInTheWay, swapActivePages, workspacePlan, type ActivePage } from '
 import { deliverEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
 import { allow } from '@/lib/rate-limit'
+import { groupsOf, groupsToChoose } from '../team/groups/data'
 import { hostSettings, sharedHosts, swapsWith } from './hosts'
 import { senderLook } from './look'
 import { columns, planErrors, read, readHosts, saveHosts, type BookingPageState } from './save'
@@ -23,9 +24,17 @@ import { columns, planErrors, read, readHosts, saveHosts, type BookingPageState 
 // who may create or change them (a coach for their own pages; owners and administrators for any). Client links'
 // settings are in the same table, and have actions of their own (D-138).
 
-function dbError(code: string | undefined, raw: Record<string, string>): BookingPageState {
-  if (code === '23505') return { errors: { slug: 'You already have an event type with that link, maybe an archived one. Try another.' }, values: raw }
+function dbError(error: { code?: string; message?: string } | null, raw: Record<string, string>): BookingPageState {
+  if (error?.message === 'A group has that link') return { errors: { slug: 'One of your team’s groups has that link. Try another.' }, values: raw }
+  if (error?.message === 'Only people in a group can add to it') return { message: 'You’re not in that group, so you can’t put this in it.', values: raw }
+  if (error?.code === '23505') return { errors: { slug: 'You already have an event type with that link, maybe an archived one. Try another.' }, values: raw }
   return { message: 'We couldn’t save this. Try again in a moment.', values: raw }
+}
+
+/** The group it goes in (D-152). Nothing when the form didn't ask, so it stays where it is. The database checks who may choose which. */
+function groupChoice(formData: FormData): { group_id?: string | null } {
+  const asked = formData.get('groupId')
+  return typeof asked === 'string' ? { group_id: z.uuid().safeParse(asked).success ? asked : null } : {}
 }
 
 export async function createBookingPage(_prev: BookingPageState, formData: FormData): Promise<BookingPageState> {
@@ -42,10 +51,10 @@ export async function createBookingPage(_prev: BookingPageState, formData: FormD
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('booking_pages')
-    .insert({ ...columns(parsed), active: parsed.active, business_id: business.id, host_membership_id: host.id, needs_everyone: host.everyone, guest_picks: host.guestPicks })
+    .insert({ ...columns(parsed), ...groupChoice(formData), active: parsed.active, business_id: business.id, host_membership_id: host.id, needs_everyone: host.everyone, guest_picks: host.guestPicks })
     .select('id')
     .single<{ id: string }>()
-  if (error || !data) return dbError(error?.code, raw)
+  if (error || !data) return dbError(error, raw)
   if (host.people.length && !(await saveHosts(supabase, data.id, business.id, host.people))) {
     // Without its coaches a shared page can't be booked; don't leave it live half-made.
     await supabase.from('booking_pages').update({ active: false }).eq('id', data.id)
@@ -69,13 +78,13 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
   const { data, error } = await supabase
     .from('booking_pages')
     // Saving never turns one off, even from a tab that was open before someone turned it on.
-    .update({ ...columns(parsed), ...(parsed.active && !limited.swap ? { active: true } : {}), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone, guest_picks: hosts.host.guestPicks } : {}), updated_at: new Date().toISOString() })
+    .update({ ...columns(parsed), ...groupChoice(formData), ...(parsed.active && !limited.swap ? { active: true } : {}), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone, guest_picks: hosts.host.guestPicks } : {}), updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('business_id', business.id)
     .eq('for_client_link', false)
     .is('archived_at', null)
     .select('id')
-  if (error) return dbError(error.code, raw)
+  if (error) return dbError(error, raw)
   if (!data?.length) return { message: 'Only its host, an owner or an administrator can change this, and not while it’s archived.', values: raw }
   // Existing bookings stay with the coach they were made with.
   if (hosts.host && !(await saveHosts(supabase, id, business.id, hosts.host.people))) return { message: 'Saved, but we couldn’t update the group of hosts. Try again.', values: raw }
@@ -130,12 +139,12 @@ async function setActive(id: string, active: boolean): Promise<BookingPageState>
 
 // ── Duplicate and archive (D-082) ────────────────────────────────────────────────────────────────────
 
-const COPIED = ['host_membership_id', 'needs_everyone', 'guest_picks', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'needs_approval', 'unlisted', 'places', 'hours', 'reminders', 'reminder_note'] as const
+const COPIED = ['group_id', 'host_membership_id', 'needs_everyone', 'guest_picks', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'needs_approval', 'unlisted', 'places', 'hours', 'reminders', 'reminder_note'] as const
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {
   const workspace = await requireWorkspace()
-  const { business } = workspace
+  const { business, membership } = workspace
   if (!z.uuid().safeParse(id).success) return notAllowed
   const supabase = await createClient()
   const [{ data: page }, { data: slugs }, people] = await Promise.all([
@@ -150,8 +159,11 @@ export async function duplicateBookingPage(id: string): Promise<BookingPageState
   const reason = Object.values(limited.errors)[0]
   if (reason) return { message: reason }
 
+  // A copy stays in the group if the person making it could put it there.
+  const groups = await groupsOf(business.id)
+  const inGroup = page.group_id && groupsToChoose(groups, { manages: canAssignHosts(membership.role), membershipId: membership.id }).some((g) => g.id === page.group_id)
   const { data: copy, error } = await supabase.from('booking_pages')
-    .insert({ ...page, business_id: business.id, title: copyTitle(page.title), slug: copySlug(page.slug, slugs.map((s) => s.slug)), active: false })
+    .insert({ ...page, group_id: inGroup ? page.group_id : null, business_id: business.id, title: copyTitle(page.title), slug: copySlug(page.slug, [...slugs, ...groups].map((s) => s.slug)), active: false })
     .select('id').single<{ id: string }>()
   if (error || !copy) return error?.code === '42501' ? notAllowed : failed
   const hostsSaved = host.people.length === 0 || (await saveHosts(supabase, copy.id, business.id, host.people))

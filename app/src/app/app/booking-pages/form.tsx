@@ -140,7 +140,7 @@ function Rule({ id, label, hint, error, children }: { id: string; label: React.R
   )
 }
 
-export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, connectZoom, upgradeTo, status, full = false, client, look, hostName }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** The same for Zoom. */ connectZoom: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts; /** How their emails look, for the reminder preview. */ look: SenderLook; /** Who hosts, when there's nobody to choose from. */ hostName: string }) {
+export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle, connectZoom, upgradeTo, status, full = false, client, look, hostName, groups }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** They host this themselves and haven’t connected Google Calendar. */ connectGoogle: boolean; /** The same for Zoom. */ connectZoom: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts; /** How their emails look, for the reminder preview. */ look: SenderLook; /** Who hosts, when there's nobody to choose from. */ hostName: string; /** The team's groups it can go in, and the one it's in (D-152). */ groups?: { options: { id: string; name: string }[]; current: string } }) {
   const words = client ? CLIENT : GUESTS
   const { Who, who, them } = words
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
@@ -279,6 +279,14 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
             <Textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder={`What it’s for, and anything ${who} should bring.`} aria-invalid={!!e.description || undefined} />
           </Field>
           {hostChoice && pick && <HostPicker choice={hostChoice} pick={pick} onPick={(change) => setPick((now) => now && { ...now, ...change })} usualHours={usualHours} offered={offered} guestsChoose={!client && !group} error={e.host} />}
+          {groups && groups.options.length > 0 && (
+            <Field id="groupId" label="Group" hint="Guests also find it on this group’s own page.">
+              <NativeSelect id="groupId" name="groupId" defaultValue={groups.current} className="sm:max-w-72">
+                <option value="">None</option>
+                {groups.options.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </NativeSelect>
+            </Field>
+          )}
         </CardContent>
       </Card>
 

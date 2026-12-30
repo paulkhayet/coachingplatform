@@ -6,7 +6,7 @@ import { workspacePlan } from '@/lib/billing/server'
 import { TEAM } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
 import { PLAN_PATH } from '@/lib/settings-paths'
-import { Mail } from 'lucide-react'
+import { ChevronRight, Mail, Plus } from 'lucide-react'
 import { Dots } from '@/components/booking/booking-list'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -15,7 +15,9 @@ import { Fold, Folds } from '@/components/ui/fold'
 import { PageHeader } from '@/components/ui/page-header'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
-import { canManageTeam, roleLabel } from '@/lib/roles'
+import { canAssignHosts, canManageTeam, roleLabel } from '@/lib/roles'
+import { Button } from '@/components/ui/button'
+import { groupsOf, type Group } from './groups/data'
 import type { MemberRole } from '@/db/schema'
 import { freeTimes, upcomingByMember } from '@/lib/booking/server'
 import { timeRange } from '@/lib/booking/when'
@@ -36,7 +38,7 @@ export default async function TeamPage() {
   const isOwner = canManageTeam(membership.role)
   const supabase = await createClient()
   // Row-level security limits both queries to this business and its members.
-  const { data: everyone } = await supabase.from('memberships').select('id, user_id, role, status, title, coaches').eq('business_id', business.id).order('created_at').returns<Row[]>()
+  const [groups, { data: everyone }] = await Promise.all([groupsOf(business.id), supabase.from('memberships').select('id, user_id, role, status, title, coaches').eq('business_id', business.id).order('created_at').returns<Row[]>()])
   const ids = (everyone ?? []).map((m) => m.user_id)
   const { data: profiles } = ids.length ? await supabase.from('profiles').select('id, full_name, email').in('id', ids) : { data: [] }
   const byId = new Map((profiles ?? []).map((p) => [p.id as string, p as { full_name: string | null; email: string | null }]))
@@ -71,7 +73,7 @@ export default async function TeamPage() {
                   <div className="min-w-0 text-sm">
                     <p className="font-medium break-words">{name}{m.user_id === user.id && <span className="text-muted-foreground font-normal"> (you)</span>}</p>
                     <p className="text-muted-foreground truncate">{p?.email}</p>
-                    <Dots>{[roleLabel[m.role], m.title?.toLowerCase() !== roleLabel[m.role].toLowerCase() && m.title, m.role !== 'coach' && m.coaches && 'Takes calls too']}</Dots>
+                    <Dots>{[roleLabel[m.role], m.title?.toLowerCase() !== roleLabel[m.role].toLowerCase() && m.title, m.role !== 'coach' && m.coaches && 'Takes calls too', ...groups.filter((g) => g.people.includes(m.id)).map((g) => g.name)]}</Dots>
                   </div>
                 </div>
                 {m.status !== 'active' && <Badge variant="outline" className="capitalize">{m.status}</Badge>}
@@ -96,6 +98,7 @@ export default async function TeamPage() {
           })}
         </ul>
       </section>
+      {(groups.length > 0 || (canAssignHosts(membership.role) && plan.plan === 'team')) && <Groups groups={groups} canAdd={canAssignHosts(membership.role) && plan.plan === 'team'} />}
       {isOwner && (plan.plan === 'team' ? (
         <Card>
           <CardHeader>
@@ -123,6 +126,33 @@ export default async function TeamPage() {
         </Card>
       )}
     </div>
+  )
+}
+
+/** People sorted into groups, each with a booking page of its own (D-152). */
+function Groups({ groups, canAdd }: { groups: Group[]; canAdd: boolean }) {
+  return (
+    <section className="grid grid-cols-1 gap-2" aria-labelledby="groups">
+      <div className="flex items-end justify-between gap-x-4">
+        <div className="grid min-w-0 gap-0.5">
+          <h2 id="groups" className="text-sm font-semibold">Groups</h2>
+          <p className="text-muted-foreground text-sm text-pretty">Sort people by what they do or where they are, like Sales. Each group has its own booking page.</p>
+        </div>
+        {canAdd && <Button asChild variant="outline" size="sm"><Link href="/app/team/groups/new"><Plus /> New group</Link></Button>}
+      </div>
+      {groups.length > 0 && (
+        <ul className="bg-card divide-y overflow-hidden rounded-xl border shadow-xs">
+          {groups.map((g) => (
+            <li key={g.id}>
+              <Link href={`/app/team/groups/${g.id}`} className="focus-ring-inset hover:bg-muted/60 flex items-center gap-4 px-4 py-3.5 text-sm transition-colors sm:px-5">
+                <span className="min-w-0 flex-1"><span className="block font-medium break-words">{g.name}</span><span className="text-muted-foreground">{g.people.length ? `${g.people.length} ${g.people.length === 1 ? 'person' : 'people'}` : 'Nobody yet'}</span></span>
+                <ChevronRight className="text-muted-foreground/70 size-4 shrink-0" aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

@@ -109,6 +109,7 @@ export type PageRow = {
   host_membership_id: string | null
   needs_everyone: boolean
   guest_picks: boolean
+  group_id: string | null
   archived_at: string | null
   updated_at: string
 }

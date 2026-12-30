@@ -610,6 +610,48 @@ export interface BookingAnswer {
   value: string | string[]
 }
 
+/**
+ * People on a team sorted by what they do or where they are, like Sales (D-152). Its page, at the business's own link plus
+ * this one, lists the event types put in it. The link can't be an event type's too (see migration).
+ */
+export const teamGroups = pgTable('team_groups', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  about: text('about'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('team_groups_business_slug_key').on(t.businessId, t.slug),
+  uniqueIndex('team_groups_business_name_key').on(t.businessId, sql`lower(${t.name})`),
+  uniqueIndex('team_groups_id_business_key').on(t.id, t.businessId),
+  check('team_groups_name_length', sql`char_length(${t.name}) between 2 and 60`),
+  check('team_groups_slug_format', sql`${t.slug} ~ '^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$'`),
+  check('team_groups_about_length', sql`char_length(${t.about}) <= 600`),
+])
+
+/** Who's in each group. Someone can be in several. */
+export const teamGroupMembers = pgTable('team_group_members', {
+  groupId: uuid('group_id').notNull(),
+  membershipId: uuid('membership_id').notNull(),
+  businessId: uuid('business_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.groupId, t.membershipId] }),
+  foreignKey({ columns: [t.groupId, t.businessId], foreignColumns: [teamGroups.id, teamGroups.businessId], name: 'team_group_members_group_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [t.membershipId, t.businessId], foreignColumns: [memberships.id, memberships.businessId], name: 'team_group_members_membership_fk' }).onDelete('cascade'),
+  index('team_group_members_membership_idx').on(t.membershipId),
+  index('team_group_members_business_idx').on(t.businessId),
+])
+
+/** Links groups used to have, which still go to them, as with event types (D-099). Server only. */
+export const oldGroupLinks = pgTable('old_group_links', {
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  slug: text('slug').notNull(),
+  groupId: uuid('group_id').notNull().references(() => teamGroups.id, { onDelete: 'cascade' }),
+  changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.businessId, t.slug] }), index('old_group_links_group_idx').on(t.groupId)])
+
 /** A public page guests use to book a call with one coach (D-049, first slice of P-21). */
 export const bookingPages = pgTable(
   'booking_pages',
@@ -624,6 +666,8 @@ export const bookingPages = pgTable(
     needsEveryone: boolean('needs_everyone').notNull().default(false),
     /** Guests can choose which of the people taking turns they meet, instead of getting whoever's free (D-150). */
     guestPicks: boolean('guest_picks').notNull().default(false),
+    /** The group whose page it's on too (D-152). */
+    groupId: uuid('group_id').references((): AnyPgColumn => teamGroups.id, { onDelete: 'set null' }),
     slug: text('slug').notNull(),
     title: text('title').notNull(),
     description: text('description'),
@@ -685,6 +729,7 @@ export const bookingPages = pgTable(
     check('booking_pages_lengths_array', sql`jsonb_typeof(${t.lengths}) = 'array'`),
     uniqueIndex('booking_pages_business_slug_key').on(t.businessId, t.slug),
     index('booking_pages_host_idx').on(t.hostMembershipId),
+    index('booking_pages_group_idx').on(t.groupId).where(sql`${t.groupId} is not null`),
     check('booking_pages_slug_format', sql`${t.slug} ~ '^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$'`),
     check('booking_pages_title_length', sql`char_length(${t.title}) between 2 and 80`),
     check('booking_pages_description_length', sql`char_length(${t.description}) <= 1000`),
@@ -1074,6 +1119,8 @@ export const pageVisits = pgTable(
     bookingPageId: uuid('booking_page_id').references(() => bookingPages.id, { onDelete: 'set null' }),
     /** The page that lists every event type. Not simply "no event type", because that's also what a deleted one leaves. */
     onIndex: boolean('on_index').notNull(),
+    /** Set on a visit to a group's own page (D-152), which lists event types like the one above. */
+    groupId: uuid('group_id').references(() => teamGroups.id, { onDelete: 'set null' }),
     visitor: uuid('visitor').notNull(),
     visitorKey: text('visitor_key'),
     visitKey: text('visit_key'),
@@ -1088,6 +1135,7 @@ export const pageVisits = pgTable(
     uniqueIndex('page_visits_visit_key').on(t.visitKey),
     index('page_visits_business_created_idx').on(t.businessId, t.createdAt),
     index('page_visits_page_idx').on(t.bookingPageId),
+    index('page_visits_group_idx').on(t.groupId).where(sql`${t.groupId} is not null`),
     index('page_visits_booking_idx').on(t.bookingId).where(sql`${t.bookingId} is not null`),
     // Small, and all that finding the oldest visits needs.
     index('page_visits_created_idx').using('brin', t.createdAt),
@@ -1316,6 +1364,7 @@ export type TimeOff = typeof availabilityTimeOff.$inferSelect
 export type MembershipAvailability = typeof membershipAvailability.$inferSelect
 export type MemberRole = (typeof memberRole.enumValues)[number]
 export type BookingPage = typeof bookingPages.$inferSelect
+export type TeamGroup = typeof teamGroups.$inferSelect
 export type Booking = typeof bookings.$inferSelect
 export type CoachPayRate = typeof coachPayRates.$inferSelect
 export type IntakeSettings = typeof intakeSettings.$inferSelect

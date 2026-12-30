@@ -39,13 +39,13 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     )
   }
 
-  const { seesAll, people, types, type, range, chosen, search } = allowed
+  const { seesAll, people, types, type, range, groups, group, chosen, search } = allowed
   const { period, person, timeZone } = search
   const a = await analyticsFor(search)
   const v = a.visitors
 
-  const query = (change: { range?: Range; person?: string; type?: string } = {}) => {
-    const want = { range, person: chosen?.id ?? '', type: type?.id ?? '', ...change }
+  const query = (change: { range?: Range; person?: string; type?: string; group?: string } = {}) => {
+    const want = { range, person: chosen?.id ?? '', type: type?.id ?? '', group: group?.id ?? '', ...change }
     const q = new URLSearchParams(Object.entries(want).filter(([k, value]) => value && !(k === 'range' && value === '30d')))
     return q.size ? `?${q}` : ''
   }
@@ -59,13 +59,14 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   return (
     <div className="grid grid-cols-1 gap-6">
       <PageHeader title="Analytics">
-        {personal ? 'How people book you.' : whose ? `How people book ${whose} at ${business.name}.` : `How people book ${business.name}.`}
+        {personal ? 'How people book you.' : group ? `How people book ${whose ? `${whose} with ` : ''}${group.name} at ${business.name}.` : whose ? `How people book ${whose} at ${business.name}.` : `How people book ${business.name}.`}
       </PageHeader>
 
       <div className="flex flex-wrap items-center gap-3">
         <Segments label="How far back" items={(Object.keys(RANGES) as Range[]).map((r) => ({ label: RANGES[r].label, href: href({ range: r }), current: r === range }))} />
         {/* On a phone these share the second row. */}
-        <div className="flex w-full items-center gap-3 empty:hidden sm:contents">
+        <div className="flex w-full flex-wrap items-center gap-3 empty:hidden sm:contents">
+          {groups.length > 0 && <Picker label="Which group" current={group?.id ?? ''} choices={[{ id: '', name: 'All groups', href: href({ group: '', type: '' }) }, ...groups.map((g) => ({ id: g.id, name: g.name, href: href({ group: g.id, type: '' }) }))]} />}
           {types.length > 1 && <Picker label="Which event type" current={type?.id ?? ''} choices={[{ id: '', name: 'All event types', href: href({ type: '' }) }, ...types.map((t) => ({ id: t.id, name: t.title, href: href({ type: t.id }) }))]} />}
           {people.length > 1 && <Picker label="Whose bookings" current={chosen?.id ?? ''} choices={[{ id: '', name: 'Everyone', href: href({ person: '' }) }, ...people.map((p) => ({ id: p.id, name: p.name, href: href({ person: p.id }) }))]} />}
           {(a.made > 0 || v.n > 0) && <Button asChild variant="outline" className="ml-auto"><a href={`/app/analytics/export${query()}`} download><Download /> <span className="max-sm:sr-only">Download</span></a></Button>}

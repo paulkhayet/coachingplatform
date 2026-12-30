@@ -22,6 +22,7 @@ import { EmbedCode } from './embed-code'
 import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { pagesInTheWay, workspacePlan } from '@/lib/billing/server'
+import { groupsOf, groupsToChoose } from '../../team/groups/data'
 import { coachOptions, hostSettings, swapsWith, usualHours } from '../hosts'
 import { LimitText, SwappedOff } from '../limit-text'
 import { senderLook } from '../look'
@@ -57,7 +58,8 @@ export default async function EditBookingPage({ params, searchParams }: { params
   const hostChoice = manager
     ? { options: await coachOptions(business.id), mode: p.host_membership_id ? ('one' as const) : p.needs_everyone ? ('everyone' as const) : ('shared' as const), hostId: p.host_membership_id ?? '', people: p.host_membership_id ? [] : (await hostSettings(business.id)).get(p.id) ?? [], guestPicks: p.guest_picks, businessName: business.name }
     : undefined
-  const [meet, zoom, plan, inTheWay] = await Promise.all([
+  const [groups, meet, zoom, plan, inTheWay] = await Promise.all([
+    business.kind === 'personal' ? [] : groupsOf(business.id),
     meetForHost(user),
     zoomForHost(user),
     workspacePlan(business.id),
@@ -100,7 +102,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
       )}
       <MissingConnections page={p} personal={personal} />
       {/* Starts again after each save, with nothing left over from a mistake before it. */}
-      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaultsFrom(p)} usualHours={await usualHours(user.id, membership.id)} look={await senderLook({ business, user })} hostName={user.fullName} businessSlug={business.slug} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} connectZoom={!hostChoice && !zoom.connected} status={p.active ? 'on' : 'off'} full={!canTurnOn} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaultsFrom(p)} usualHours={await usualHours(user.id, membership.id)} look={await senderLook({ business, user })} hostName={user.fullName} businessSlug={business.slug} groups={{ options: groupsToChoose(groups, { manages: manager, membershipId: membership.id }, p.group_id), current: p.group_id ?? '' }} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} connectZoom={!hostChoice && !zoom.connected} status={p.active ? 'on' : 'off'} full={!canTurnOn} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
       {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} people={people.length > 1 ? people.map((h) => ({ query: `?with=${personKey(h, people)}`, name: h.name })) : []} />}
     </div>
   )

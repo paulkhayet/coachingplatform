@@ -10,7 +10,7 @@ export function Picker({ label, current, choices }: { label: string; current: st
   const router = useRouter()
   const [pending, start] = useTransition()
   return (
-    <NativeSelect aria-label={label} value={current} aria-busy={pending} className={cn('min-w-0 flex-1 transition-opacity sm:w-auto sm:max-w-56 sm:flex-none', pending && 'opacity-60')}
+    <NativeSelect aria-label={label} value={current} aria-busy={pending} className={cn('min-w-32 flex-1 transition-opacity sm:w-auto sm:max-w-56 sm:flex-none', pending && 'opacity-60')}
       onChange={(e) => { const to = choices.find((c) => c.id === e.target.value)?.href; if (to) start(() => router.push(to)) }}>
       {choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
     </NativeSelect>

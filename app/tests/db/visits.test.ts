@@ -57,8 +57,8 @@ describe.skipIf(!DB_URL)('visits to booking pages (D-146)', () => {
   })
 
   it('finds the page at a public link, and nothing at others', async () => {
-    expect(await visitedPage('trio', 'intro')).toEqual({ businessId: biz, pageId: page.intro })
-    expect(await visitedPage('trio', null)).toEqual({ businessId: biz, pageId: null })
+    expect(await visitedPage('trio', 'intro')).toEqual({ businessId: biz, pageId: page.intro, groupId: null })
+    expect(await visitedPage('trio', null)).toEqual({ businessId: biz, pageId: null, groupId: null })
     await sql`UPDATE public.booking_pages SET active = false WHERE id = ${page.intro}`
     for (const [b, p] of [['trio', 'intro'], ['trio', 'nope'], ['nobody', null], ['nobody', 'intro'], ['A b', null], ['trio', '../x']] as const) expect(await visitedPage(b, p)).toBeNull()
     await sql`UPDATE public.booking_pages SET active = true WHERE id = ${page.intro}`
