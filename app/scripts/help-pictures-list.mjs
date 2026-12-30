@@ -64,4 +64,9 @@ export const shots = [
   { name: 'payment-links', as: ME, path: '/app/payments/links', width: 1000, clip: page, most: 460 },
   { name: 'invoices', as: ME, path: '/app/payments/invoices', width: 1000, clip: page, most: 560 },
   { name: 'discount-codes', as: ME, path: '/app/payments/codes', width: 1000, clip: page, most: 520 },
+  { name: 'team', as: STUDIO, path: '/app/team', width: 1000, clip: page, most: 640 },
+  { name: 'hosts', as: STUDIO, ...type('Design review'), clip: `[...document.querySelectorAll('[data-slot=card], main section, main fieldset')].filter((e) => e.innerText.includes('Who hosts?')).at(-1)`, most: 700 },
+  { name: 'group-page', path: '/northside-studio/design', width: 900, clip: guestCard, most: 560 },
+  { name: 'template', as: STUDIO, path: '/app/booking-pages/templates/new', clip: `[card('Who gets it'), card('What stays the same for everyone')]`, most: 700 },
+  { name: 'routing-rules', as: STUDIO, path: '/app/booking-pages/forms', steps: `const a = await until(() => [...document.querySelectorAll('main a')].find((e) => e.innerText.trim() === 'Start here'), 'the form'); location.assign(a.href); await wait(100)`, after: '/app/booking-pages/forms/', clip: `[...document.querySelectorAll('[data-slot=card], main section')].filter((e) => e.innerText.includes('Where guests go')).at(-1)`, most: 700 },
 ]

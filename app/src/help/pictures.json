@@ -39,6 +39,10 @@
     "width": 680,
     "height": 529
   },
+  "group-page": {
+    "width": 892,
+    "height": 356
+  },
   "guest-booked": {
     "width": 536,
     "height": 470
@@ -54,6 +58,10 @@
   "guest-times": {
     "width": 1016,
     "height": 650
+  },
+  "hosts": {
+    "width": 638,
+    "height": 400
   },
   "invoices": {
     "width": 720,
@@ -95,9 +103,21 @@
     "width": 656,
     "height": 279
   },
+  "routing-rules": {
+    "width": 680,
+    "height": 724
+  },
   "scheduling-rules": {
     "width": 678,
     "height": 449
+  },
+  "team": {
+    "width": 720,
+    "height": 664
+  },
+  "template": {
+    "width": 680,
+    "height": 659
   },
   "times-in-an-email": {
     "width": 720,

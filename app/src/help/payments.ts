@@ -24,7 +24,7 @@ Guests pay you through Stripe, a company that handles card payments. The money g
 3. Answer Stripe’s questions: who you are, what you do, and which bank account to pay. If you already use Stripe, sign in with it to reuse your details.
 4. You come back here when you’re done. When the card says **Ready to take payments**, you are.
 
-On a team, the owner does this, or an administrator the owner trusts with finances. A business and your own account each have a Stripe account of their own.
+On a team, only the owner can do this. A business and your own account each have a Stripe account of their own.
 
 ## If it doesn’t say you’re ready
 

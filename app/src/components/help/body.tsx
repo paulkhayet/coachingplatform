@@ -4,6 +4,7 @@ import { Info } from 'lucide-react'
 import { HELP_PATH, findGuide } from '@/help/guides'
 import { blocks, inline } from '@/help/text'
 import pictures from '@/help/pictures.json'
+import { cn } from '@/lib/utils'
 
 /** A line of a guide: names on the screen in bold, links and code. */
 function Words({ children }: { children: string }) {
@@ -43,14 +44,16 @@ export function Body({ text }: { text: string }) {
     if (b.type === 'note') return <div key={i} className="bg-accent/60 mt-5 flex gap-3 rounded-lg px-4 py-3 text-[0.9375rem]"><Info aria-hidden="true" className="text-primary mt-1 size-4 shrink-0" /><p className="mt-0! min-w-0"><Words>{b.text}</Words></p></div>
     if (b.type === 'table') {
       const [head, ...rows] = b.rows
+      // Four columns only fit on a phone if they're a little smaller.
+      const wide = head.length > 3
       return (
         // Wider than a phone, it scrolls by itself, with the keyboard too.
         <div key={i} tabIndex={0} role="region" aria-label={`Table: ${head.filter(Boolean).join(', ')}`} className="focus-ring mt-4 overflow-x-auto rounded-lg border">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="bg-muted/50"><tr>{head.map((cell, n) => <th key={n} scope="col" className="px-3.5 py-2.5 font-medium"><Words>{cell}</Words></th>)}</tr></thead>
+          <table className={cn('w-full border-collapse text-left text-sm', wide && 'max-sm:text-xs')}>
+            <thead className="bg-muted/50"><tr>{head.map((cell, n) => <th key={n} scope="col" className={cn('px-3.5 py-2.5 font-medium', wide && 'max-sm:px-2')}><Words>{cell}</Words></th>)}</tr></thead>
             <tbody>{rows.map((row, r) => <tr key={r} className="border-t">{row.map((cell, n) => n === 0
-              ? <th key={n} scope="row" className="min-w-32 px-3.5 py-2.5 align-top font-medium"><Words>{cell}</Words></th>
-              : <td key={n} className="text-muted-foreground min-w-28 px-3.5 py-2.5 align-top"><Words>{cell}</Words></td>)}</tr>)}</tbody>
+              ? <th key={n} scope="row" className={cn('px-3.5 py-2.5 align-top font-medium', wide ? 'max-sm:px-2 sm:min-w-32' : 'min-w-32')}><Words>{cell}</Words></th>
+              : <td key={n} className={cn('text-muted-foreground px-3.5 py-2.5 align-top', wide ? 'max-sm:px-2 sm:min-w-28' : 'min-w-28')}><Words>{cell}</Words></td>)}</tr>)}</tbody>
           </table>
         </div>
       )
