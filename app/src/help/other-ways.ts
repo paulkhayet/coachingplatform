@@ -14,6 +14,7 @@ export const otherWays: Section = {
       title: 'Which way to book should I use?',
       description: 'Event types, one-off meetings, polls, client links and more, side by side.',
       words: 'compare difference choose best option when to use overview types of link',
+      general: true,
       related: ['make-an-event-type', 'one-off-meetings', 'polls', 'client-links', 'packages'],
       body: `
 | You want to | Use | Who can book |

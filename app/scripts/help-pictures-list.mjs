@@ -69,4 +69,5 @@ export const shots = [
   { name: 'group-page', path: '/northside-studio/design', width: 900, clip: guestCard, most: 560 },
   { name: 'template', as: STUDIO, path: '/app/booking-pages/templates/new', clip: `[card('Who gets it'), card('What stays the same for everyone')]`, most: 700 },
   { name: 'routing-rules', as: STUDIO, path: '/app/booking-pages/forms', steps: `const a = await until(() => [...document.querySelectorAll('main a')].find((e) => e.innerText.trim() === 'Start here'), 'the form'); location.assign(a.href); await wait(100)`, after: '/app/booking-pages/forms/', clip: `[...document.querySelectorAll('[data-slot=card], main section')].filter((e) => e.innerText.includes('Where guests go')).at(-1)`, most: 700 },
+  { name: 'analytics', as: ME, path: '/app/analytics', width: 1100, clip: page, most: 712 },
 ]

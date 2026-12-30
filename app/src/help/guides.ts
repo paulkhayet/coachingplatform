@@ -25,6 +25,8 @@ export type Guide = {
   words?: string
   /** What an account needs for it. Without this, it's on every plan. */
   needs?: YesOrNo | 'team'
+  /** About choosing or leaving the product, so naming a plan would say the wrong thing. */
+  general?: boolean
   /** Other guides worth reading next, by name. */
   related?: string[]
   /** Written the way text.ts says. Zoom and webhooks have pages of their own instead, and say here what search should know. */
@@ -50,8 +52,8 @@ export function around(name: string) {
 }
 
 /** Which plans have it, from what the plans really allow. Null where there's nothing to say: guests have no plan. */
-export function plansFor({ needs, section }: { needs?: Guide['needs']; section: Section }): string | null {
-  if (section.guests || section.general) return null
+export function plansFor({ needs, general, section }: Pick<Guide, 'needs' | 'general'> & { section: Section }): string | null {
+  if (general || section.guests || section.general) return null
   if (needs === 'team') return 'Team'
   return needs && !planLimits('free')[needs] ? 'Pro and Team' : 'Every plan'
 }

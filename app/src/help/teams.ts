@@ -14,6 +14,7 @@ export const teams: Section = {
       title: 'Start a team',
       description: 'Make a new business, or turn your own account into a team’s.',
       words: 'business account company upgrade to team create organization agency convert personal switch accounts',
+      general: true,
       related: ['invite-people', 'plans', 'share-an-event-type', 'roles'],
       body: `
 A team has one booking page with everyone’s event types, its own name and logo, and bookings that go to whoever’s free. There are two ways to start.
