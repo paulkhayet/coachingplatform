@@ -5,7 +5,7 @@ import { report } from '@/lib/report'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 
-const COLUMNS = 'title, starts_at, ends_at, created_at, status, needs_approval, approved_at, cancelled_by, cancellation_note, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_detail, price_cents, payment_status'
+const COLUMNS = 'title, starts_at, ends_at, created_at, status, needs_approval, approved_at, cancelled_by, no_show_at, cancellation_note, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_detail, price_cents, payment_status'
 /** The most rows Supabase returns at once. */
 const BATCH = 1000
 

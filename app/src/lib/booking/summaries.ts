@@ -1,3 +1,4 @@
+import { whenLabel, type AutoEmail } from './auto-emails'
 import { reminderLabel } from './reminders'
 
 // What an event type's folded settings say about themselves (D-112), from what's typed in the form right now.
@@ -73,3 +74,6 @@ export function questionsSummary(questions: number, note: boolean, { known = fal
 
 /** "1 day and 1 hour before" */
 export const remindersSummary = (minutes: number[]) => (minutes.length ? `${list([...minutes].sort((a, b) => b - a).map(reminderLabel))} before` : 'None')
+
+/** "None", "1 hour after it's over", "3 emails" */
+export const emailsSummary = (emails: Pick<AutoEmail, 'on' | 'minutes'>[]) => (!emails.length ? 'None' : emails.length === 1 ? whenLabel(emails[0]) : `${emails.length} emails`)

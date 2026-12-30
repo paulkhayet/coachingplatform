@@ -64,10 +64,11 @@ type Row = {
   main_booking_id: string | null
   places: number | null
   session_id: string | null
+  no_show_at: string | null
   business?: { name: string } | null
 }
 
-const COLUMNS = 'id, needs_approval, approved_at, hold_expires_at, main_booking_id, places, session_id, title, status, starts_at, ends_at, guest_name, guest_email, guest_phone, other_guests, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by'
+const COLUMNS = 'id, needs_approval, approved_at, hold_expires_at, main_booking_id, places, session_id, title, status, starts_at, ends_at, guest_name, guest_email, guest_phone, other_guests, guest_notes, host_membership_id, host_user_id, calendar_sync_error, google_event_id, price_cents, payment_status, answers, business_id, zoom_meeting_id, meeting_error, location_type, location_detail, cancelled_by, no_show_at'
 
 type Params = { view?: string; display?: string; date?: string; google?: string; tab?: string; page?: string; q?: string }
 
@@ -221,6 +222,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         {requestLabel(b) && <Badge variant="outline">{requestLabel(b)}</Badge>}
         {!requestLabel(b) && searching && (state !== 'cancelled' || !b.cancelled_by) && <Badge variant="outline">{TABS[state].label}</Badge>}
         {!requestLabel(b) && state === 'cancelled' && b.cancelled_by && <Badge variant="outline">{b.cancelled_by === 'guest' ? (isGroup(b) ? 'Everyone cancelled' : 'Cancelled by the guest') : personal ? 'Cancelled by you' : 'Cancelled by the host'}</Badge>}
+        {b.no_show_at && <Badge variant="outline">No-show</Badge>}
         {b.payment_status === 'refunded' && <Badge variant="outline">Refunded</Badge>}
         {b.payment_status === 'refund_failed' && <Badge variant="outline" className="text-warning"><TriangleAlert /> Refund failed</Badge>}
         {state === 'upcoming' && b.calendar_sync_error && <Badge variant="outline" className="text-warning"><TriangleAlert /> {b.google_event_id ? 'Google Calendar is out of date' : 'Not on Google Calendar yet'}</Badge>}

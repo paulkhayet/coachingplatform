@@ -66,7 +66,7 @@ async function readForm(workspace: Workspace, formData: FormData, before?: Clien
   if (page.data) Object.assign(errors, (await planErrors(workspace, page.data, before?.page.id, hosts.host)).errors)
   if (!who.success || !page.data || Object.keys(errors).length) return { wrong: { errors, values: { ...page.values, ...hosts.values } } }
 
-  const { slug: _slug, places: _places, unlisted: _unlisted, ...rest } = settings(page.data)
+  const { slug: _slug, places: _places, unlisted: _unlisted, ...rest } = settings(page.data, before?.page.emails)
   return { details: { guestName: who.data.clientName, guestEmail: who.data.clientEmail, sessions: who.data.sessions, settings: { ...rest, bookableUntil: until } }, host: hosts.host }
 }
 

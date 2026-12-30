@@ -13,7 +13,7 @@ const outside = vi.hoisted(() => {
 })
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: vi.fn(), deliverEmail: outside.deliverEmail }))
 vi.mock('next/server', () => ({ after: (work: () => Promise<unknown>) => { outside.waiting.push(work()) } }))
-vi.mock('@/lib/booking/server', () => ({ expireOldHolds: outside.jobs, retryCalendarChanges: outside.jobs, retryZoomChanges: outside.jobs, sendDueReminders: outside.jobs, sendUnsentEmails: outside.jobs, tellLapsedRequests: outside.jobs }))
+vi.mock('@/lib/booking/server', () => ({ expireOldHolds: outside.jobs, retryCalendarChanges: outside.jobs, retryZoomChanges: outside.jobs, sendAutoEmails: outside.jobs, sendDueReminders: outside.jobs, sendUnsentEmails: outside.jobs, tellLapsedRequests: outside.jobs }))
 
 const { KEEPS_FAILING, report, reportUncaught } = await import('@/lib/report')
 const health = (await import('@/app/api/health/route')).GET

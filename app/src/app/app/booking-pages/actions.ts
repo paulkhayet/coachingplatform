@@ -7,7 +7,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
 import { copySlug, copyTitle } from '@/lib/booking/copies'
 import { justOne, type ChosenHosts } from '@/lib/booking/hosting'
-import { sampleReminder, sampleSchema, type ReminderSample } from '@/lib/booking/reminder-sample'
+import { sampleAutomatic, sampleEmailSchema, sampleReminder, sampleSchema, type ReminderSample } from '@/lib/booking/reminder-sample'
 import { parseLengths } from '@/lib/booking/lengths'
 import { canAssignHosts } from '@/lib/roles'
 import { upgradeMessage } from '@/lib/billing/plans'
@@ -90,7 +90,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
   const { data, error } = await supabase
     .from('booking_pages')
     // Saving never turns one off, even from a tab that was open before someone turned it on.
-    .update({ ...Object.fromEntries(Object.entries(columns(parsed)).filter(([column]) => !page.template?.locked_columns.includes(column))), ...groupChoice(formData), ...(parsed.active && !limited.swap ? { active: true } : {}), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone, guest_picks: hosts.host.guestPicks } : {}), updated_at: new Date().toISOString() })
+    .update({ ...Object.fromEntries(Object.entries(columns(parsed, page.emails ?? [])).filter(([column]) => !page.template?.locked_columns.includes(column))), ...groupChoice(formData), ...(parsed.active && !limited.swap ? { active: true } : {}), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone, guest_picks: hosts.host.guestPicks } : {}), updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('business_id', business.id)
     .eq('for_client_link', false)
@@ -170,7 +170,7 @@ async function setActive(id: string, active: boolean): Promise<BookingPageState>
 
 // ── Duplicate and archive (D-082) ────────────────────────────────────────────────────────────────────
 
-const COPIED = ['group_id', 'host_membership_id', 'needs_everyone', 'guest_picks', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'needs_approval', 'unlisted', 'places', 'hours', 'reminders', 'reminder_note'] as const
+const COPIED = ['group_id', 'host_membership_id', 'needs_everyone', 'guest_picks', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'needs_approval', 'unlisted', 'places', 'hours', 'reminders', 'reminder_note', 'emails'] as const
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {
@@ -226,14 +226,17 @@ async function setArchived(id: string, archived: boolean): Promise<BookingPageSt
   redirect(archived ? `/app/booking-pages?archived=${id}` : `/app/booking-pages/${id}?restored=1`)
 }
 
-/** Emails the reminder, as it's typed in the form right now, to whoever asks for it and nobody else (D-141). */
-export async function sendTestReminder(input: ReminderSample): Promise<{ ok?: boolean; message: string }> {
+/** Emails a reminder, or one of the event type's own emails (D-158), as it's typed in the form right now, to whoever asks for it and nobody else (D-141). */
+export async function sendTestEmail(input: ReminderSample, own?: z.infer<typeof sampleEmailSchema>): Promise<{ ok?: boolean; message: string }> {
   const { user, business } = await requireWorkspace()
   if (!(await workspacePlan(business.id)).limits.reminders) return { message: upgradeMessage('reminders', business.kind === 'personal') }
   const sample = sampleSchema.safeParse(input)
-  if (!sample.success) return { message: 'We couldn’t make a test from this. Check what you’ve typed, then try again.' }
+  const typed = own === undefined ? null : sampleEmailSchema.safeParse(own)
+  if (!sample.success || typed?.success === false) return { message: 'We couldn’t make a test from this. Check what you’ve typed, then try again.' }
   if (!(await allow('testEmailsPerPerson', user.id))) return { message: 'That’s a lot of tests for one day. You can send more tomorrow.' }
-  const email = sampleReminder(await senderLook({ business, user }), sample.data, { manageUrl: `${siteUrl}/app/booking-pages`, test: true })
+  const look = await senderLook({ business, user })
+  const options = { manageUrl: `${siteUrl}/app/booking-pages`, test: true }
+  const email = typed ? sampleAutomatic(look, sample.data, typed.data, options) : sampleReminder(look, sample.data, options)
   const delivery = await deliverEmail(user.email, email, { replyTo: user.email })
   return delivery === 'sent' ? { ok: true, message: `Sent to ${user.email}. It can take a minute to arrive.` } : { message: `We couldn’t send it to ${user.email}. Try again in a moment.` }
 }

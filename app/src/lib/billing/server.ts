@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { cache } from 'react'
-import { TransactionRollbackError, and, count, desc, eq, gt, isNull, ne, or, sql } from 'drizzle-orm'
+import { type SQL, TransactionRollbackError, and, count, desc, eq, gt, isNull, ne, or, sql } from 'drizzle-orm'
 import type { PgColumn } from 'drizzle-orm/pg-core'
 import { adminDb, type AdminDb } from '@/db/server'
 import { bookingPages, businesses, invitations, licenses, memberships, workspaceBillingCustomers, workspaceSubscriptions } from '@/db/schema'
@@ -50,7 +50,7 @@ export async function readPlan(businessId: string, db: Exec = adminDb()): Promis
 export const workspacePlan = cache((businessId: string) => readPlan(businessId))
 
 /** The same answer as `readPlan` (is it on a paid plan?), as a condition for a query over many accounts. */
-export const onPaidPlan = (businessId: PgColumn) => sql`(exists (select 1 from ${workspaceSubscriptions} ws where ws.business_id = ${businessId} and ws.source = 'complimentary')
+export const onPaidPlan = (businessId: PgColumn | SQL) => sql`(exists (select 1 from ${workspaceSubscriptions} ws where ws.business_id = ${businessId} and ws.source = 'complimentary')
   or exists (select 1 from ${licenses} l join ${businesses} b on b.id = l.business_id where l.business_id = ${businessId}
     and l.product = case b.kind when 'personal' then 'pro' else 'team' end and l.status = 'active' and (l.source = 'complimentary' or l.livemode = ${stripeLivemode})))`
 

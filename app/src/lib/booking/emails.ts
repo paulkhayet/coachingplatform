@@ -1,4 +1,5 @@
 import { CONTACT_EMAIL } from '@/lib/site'
+import { fillIn, isFollowUp, type AutoEmail } from './auto-emails'
 import type { CalendarAttachment } from './calendar-file'
 import { letterHtml, letterText, whenText, type Action, type Brand, type Row } from '@/lib/email/layout'
 import { byText, changeLabel, type CancelOnly } from './meeting'
@@ -13,6 +14,8 @@ export interface EmailMessage {
   text: string
   html: string
   attachments?: CalendarAttachment[]
+  /** For the mail app, like how to stop these. */
+  headers?: Record<string, string>
 }
 
 export interface CallDetails {
@@ -50,8 +53,8 @@ export interface CallDetails {
 }
 
 /** Both versions of an email. How it looks is in lib/email/layout.ts. */
-function render(heading: string, paragraphs: string[], details: Row[], action?: Action, footer?: string, brand?: Brand, also?: Action): { text: string; html: string } {
-  const letter = { heading, paragraphs, details, action, also, footer, brand }
+function render(heading: string, paragraphs: string[], details: Row[], action?: Action, footer?: string, brand?: Brand, also?: Action, stop?: Action): { text: string; html: string } {
+  const letter = { heading, paragraphs, details, action, also, footer, brand, stop }
   return { text: letterText(letter), html: letterHtml(letter) }
 }
 
@@ -108,6 +111,24 @@ export function hostMeetingLink(d: CallDetails, kind: 'Zoom' | 'Google Meet'): E
 export function guestReminder(d: CallDetails, note?: string | null, ending?: string): EmailMessage {
   const subject = `Reminder: ${d.title} with ${d.businessName}`
   return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`, ...(note ?? '').split('\n').map((line) => line.trim()).filter(Boolean)], detailRows(d), changeButton(d), [changeFooter(d), ending].filter(Boolean).join(' '), brandOf(d)) }
+}
+
+/**
+ * One an event type sends by itself, in the host's own words (D-158). About a meeting that's over or off, it has nothing
+ * but those words, a way to book again if the host wants one, and a way to stop them.
+ */
+export function automaticEmail(d: CallDetails, email: Pick<AutoEmail, 'on' | 'subject' | 'body' | 'again'>, links: { book: string; stop?: { url: string; post: string } }, ending?: string): EmailMessage {
+  const subject = fillIn(email.subject, d)
+  const paragraphs = fillIn(email.body, d).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
+  const over = isFollowUp(email.on)
+  const again = email.again ? { label: 'Book again', url: links.book } : undefined
+  const { stop } = over ? links : {}
+  return {
+    subject,
+    ...render(subject, paragraphs, over ? [] : detailRows(d), over ? again : changeButton(d), [over ? REACH_HOST : changeFooter(d), ending].filter(Boolean).join(' '), brandOf(d), over ? undefined : again, stop && { label: 'Stop these emails', url: stop.url }),
+    // Mail apps show their own button for this, which posts there without opening anything.
+    ...(stop ? { headers: { 'List-Unsubscribe': `<${stop.post}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
+  }
 }
 
 export function guestCancelled(d: CallDetails, by: 'guest' | 'business', refund: 'full' | 'none' | 'not_paid', note?: string | null): EmailMessage {

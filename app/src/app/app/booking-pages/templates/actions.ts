@@ -5,10 +5,12 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { upgradeMessage } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
+import type { AutoEmail } from '@/lib/booking/auto-emails'
 import { isPart } from '@/lib/booking/template-parts'
 import { deleteTemplate, saveTemplate } from '@/lib/booking/templates'
 import { canAssignHosts } from '@/lib/roles'
 import { requireWorkspace } from '@/lib/workspace'
+import { templateOf } from './data'
 import { read, settings, type BookingPageState } from '../save'
 
 const NOT_ALLOWED = 'Only owners and administrators can change templates.'
@@ -22,7 +24,7 @@ export async function putTemplate(id: string | null, _prev: BookingPageState, fo
   const canGive = (await workspacePlan(business.id)).plan === 'team'
   if (!canGive && !id) return { message: upgradeMessage('templates', false), values }
   if (!data) return { errors, values }
-  const { slug, ...rest } = settings(data)
+  const { slug, ...rest } = settings(data, id ? ((await templateOf(business.id, id))?.settings.emails as AutoEmail[] | undefined) : undefined)
   const saved = await saveTemplate({ id: business.id, canGive }, {
     settings: rest, slug, locked: formData.getAll('locked').filter(isPart),
     everyone: formData.get('everyone') === 'on', people: ids(formData, 'people'), groups: ids(formData, 'groups'),

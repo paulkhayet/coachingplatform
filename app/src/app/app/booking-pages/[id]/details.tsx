@@ -3,7 +3,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { parseQuestions } from '@/lib/booking/questions'
 import { LOCATION_TYPES } from '@/lib/booking/schemas'
-import { guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary } from '@/lib/booking/summaries'
+import { emailsSummary, guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary } from '@/lib/booking/summaries'
 import { describeHours } from '@/lib/slots'
 import { defaultsFrom, type PageRow } from '../defaults'
 
@@ -22,6 +22,7 @@ export function EventTypeDetails({ page, host, group, ask, numbers }: { page: Pa
     ['Guests', guestsSummary({ places: d.places, others: d.allowOthers, accepts: d.needsApproval ? 'a host accepts' : null, listed: d.listed })],
     ['Guests are asked for', questionsSummary(questions.length, d.askNotes)],
     ['Reminders', remindersSummary(d.reminders)],
+    ['Automatic emails', emailsSummary(d.emails)],
     ['Group', group],
   ]
   return (

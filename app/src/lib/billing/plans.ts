@@ -87,7 +87,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     ...(personal ? [] : [{ feature: 'Event types shared by several people', free: 'No', paid: 'Yes, guests get whoever is free, or choose who they meet' }]),
     { feature: 'Charging for bookings, with your own Stripe', free: `Yes, and we keep ${FREE_FEE_PERCENT}%`, paid: 'Yes, and we keep nothing' },
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
-    { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, and up to three reminders when you choose' },
+    { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, reminders and follow-ups, when you choose' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     ...(CLIENT_LINKS ? [{ feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' }] : []),
     { feature: 'Analytics', free: 'No', paid: `Yes: visitors, how many book, and your most popular times${personal ? '' : ', for the team and each person'}` },
@@ -99,6 +99,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
 /** What's in the way on the free plan, and what to do about it apart from paying. */
 const BLOCKED = {
   bookingPages: ['The free plan includes one active event type.', 'Turn any others off,'],
+  emails: ['Automatic emails are part of {plan}.', 'Remove the new ones to save,'],
   reminders: ['Reminder emails are part of {plan}.', 'Leave them as they were to save,'],
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
   clientLinks: ['Client links are part of {plan}.', ''],

@@ -22,10 +22,11 @@ import { MAX_LENGTHS } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { MAX_OTHERS } from '@/lib/booking/others'
+import type { AutoEmail } from '@/lib/booking/auto-emails'
 import type { ReminderSample, SenderLook } from '@/lib/booking/reminder-sample'
 import { MAX_REMINDERS, MAX_REMINDER_NOTE, REMINDER_TIMES, reminderLabel } from '@/lib/booking/reminders'
 import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
-import { daysText, guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary, type Rules } from '@/lib/booking/summaries'
+import { daysText, guestsSummary, priceSummary, questionsSummary, emailsSummary, remindersSummary, rulesSummary, type Rules } from '@/lib/booking/summaries'
 import { holdsPlaces, type TemplatePart } from '@/lib/booking/template-parts'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { keepChoices } from '@/lib/forms'
@@ -35,14 +36,15 @@ import type { FieldErrors } from '@/lib/validation'
 import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { DayRows, useDays } from '../availability/forms'
 import type { PageDefaults } from './defaults'
+import { EmailsEditor } from './emails-editor'
 import { HostPicker, firstPick, pickedHosts, type HostChoice } from './host-picker'
 import { QuestionsEditor } from './questions-editor'
 import type { BookingPageState } from './save'
 
 export type { HostChoice }
 
-// Only loaded once someone opens Reminder emails.
-const ReminderPreview = dynamic(() => import('./reminder-preview').then((m) => m.ReminderPreview), { ssr: false })
+// Only loaded once someone opens the emails.
+const EmailPreview = dynamic(() => import('./email-preview').then((m) => m.EmailPreview), { ssr: false })
 
 /** Who books it: any guest, or the one client a link is for (D-138). `Who` starts a sentence. */
 interface Words { Who: string; who: string; them: string }
@@ -65,7 +67,7 @@ export interface ClientParts {
   bottom: React.ReactNode
 }
 
-type Part = 'hours' | 'rules' | 'guests' | 'price' | 'questions' | 'reminders'
+type Part = 'hours' | 'rules' | 'guests' | 'price' | 'questions' | 'reminders' | 'emails'
 /** The folded part each mistake is in, so it can be opened. The rest are always on show. */
 const PART_OF: Record<string, Part> = {
   hours: 'hours',
@@ -74,6 +76,7 @@ const PART_OF: Record<string, Part> = {
   priceCents: 'price', refundCutoffHours: 'price',
   questions: 'questions',
   reminders: 'reminders', reminderNote: 'reminders',
+  emails: 'emails',
 }
 
 type Length = PageDefaults['lengths'][number]
@@ -145,7 +148,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const words = client ? CLIENT : GUESTS
   const { Who, who, them } = words
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
-  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders' | 'reminderNote' | 'locationDetail'>) => state.values?.[k] ?? String(defaults[k])
+  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders' | 'reminderNote' | 'emails' | 'locationDetail'>) => state.values?.[k] ?? String(defaults[k])
   const [title, setTitle] = useState(defaults.title)
   const [slug, setSlug] = useState(defaults.slug)
   const [slugEdited, setSlugEdited] = useState(Boolean(defaults.slug))
@@ -175,6 +178,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [note, setNote] = useState(defaults.askNotes)
   const [reminders, setReminders] = useState<number[]>(defaults.reminders)
   const [reminderNote, setReminderNote] = useState(defaults.reminderNote)
+  const [emails, setEmails] = useState<AutoEmail[]>(defaults.emails)
   const [changed, setChanged] = useState(false)
 
   const e = state.errors ?? {}
@@ -387,10 +391,21 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
                 <Textarea id="reminderNote" name="reminderNote" value={reminderNote} onChange={(ev) => setReminderNote(ev.target.value)} rows={2} maxLength={MAX_REMINDER_NOTE} placeholder="What to bring, or where to park." aria-invalid={!!e.reminderNote || undefined} />
                 {e.reminderNote ? <FieldError>{e.reminderNote}</FieldError> : <Hint>Added to each reminder, with the time and place. {client ? 'If they book after a reminder’s time has passed, they don’t get that one.' : 'Guests who book after a reminder’s time has passed don’t get that one.'}</Hint>}
               </div>
-              {open.has('reminders') && <ReminderPreview look={look} sample={sample()} />}
+              {open.has('reminders') && <EmailPreview look={look} sample={sample()} />}
             </> : <input type="hidden" name="reminderNote" value={reminderNote} />}
           </>}
           {e.reminders && <FieldError>{e.reminders}</FieldError>}
+        </Fold>
+
+        <Fold title="Automatic emails" badge={badge} summary={locked && !emails.length ? 'None' : emailsSummary(emails)} {...fold('emails')}>
+          <input type="hidden" name="emails" value={JSON.stringify(emails)} />
+          {locked && !emails.length
+            ? <p className="text-sm">With {upgradeTo}, a thank-you or an invitation to book again goes out by itself.</p>
+            : <>
+              <p className="text-sm">{emails.length ? 'Sent for you, in your own words.' : `Thank ${them} afterwards, or invite ${them} to book again. Nothing is sent until you add it here.`}</p>
+              <EmailsEditor emails={emails} onChange={setEmails} wrong={Boolean(e.emails)} preview={(email) => open.has('emails') && <EmailPreview look={look} sample={sample()} email={email} />} />
+            </>}
+          {e.emails && <FieldError>{e.emails}</FieldError>}
         </Fold>
       </Folds>
       {template?.choices}

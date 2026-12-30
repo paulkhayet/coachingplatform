@@ -1,6 +1,7 @@
 import { boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { authUsers } from 'drizzle-orm/supabase'
+import type { AutoEmail } from '@/lib/booking/auto-emails'
 import type { EmailMessage } from '@/lib/booking/emails'
 
 // Every business-owned table carries business_id and is protected by row-level security
@@ -753,6 +754,8 @@ export const bookingPages = pgTable(
     /** When guests are reminded, in minutes before it starts, and the host's own words in the email (D-104). Null is a day before; empty is never. */
     reminders: integer('reminders').array(),
     reminderNote: text('reminder_note'),
+    /** Emails it sends guests by itself, in the host's own words (D-158). */
+    emails: jsonb('emails').$type<AutoEmail[]>().notNull().default([]),
     /** Left off its owner's public page (D-137). Its own link still works. */
     unlisted: boolean('unlisted').notNull().default(false),
     /** Not an event type: one client link's own settings (D-138). Only its link opens it, and only whoever runs it can see it (see migration). */
@@ -775,6 +778,8 @@ export const bookingPages = pgTable(
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
     check('booking_pages_questions_array', sql`jsonb_typeof(${t.questions}) = 'array'`),
     check('booking_pages_reminders', sql`${t.reminders} is null or (cardinality(${t.reminders}) <= 3 and array_position(${t.reminders}, null) is null and 30 <= all (${t.reminders}) and 43200 >= all (${t.reminders}))`),
+    // Members can write this without going through our form, and one the 15-minute job can't read would stop everyone's.
+    check('booking_pages_emails', sql`jsonb_typeof(${t.emails}) = 'array' and jsonb_array_length(${t.emails}) <= 10 and jsonb_array_length(${t.emails}) = jsonb_array_length(jsonb_path_query_array(${t.emails}, 'strict $[*] ? (@.id like_regex "^[a-z0-9-]{1,40}$" && @.on like_regex "^(booked|before|after|cancelled|no_show)$" && @.minutes >= 0 && @.minutes <= 43200 && @.since >= 0 && @.since <= 4102444800000 && @.subject.type() == "string" && @.body.type() == "string")', '{}', true))`),
     check('booking_pages_reminder_note_length', sql`char_length(${t.reminderNote}) between 1 and 500`),
     check('booking_pages_hours_array', sql`${t.hours} is null or jsonb_typeof(${t.hours}) = 'array'`),
     check('booking_pages_places', sql`${t.places} is null or (${t.places} between 2 and 50 and ${t.lengths} = '[]'::jsonb)`),
@@ -900,6 +905,8 @@ export const bookings = pgTable(
     reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
     /** Only reminders closer than this many minutes before it starts are still to come (D-104). Null: none has gone out. */
     reminderMinutes: integer('reminder_minutes'),
+    /** Their host says the guest never came (D-158). */
+    noShowAt: timestamp('no_show_at', { withTimezone: true }),
     cancelledBy: text('cancelled_by', { enum: ['guest', 'business'] }),
     // What the host told the guest when cancelling (D-082).
     cancellationNote: text('cancellation_note'),
@@ -972,6 +979,8 @@ export const bookings = pgTable(
     check('bookings_cancellation_note', sql`${t.cancellationNote} is null or (${t.status} = 'cancelled' and char_length(${t.cancellationNote}) between 1 and 500)`),
     check('bookings_guest_invite', sql`${t.guestInvite} is null or ${t.guestInvite} in ('google', 'file')`),
     check('bookings_cancelled_by', sql`${t.cancelledBy} is null or ${t.cancelledBy} in ('guest', 'business')`),
+    check('bookings_no_show', sql`${t.noShowAt} is null or (${t.places} is null and ${t.mainBookingId} is null)`),
+    index('bookings_no_show_idx').on(t.noShowAt).where(sql`${t.noShowAt} is not null`),
     check('bookings_answers_array', sql`jsonb_typeof(${t.answers}) = 'array'`),
     index('bookings_business_starts_idx').on(t.businessId, t.startsAt),
     index('bookings_host_starts_idx').on(t.hostMembershipId, t.startsAt),
@@ -1267,6 +1276,21 @@ export const unsentEmails = pgTable(
   },
   (t) => [index('unsent_emails_next_try_idx').on(t.nextTryAt), index('unsent_emails_booking_idx').on(t.bookingId), index('unsent_emails_business_idx').on(t.businessId)],
 )
+
+/** Which of an event type's own emails (D-158) a booking has had, so none goes twice. `key` is the email's id. Server only. */
+export const bookingEmails = pgTable('booking_emails', {
+  bookingId: uuid('booking_id').notNull().references(() => bookings.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.bookingId, t.key] })])
+
+/** Guests who don't want a business's emails after their meetings (D-158). Server only. */
+export const emailStops = pgTable('email_stops', {
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  /** In lower case. */
+  email: text('email').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.businessId, t.email] }), check('email_stops_email', sql`${t.email} = lower(${t.email})`)])
 
 /** Sales enquiries from the public contact form (D-067), e.g. the Corporate plan. Server-only: no API access. */
 export const contactRequests = pgTable(

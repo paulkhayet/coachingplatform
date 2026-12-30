@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { expireOldHolds, retryCalendarChanges, retryZoomChanges, sendDueReminders, sendUnsentEmails, tellLapsedRequests } from '@/lib/booking/server'
+import { expireOldHolds, retryCalendarChanges, retryZoomChanges, sendAutoEmails, sendDueReminders, sendUnsentEmails, tellLapsedRequests } from '@/lib/booking/server'
 import { scheduleRan } from '@/lib/health'
 import { clearVisitKeys } from '@/lib/booking/visits'
 import { clearOldLimits } from '@/lib/rate-limit'
@@ -38,6 +38,7 @@ async function run(request: Request) {
   // First, so a confirmation comes before its reminder.
   const unsent = await attempt('unsent emails', () => sendUnsentEmails(now))
   const reminders = await attempt('reminders', () => sendDueReminders(now))
+  const automatic = await attempt('automatic emails', () => sendAutoEmails(now))
   const expiredHolds = await attempt('expired holds', () => expireOldHolds(now))
   const lapsedRequests = await attempt('requests that ran out', () => tellLapsedRequests(now))
   // Before the calendars, so a new link is on them too.
@@ -47,7 +48,7 @@ async function run(request: Request) {
   await attempt('old visits', () => clearVisitKeys(now))
   // For /api/health. What went wrong has been reported by now; this only says that it ran.
   await attempt('saying it ran', () => scheduleRan())
-  return Response.json({ ok, unsent, reminders, expiredHolds, lapsedRequests, zoom, calendars }, { status: ok ? 200 : 500 })
+  return Response.json({ ok, unsent, reminders, automatic, expiredHolds, lapsedRequests, zoom, calendars }, { status: ok ? 200 : 500 })
 }
 
 export const GET = run

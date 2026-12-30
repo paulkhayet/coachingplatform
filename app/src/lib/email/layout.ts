@@ -32,6 +32,8 @@ export interface Letter {
   /** Something else they can do, as a link under the button. */
   also?: Action
   footer?: string
+  /** Small, after the footer: how to stop emails like this one. */
+  stop?: Action
   brand?: Brand
 }
 
@@ -57,14 +59,14 @@ function whenParts(start: Date, end: Date, timeZone: string) {
 }
 
 /** The plain-text version, for apps that show nothing else. */
-export function letterText({ heading, paragraphs, details = [], action, also, footer }: Letter) {
-  return [heading, '', ...paragraphs, '', ...details.map(([k, v]) => `${k}: ${v}`), ...[action, also].flatMap((a) => (a ? ['', `${a.label}: ${a.url}`] : [])), ...(footer ? ['', footer] : [])].join('\n')
+export function letterText({ heading, paragraphs, details = [], action, also, footer, stop }: Letter) {
+  return [heading, '', ...paragraphs, ...(details.length ? [''] : []), ...details.map(([k, v]) => `${k}: ${v}`), ...[action, also].flatMap((a) => (a ? ['', `${a.label}: ${a.url}`] : [])), ...(footer ? ['', footer] : []), ...(stop ? ['', `${stop.label}: ${stop.url}`] : [])].join('\n')
 }
 
 /** An email drawn light or dark, whatever the computer is set to: for showing one inside the app, which has a theme of its own (D-141). */
 export const inTheme = (html: string, theme: 'light' | 'dark') => html.replaceAll('(prefers-color-scheme:dark)', theme === 'dark' ? '(min-width:0)' : '(max-width:0)')
 
-export function letterHtml({ heading, paragraphs, details = [], action, also, footer, brand }: Letter) {
+export function letterHtml({ heading, paragraphs, details = [], action, also, footer, stop, brand }: Letter) {
   const color = brand?.color ?? INDIGO
   const [light, dark] = [shades(color, 'light'), shades(color, 'dark')]
   const time = details.find((row) => row[2])
@@ -122,7 +124,7 @@ ${leaf}
 ${facts.map(fact).join('\n')}
 </table></td></tr></table>` : ''}
 ${action ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" class="btn" style="margin:24px 0 0"><tr><td class="${action.quiet ? 'quiet' : 'fill'}" align="center" bgcolor="${button.back}" style="background:${button.back};color:${button.text};border:1px solid ${button.edge};border-radius:8px"><a href="${esc(action.url)}" style="display:inline-block;padding:11px 19px;font-size:15px;line-height:20px;font-weight:${action.quiet ? 500 : 600};color:${button.text};text-decoration:none">${esc(action.label)}</a></td></tr></table>` : ''}
-${also ? `<p style="margin:${action ? 16 : 24}px 0 0;font-size:15px;line-height:1.5"><a href="${esc(also.url)}" class="lk" style="color:${light.text};font-weight:500">${esc(also.label)}</a></p>\n` : ''}${footer ? `<p class="qt" style="margin:24px 0 0;font-size:13px;line-height:1.5;color:${LIGHT.quiet}">${esc(footer)}</p>` : ''}
+${also ? `<p style="margin:${action ? 16 : 24}px 0 0;font-size:15px;line-height:1.5"><a href="${esc(also.url)}" class="lk" style="color:${light.text};font-weight:500">${esc(also.label)}</a></p>\n` : ''}${footer ? `<p class="qt" style="margin:24px 0 0;font-size:13px;line-height:1.5;color:${LIGHT.quiet}">${esc(footer)}${stop ? ` <a href="${esc(stop.url)}" class="qt" style="color:${LIGHT.quiet};text-decoration:underline">${esc(stop.label)}</a>` : ''}</p>` : ''}
 </td></tr>
 ${brand?.hideBranding ? '' : `<tr><td class="foot qt" align="center" style="padding:20px 0 0;font-size:12px;line-height:1.5;color:${LIGHT.quiet};${FONT}">Sent by schedulefa.st, simple scheduling software.</td></tr>`}
 </table></td></tr></table></body></html>`

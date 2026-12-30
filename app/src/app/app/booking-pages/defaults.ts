@@ -1,6 +1,7 @@
 import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { parseLengths } from '@/lib/booking/lengths'
 import { parseQuestions } from '@/lib/booking/questions'
+import type { AutoEmail } from '@/lib/booking/auto-emails'
 import { DEFAULT_REMINDERS } from '@/lib/booking/reminders'
 import { holdsPlaces, type TemplatePart } from '@/lib/booking/template-parts'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
@@ -40,6 +41,7 @@ export interface PageDefaults {
   /** Minutes before it starts (D-104). */
   reminders: number[]
   reminderNote: string
+  emails: AutoEmail[]
 }
 
 export const NEW_PAGE: PageDefaults = {
@@ -66,6 +68,7 @@ export const NEW_PAGE: PageDefaults = {
   hours: null,
   reminders: DEFAULT_REMINDERS,
   reminderNote: '',
+  emails: [],
 }
 
 /** A client link that starts blank (D-138). Sessions are usually an hour, and often weeks ahead. */
@@ -107,6 +110,7 @@ export type PageRow = {
   hours: unknown
   reminders: number[] | null
   reminder_note: string | null
+  emails: AutoEmail[] | null
   host_membership_id: string | null
   needs_everyone: boolean
   guest_picks: boolean
@@ -144,6 +148,7 @@ export const defaultsFrom = (p: PageRow): PageDefaults => ({
   hours: p.hours === null ? null : parseWeeklyHours(p.hours),
   reminders: p.reminders ?? DEFAULT_REMINDERS,
   reminderNote: p.reminder_note ?? '',
+  emails: p.emails ?? [],
 })
 
 /** Puts what a template keeps the same into a copy's form, as it's saved, whatever was sent (D-157). */

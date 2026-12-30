@@ -7,10 +7,12 @@ import {
   availabilityDateHours,
   availabilitySchedules,
   availabilityTimeOff,
+  bookingEmails,
   bookingPageHosts,
   bookingPages,
   bookings,
   businesses,
+  emailStops,
   googleCalendarConnections,
   membershipAvailability,
   memberships,
@@ -51,7 +53,8 @@ import { NO_MEET_LINK, NO_ZOOM_LINK, READY_MADE_NOTE, cancelOnlyFor, changeLabel
 import { formatAnswer } from './questions'
 import { answerBy, deriveKey, formatCents, guestCanChange, manageToken, payBy, refundOnCancel, verifyManageToken } from './policy'
 import { DEFAULT_REMINDERS } from './reminders'
-import { type CallDetails, type EmailMessage, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGaveAway, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail } from './emails'
+import { parseAutoEmail } from './auto-emails'
+import { type CallDetails, type EmailMessage, automaticEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGaveAway, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail } from './emails'
 import { NoSessionsLeft, clientLink, clientLinkUrl, isOver, takeSession } from './client-links'
 import { PAGE_SLUG_PATTERN, type GuestBookingInput } from './schemas'
 import { MAX_LOOKAHEAD_DAYS } from './when'
@@ -980,6 +983,7 @@ async function context(bookingId: string) {
       hostPhoto: profiles.avatarPath,
       lengths: bookingPages.lengths,
       reminderNote: bookingPages.reminderNote,
+      page: { slug: bookingPages.slug, active: bookingPages.active, archivedAt: bookingPages.archivedAt, forClientLink: bookingPages.forClientLink },
       // Several people can host together (D-095). The main host comes first.
       hostNames: sql<(string | null)[] | null>`(
         select array_agg(p.full_name order by b.main_booking_id nulls first, p.full_name)
@@ -2323,6 +2327,117 @@ export async function sendDueReminders(now = new Date()) {
     await db.update(bookings).set(before).where(and(eq(bookings.id, id), eq(bookings.reminderSentAt, now), eq(bookings.reminderMinutes, minutes)))
   }
   return result
+}
+
+// ── Emails an event type sends by itself (D-158) ─────────────────────────────────────────────────────
+
+const AUTO_EMAILS_PER_RUN = 200
+const AUTO_EMAIL_RUN_MS = 30_000
+
+/** The key their stop links are made with, apart from every other kind of link. */
+const stopKey = () => {
+  const master = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY
+  return master ? deriveKey(master, 'stop email links') : null
+}
+function stopLinks(bookingId: string) {
+  const key = stopKey()
+  const token = key && manageToken(bookingId, key)
+  return token ? { url: `${siteUrl}/s/${token}`, post: `${siteUrl}/api/stop/${token}` } : undefined
+}
+
+/** Whose emails a stop link stops, and for which address. */
+export async function stopLink(token: string) {
+  const key = stopKey()
+  const id = key && verifyManageToken(token, key)
+  if (!id) return null
+  const [row] = await adminDb().select({ businessId: bookings.businessId, email: bookings.guestEmail, business: { name: businesses.name, slug: businesses.slug, kind: businesses.kind, logoPath: businesses.logoPath }, stopped: emailStops.createdAt })
+    .from(bookings).innerJoin(businesses, eq(businesses.id, bookings.businessId))
+    .leftJoin(emailStops, and(eq(emailStops.businessId, bookings.businessId), sql`${emailStops.email} = lower(${bookings.guestEmail})`))
+    .where(eq(bookings.id, id))
+  return row?.email ? { ...row, email: row.email.toLowerCase(), stopped: row.stopped !== null } : null
+}
+
+/** Asking twice changes nothing. */
+export async function stopEmails(token: string) {
+  const found = await stopLink(token)
+  if (!found) return false
+  await adminDb().insert(emailStops).values({ businessId: found.businessId, email: found.email }).onConflictDoNothing()
+  return true
+}
+export async function resumeEmails(token: string) {
+  const found = await stopLink(token)
+  if (!found) return false
+  await adminDb().delete(emailStops).where(and(eq(emailStops.businessId, found.businessId), eq(emailStops.email, found.email)))
+  return true
+}
+
+/** Where they'd book the same thing again, or anything else if that's not on offer now. */
+const samePageUrl = (c: Ctx) => (c.page?.active && !c.page.archivedAt && !c.page.forClientLink ? `${siteUrl}${bookingPath(c.business.slug, c.page.slug)}` : bookAgainUrl(c))
+
+/**
+ * Sends what's due of the emails event types send by themselves, on the paid plans. Each is claimed (booking_emails)
+ * before it's sent, so overlapping runs never send one twice, and let go if it couldn't be sent. What happened before
+ * the host turned an email on doesn't send it, and neither does something from days ago, say after a plan came back.
+ */
+export async function sendAutoEmails(now = new Date()) {
+  const result = { sent: 0, failed: 0 }
+  if (!isEmailConfigured) return result
+  const db = adminDb()
+  const at = now.toISOString()
+  // `e.at` is when what it's about happened, or happens; `e.due` when it should go.
+  const due = (bookingId?: string) => sql`
+    from public.booking_pages p
+    cross join lateral jsonb_array_elements(p.emails) as j(email)
+    join public.bookings bk on bk.booking_page_id = p.id
+    cross join lateral (select j.email->>'on' as moment, case j.email->>'on'
+        when 'booked' then greatest(bk.created_at, bk.approved_at, bk.paid_at) when 'before' then bk.starts_at
+        when 'after' then bk.ends_at when 'cancelled' then bk.cancelled_at else bk.no_show_at end as at) m
+    cross join lateral (select m.at + (case m.moment when 'before' then -1 else 1 end) * (j.email->>'minutes')::float8 * interval '1 minute' as due, to_timestamp((j.email->>'since')::float8 / 1000) as since) e
+    cross join lateral (select (j.email->>'id') || case m.moment when 'before' then '@' || extract(epoch from bk.starts_at)::bigint else '' end as key) k
+    where p.emails <> '[]'::jsonb ${bookingId ? sql`and bk.id = ${bookingId}::uuid` : sql``}
+      and bk.guest_email is not null and bk.main_booking_id is null and bk.coaching_client_id is null
+      and bk.status = case m.moment when 'cancelled' then 'cancelled' else 'confirmed' end
+      -- Requests nobody accepted, and bookings nobody paid for, were never on.
+      and not (bk.needs_approval and bk.approved_at is null) and bk.payment_status <> 'pending'
+      and case m.moment when 'booked' then bk.ends_at > ${at}::timestamptz when 'before' then bk.starts_at > ${at}::timestamptz and e.due >= greatest(bk.created_at, bk.approved_at, bk.paid_at)
+        when 'after' then bk.no_show_at is null else true end
+      and e.due <= ${at}::timestamptz and e.due > ${at}::timestamptz - case m.moment when 'before' then interval '3 hours' else interval '2 days' end
+      and (case m.moment when 'before' then e.due else m.at end) >= e.since
+      and ${onPaidPlan(sql`bk.business_id`)}
+      and (m.moment not in ('after', 'cancelled', 'no_show') or not exists (select 1 from public.email_stops s where s.business_id = bk.business_id and s.email = lower(bk.guest_email)))
+      -- Nobody's asked to book again who already has.
+      and not (m.moment in ('after', 'cancelled', 'no_show') and j.email->'again' = 'true'::jsonb and exists (
+        select 1 from public.bookings n where n.business_id = bk.business_id and lower(n.guest_email) = lower(bk.guest_email) and n.id <> bk.id and n.starts_at > ${at}::timestamptz and n.status in ('confirmed', 'requested')))
+      and not exists (select 1 from public.booking_emails d where d.booking_id = bk.id and d.key = k.key)`
+  const waiting = await db.execute<{ id: string; key: string; email: unknown }>(sql`select bk.id, k.key, j.email ${due()} order by e.due, bk.id limit ${AUTO_EMAILS_PER_RUN}`)
+  const stopAt = Date.now() + AUTO_EMAIL_RUN_MS
+  for (const { id, key, email: raw } of waiting) {
+    if (Date.now() > stopAt) break
+    // Still due: cancelled, moved, stopped or sent by another run since we looked, it isn't.
+    const claimed = await db.execute(sql`insert into public.booking_emails (booking_id, key) select bk.id, k.key ${due(id)} and k.key = ${key} on conflict do nothing returning key`)
+    if (!claimed.length) continue
+    const email = parseAutoEmail(raw)
+    let sent: Awaited<ReturnType<typeof deliverEmail>> = 'refused'
+    try {
+      const c = email && await context(id)
+      if (c?.booking.guestEmail) sent = await deliverEmail(c.booking.guestEmail, automaticEmail(details(c, true), email!, { book: samePageUrl(c), stop: stopLinks(id) }), { replyTo: c.hostEmail, idempotencyKey: `auto:${id}:${key}` })
+    } catch (error) {
+      report('Sending an automatic email failed', error)
+      sent = 'failed'
+    }
+    if (sent === 'sent') result.sent++
+    if (sent !== 'failed') continue
+    result.failed++
+    await db.delete(bookingEmails).where(and(eq(bookingEmails.bookingId, id), eq(bookingEmails.key, key)))
+  }
+  return result
+}
+
+/** The host says whether the guest came (D-158). Only once it has started, and for one guest at a time. */
+export async function setNoShow(bookingId: string, noShow: boolean, now = new Date()): Promise<boolean> {
+  const done = await adminDb().update(bookings).set({ noShowAt: noShow ? sql`coalesce(${bookings.noShowAt}, ${now.toISOString()}::timestamptz)` : null })
+    .where(and(eq(bookings.id, bookingId), eq(bookings.status, 'confirmed'), lte(bookings.startsAt, now), isNull(bookings.places), isNull(bookings.mainBookingId), isNull(bookings.coachingClientId))).returning({ id: bookings.id })
+  return done.length > 0
 }
 
 /** Times held for guests who left without paying, or whose host never answered, stop blocking other people (D-079, D-105). */

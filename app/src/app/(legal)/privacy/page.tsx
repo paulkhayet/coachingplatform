@@ -60,7 +60,7 @@ export default function PrivacyPage() {
         <li>To provide the service: show booking pages, prevent double-booking, add bookings to calendars and create meeting links.</li>
         <li>To show hosts how many people visit their booking pages, where they come from and how many book.</li>
         <li>To see how schedulefa.st is doing: how many people visit and sign up, how far they get in setting up their page, and how many bookings and purchases are made. For this we look at accounts and totals, not at who a guest is or what a booking is about.</li>
-        <li>To send emails about bookings to hosts and guests: confirmations, reminders, changes, cancellations and links to book with.</li>
+        <li>To send emails about bookings to hosts and guests: confirmations, reminders, changes, cancellations and links to book with. Hosts can also have emails sent to their guests in their own words, such as a thank-you after a meeting. Guests can stop the ones sent after a meeting, and we keep their address on that host’s account so they stay stopped.</li>
         <li>To send emails you need, such as confirming your email address, sign-in and password links, and warnings that a calendar has stopped working.</li>
         <li>To take payment for paid plans.</li>
         <li>To keep the service secure, respond when you contact us, and fix problems.</li>

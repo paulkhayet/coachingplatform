@@ -16,10 +16,12 @@ import { WhenRow } from '@/components/booking/when-row'
 import { LinkLine } from '@/components/ui/link-pending'
 import { PageHeader } from '@/components/ui/page-header'
 import type { BookingAnswer, BookingStatus } from '@/db/schema'
+import { fillIn, type AutoEmail } from '@/lib/booking/auto-emails'
 import { clientLink } from '@/lib/booking/client-links'
 import { placesTaken } from '@/lib/booking/group'
 import { byText, hostSendsLink, isLink } from '@/lib/booking/meeting'
 import { formatCents, guestCanChange } from '@/lib/booking/policy'
+import { reminderLabel } from '@/lib/booking/reminders'
 import { formatAnswer } from '@/lib/booking/questions'
 import { timeRange } from '@/lib/booking/when'
 import { LOCATION_TYPES } from '@/lib/booking/schemas'
@@ -34,6 +36,7 @@ import { CancelForm } from './cancel-form'
 import { ActionRow } from '@/components/ui/action-row'
 import { choiceClass, Choices } from '../new/choices'
 import { MoveForm } from './move-form'
+import { NoShowButton } from './no-show'
 
 export const metadata: Metadata = { title: 'Booking' }
 
@@ -70,16 +73,18 @@ type Row = {
   cancelled_by: 'guest' | 'business' | null
   cancelled_at: string | null
   cancellation_note: string | null
+  no_show_at: string | null
   created_at: string
   main_booking_id: string | null
   places: number | null
   session_id: string | null
   business: { name: string; timezone: string; kind: 'personal' | 'business' } | null
+  page: { emails: AutoEmail[] } | null
 }
 
-const COLUMNS = 'id, added_by, client_link_id, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, created_at, main_booking_id, business:businesses(name, timezone, kind)'
+const COLUMNS = 'id, added_by, client_link_id, needs_approval, approved_at, hold_expires_at, places, session_id, business_id, booking_page_id, host_membership_id, host_user_id, title, starts_at, ends_at, status, payment_status, price_cents, guest_name, guest_email, guest_phone, other_guests, guest_notes, guest_timezone, answers, location_type, location_detail, google_event_id, calendar_sync_error, meeting_error, cancelled_by, cancelled_at, cancellation_note, no_show_at, created_at, main_booking_id, business:businesses(name, timezone, kind), page:booking_pages(emails)'
 
-type Guest = Pick<Row, 'id' | 'guest_name' | 'guest_email' | 'guest_phone' | 'payment_status' | 'cancelled_by'> & { status: 'confirmed' | 'cancelled' | 'pending_payment' }
+type Guest = Pick<Row, 'id' | 'guest_name' | 'guest_email' | 'guest_phone' | 'payment_status' | 'cancelled_by' | 'no_show_at'> & { status: 'confirmed' | 'cancelled' | 'pending_payment' }
 
 function Detail({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
   return (
@@ -105,7 +110,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const { data: others } = await supabase.from('bookings').select('host_membership_id, host_user_id, calendar_sync_error').eq('main_booking_id', b.session_id ?? b.id).order('id').returns<Pick<Row, 'host_membership_id' | 'host_user_id' | 'calendar_sync_error'>[]>()
   const hosting = [b, ...(others ?? [])]
   // Who has a place in a group session (D-102), and who gave theirs up.
-  const { data: guests } = b.places ? await supabase.from('bookings').select('id, guest_name, guest_email, guest_phone, payment_status, cancelled_by, status').eq('session_id', b.id).in('status', ['confirmed', 'cancelled', 'pending_payment']).order('created_at').returns<Guest[]>() : { data: null }
+  const { data: guests } = b.places ? await supabase.from('bookings').select('id, guest_name, guest_email, guest_phone, payment_status, cancelled_by, no_show_at, status').eq('session_id', b.id).in('status', ['confirmed', 'cancelled', 'pending_payment']).order('created_at').returns<Guest[]>() : { data: null }
   const coming = (guests ?? []).filter((g) => g.status === 'confirmed')
 
   const { data: adder } = b.added_by && b.added_by !== user.id ? await supabase.from('profiles').select('full_name').eq('id', b.added_by).maybeSingle<{ full_name: string | null }>() : { data: null }
@@ -125,7 +130,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const neverBooked = b.needs_approval && !b.approved_at
   const past = b.status === 'confirmed' && end <= now
   const upcoming = b.status === 'confirmed' && !past
-  const badge = asked ? 'Waiting for an answer' : unpaid ? 'Waiting for payment' : ranOut ? (neverBooked ? 'Ran out' : 'Not paid in time') : cancelled ? (!neverBooked ? 'Cancelled' : b.cancelled_by === 'guest' ? 'Request taken back' : 'Declined') : past ? 'Past' : start <= now ? 'Happening now' : 'Upcoming'
+  const badge = asked ? 'Waiting for an answer' : unpaid ? 'Waiting for payment' : ranOut ? (neverBooked ? 'Ran out' : 'Not paid in time') : cancelled ? (!neverBooked ? 'Cancelled' : b.cancelled_by === 'guest' ? 'Request taken back' : 'Declined') : b.no_show_at ? 'No-show' : past ? 'Past' : start <= now ? 'Happening now' : 'Upcoming'
   const canChange = hosting.some((h) => canChangeBooking(user, workspaces, { businessId: b.business_id, hostUserId: h.host_user_id }))
   const elsewhere = b.business_id !== business.id
   const personal = b.business.kind === 'personal'
@@ -165,6 +170,9 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const times = moving ? await timesToMoveTo(booking, now, undefined, to) : null
   const back = `/app/bookings${cancelled || ranOut ? '?tab=cancelled' : past ? '?tab=past' : ''}`
   const firstName = b.guest_name.split(' ')[0]
+  // Whether they came (D-158), once it has started, and what happens by itself if they didn't.
+  const started = b.status === 'confirmed' && start <= now
+  const missedEmail = b.page?.emails.find((e) => e.on === 'no_show')
 
   return (
     <div className="grid max-w-2xl grid-cols-1 gap-6">
@@ -268,7 +276,9 @@ export default async function BookingDetailPage({ params, searchParams }: { para
                     <p className="text-muted-foreground break-all">{g.guest_email}</p>
                     {g.guest_phone && <p><PhoneLink number={g.guest_phone} /></p>}
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {g.no_show_at && <Badge variant="outline">No-show</Badge>}
+                    {started && canChange && g.status === 'confirmed' && <NoShowButton id={g.id} name={g.guest_name} marked={Boolean(g.no_show_at)} small />}
                     {g.status === 'pending_payment' && <Badge variant="outline">Paying now</Badge>}
                     {g.status === 'cancelled' && <Badge variant="outline">{g.cancelled_by === 'guest' ? 'Cancelled' : 'Cancelled by the host'}</Badge>}
                     {g.payment_status === 'paid' && <Badge variant="accent">Paid</Badge>}
@@ -282,9 +292,17 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         </Card>
       )}
 
-      {(canMove || ((upcoming || unpaid) && canChange)) && (
+      {(canMove || ((upcoming || unpaid || started) && canChange && !(started && past && b.places))) && (
         <Card id="move" className="py-0">
           <div className="divide-y">
+            {started && canChange && !b.places && (
+              <ActionRow title={b.no_show_at ? `${firstName} didn’t show up` : `Didn’t ${firstName} show up?`} action={<NoShowButton id={b.id} name={b.guest_name} marked={Boolean(b.no_show_at)} />}>
+                {b.no_show_at && `Marked ${moment(b.no_show_at)}. `}
+                {missedEmail && b.guest_email
+                  ? `They get your email “${fillIn(missedEmail.subject, { guestName: b.guest_name, title: b.title, hostName: '', businessName: b.business.name })}” ${missedEmail.minutes ? `${reminderLabel(missedEmail.minutes)} after you mark it` : 'once you mark it'}.`
+                  : !b.no_show_at && `Mark it for your own records. ${firstName} isn’t told.`}
+              </ActionRow>
+            )}
             {canMove && (moving && times
               ? (
                 <div className="grid grid-cols-1 gap-4 px-5 py-5">

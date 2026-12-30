@@ -39,6 +39,7 @@ export async function deliverEmail(to: string, message: EmailMessage, opts: { re
         body: JSON.stringify({ from: FROM, to: [to], subject: message.subject, html: message.html, text: message.text,
           // Somebody always gets the reply (D-148).
           reply_to: opts.replyTo || CONTACT_EMAIL,
+          ...(message.headers ? { headers: message.headers } : {}),
           ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content).toString('base64'), content_type: a.contentType })) } : {}) }),
         signal: AbortSignal.timeout(10_000),
       })

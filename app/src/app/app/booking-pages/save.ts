@@ -11,6 +11,7 @@ import { addsLengths, lengthOptions, lengthsSchema, type LengthOption } from '@/
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { parseDollars } from '@/lib/booking/policy'
 import { questionsSchema } from '@/lib/booking/questions'
+import { autoEmailsSchema, withSince, type AutoEmail } from '@/lib/booking/auto-emails'
 import { MAX_REMINDER_NOTE, remindersSchema, remindersToSave } from '@/lib/booking/reminders'
 import { bookingPageSchema } from '@/lib/booking/schemas'
 import { isGoogleCalendarConfigured } from '@/lib/google/server'
@@ -44,11 +45,12 @@ const extraSchema = z.object({
   // Its own hours (D-103): null means the host's usual ones.
   hours: weeklyHoursSchema.min(1, 'Choose at least one day').nullable(),
   reminders: remindersSchema,
+  emails: autoEmailsSchema,
   reminderNote: z.string().trim().max(MAX_REMINDER_NOTE, `Use at most ${MAX_REMINDER_NOTE} characters`),
 })
 
 export function read(formData: FormData) {
-  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'places', 'hours', 'reminders', 'reminderNote', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
+  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'places', 'hours', 'reminders', 'reminderNote', 'emails', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
   // The button that was pressed says so: “Create event type”, or “Save and turn on” (D-129).
   const active = formData.get('active') === 'on'
   const askNotes = formData.get('askNotes') === 'on'
@@ -73,7 +75,7 @@ export function read(formData: FormData) {
   }
   const questions = json(raw.questions || '[]', null)
   const hours = raw.hours ? json(raw.hours, []) : null
-  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions, lengths, places: group ? Number(raw.places.trim() || Number.NaN) : null, hours, reminders: json(raw.reminders || '[]', null), reminderNote: raw.reminderNote })
+  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions, lengths, places: group ? Number(raw.places.trim() || Number.NaN) : null, hours, reminders: json(raw.reminders || '[]', null), reminderNote: raw.reminderNote, emails: json(raw.emails || '[]', null) })
   const errors: FieldErrors = { ...(base.success ? {} : fieldErrors(base.error)), ...(extra.success ? {} : fieldErrors(extra.error)) }
   if (Number.isNaN(price)) errors.priceCents = 'Enter a price like 45 or 45.50'
   if (raw.locationType === 'zoom' && !isZoomConfigured) errors.locationType = 'Zoom isn’t available yet. Choose another option.'
@@ -95,8 +97,8 @@ function readLengths(raw: string): unknown {
 
 type Read = z.infer<typeof bookingPageSchema> & z.infer<typeof extraSchema> & { askNotes: boolean; allowOthers: boolean; needsApproval: boolean; unlisted: boolean }
 
-/** What to save. Whether it's on, and who hosts, are decided apart from these. */
-export const settings = (d: Read) => ({
+/** What to save. `had` are the emails it sent by itself before (D-158). Whether it's on, and who hosts, are decided apart from these. */
+export const settings = (d: Read, had: readonly AutoEmail[] = []) => ({
   askNotes: d.askNotes,
   allowOthers: d.allowOthers,
   needsApproval: d.needsApproval,
@@ -113,6 +115,7 @@ export const settings = (d: Read) => ({
   hours: d.hours,
   reminders: remindersToSave(d.reminders),
   reminderNote: d.reminderNote || null,
+  emails: withSince(d.emails, had),
   locationType: d.locationType,
   // Zoom and Google Meet make a link per booking, not a fixed one.
   locationDetail: makesOwnLink(d.locationType) ? null : d.locationDetail || null,
@@ -126,7 +129,7 @@ export const settings = (d: Read) => ({
 const names = getTableColumns(bookingPagesTable)
 
 /** The same, for Supabase, which goes by the names in the database. */
-export const columns = (d: Read) => byColumn(settings(d))
+export const columns = (d: Read, had?: readonly AutoEmail[]) => byColumn(settings(d, had))
 export const byColumn = (settings: object) => Object.fromEntries(Object.entries(settings).map(([k, v]) => [names[k as keyof typeof names].name, v]))
 
 const hostSchema = z.object({
@@ -201,11 +204,11 @@ export async function saveHosts(supabase: Awaited<ReturnType<typeof createClient
  * keeps working as it is. Turning on one that exists already can turn another off (`swap`, D-130); a new one
  * is made turned off instead.
  */
-export async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string, host?: ChosenHosts): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
+export async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string; emails?: { id: string }[] }, pageId?: string, host?: ChosenHosts): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
   const { limits, personal } = await workspacePlan(businessId)
   if (limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
-    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
+    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, emails: bookingPagesTable.emails, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
       .from(bookingPagesTable).where(and(eq(bookingPagesTable.id, pageId), eq(bookingPagesTable.businessId, businessId)))
     : []
   const errors: FieldErrors = {}
@@ -219,6 +222,7 @@ export async function planErrors({ business: { id: businessId }, membership }: W
   }
   // Nothing is sent on the free plan, so a copy can keep what it had.
   if (!limits.reminders && d.reminders && (remindersToSave(d.reminders)?.join() !== before?.reminders?.join() || d.reminderNote !== (before?.reminderNote ?? ''))) errors.reminders = upgradeMessage('reminders', personal)
+  if (!limits.reminders && d.emails?.some((e) => !before?.emails.some((had) => had.id === e.id))) errors.emails = upgradeMessage('emails', personal)
   const inTheWay = d.active && !before?.active ? await pagesInTheWay(businessId, pageId) : null
   const swap = before ? swapsWith(inTheWay, membership) : null
   return { errors, message: inTheWay && !swap ? upgradeMessage('bookingPages', personal) : undefined, swap }

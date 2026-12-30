@@ -51,7 +51,7 @@ describe('plans', () => {
     expect(upgradeMessage('people', false)).toBe('Adding people is part of Team. Get Team in Settings → Plan.')
     // Pro is for one person, so adding people is the one thing it can't do (D-133).
     expect(upgradeMessage('people', true)).toBe('A personal account is just for you. To add people, upgrade it to Team in Settings → Plan.')
-    for (const feature of ['bookingPages', 'severalLengths', 'reminders', 'zoom', 'brandColor', 'clientLinks'] as const) {
+    for (const feature of ['bookingPages', 'severalLengths', 'reminders', 'emails', 'templates', 'zoom', 'brandColor', 'clientLinks'] as const) {
       expect(upgradeMessage(feature, true)).not.toMatch(/Team/)
       expect(upgradeMessage(feature, false)).not.toMatch(/Pro\b/)
     }

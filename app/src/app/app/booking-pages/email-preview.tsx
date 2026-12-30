@@ -1,37 +1,39 @@
 'use client'
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import { Send } from 'lucide-react'
 import { FormMessage } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Hint } from '@/components/ui/field'
-import { SAMPLE_GUEST, sampleReminder, type ReminderSample, type SenderLook } from '@/lib/booking/reminder-sample'
+import { isFollowUp, type AutoEmail } from '@/lib/booking/auto-emails'
+import { SAMPLE_GUEST, sampleAutomatic, sampleReminder, type ReminderSample, type SenderLook } from '@/lib/booking/reminder-sample'
 import { inTheme } from '@/lib/email/layout'
-import { sendTestReminder } from './actions'
+import { sendTestEmail } from './actions'
 
-/** The reminder guests will get, as it's typed (D-141), and a way to have it land in your own inbox. */
-export function ReminderPreview({ look, sample }: { look: SenderLook; sample: ReminderSample }) {
+/** The email guests will get, as it's typed (D-141), and a way to have it land in your own inbox. `email` is for one that isn't a reminder (D-158). */
+export function EmailPreview({ look, sample, email: own }: { look: SenderLook; sample: ReminderSample; email?: Pick<AutoEmail, 'on' | 'subject' | 'body' | 'again'> }) {
   const [now] = useState(() => new Date())
-  const shown = useDeferredValue(sample)
-  const email = useMemo(() => sampleReminder(look, shown, { now, manageUrl: '#' }), [look, shown, now])
+  const heading = useId()
+  const [shown, shownOwn] = [useDeferredValue(sample), useDeferredValue(own)]
+  const email = useMemo(() => (shownOwn ? sampleAutomatic(look, shown, shownOwn, { now, manageUrl: '#' }) : sampleReminder(look, shown, { now, manageUrl: '#' })), [look, shown, shownOwn, now])
   const [sent, setSent] = useState<{ ok?: boolean; message?: string }>({})
   const [sending, start] = useTransition()
   const send = () => start(async () => {
     setSent({})
-    setSent(await sendTestReminder(sample).catch(() => ({ message: 'We couldn’t send it. Check your connection, then try again.' })))
+    setSent(await sendTestEmail(sample, own && { on: own.on, subject: own.subject, body: own.body, again: own.again }).catch(() => ({ message: 'We couldn’t send it. Check your connection, then try again.' })))
   })
   return (
-    <section aria-labelledby="reminder-preview" className="grid grid-cols-1 gap-2.5">
+    <section aria-labelledby={heading} className="grid grid-cols-1 gap-2.5">
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h3 id="reminder-preview" className="text-sm leading-none font-medium">What guests get</h3>
+        <h3 id={heading} className="text-sm leading-none font-medium">What guests get</h3>
         <Button type="button" variant="outline" size="sm" disabled={sending} onClick={send}><Send aria-hidden="true" /> {sending ? 'Sending…' : 'Send me a test'}</Button>
       </div>
       <FormMessage state={sent} />
       <div className="overflow-hidden rounded-lg border">
         <p className="bg-muted/50 border-b px-4 py-2.5 text-sm break-words"><span className="text-muted-foreground">Subject:</span> {email.subject}</p>
-        <EmailFrame html={email.html} title="Reminder email preview" />
+        <EmailFrame html={email.html} title="Email preview" />
       </div>
-      <Hint>{SAMPLE_GUEST} and the time are made up. The rest is what your guests see.</Hint>
+      <Hint>{SAMPLE_GUEST}{own && isFollowUp(own.on) ? ' is' : ' and the time are'} made up. The rest is what your guests see.</Hint>
     </section>
   )
 }

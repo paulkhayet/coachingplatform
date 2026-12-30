@@ -5,7 +5,7 @@ import { deleteTemplate, giveTemplates, personSlug, saveTemplate, type TemplateI
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 const SETTINGS: TemplateSettings = {
-  title: 'Intro call', description: null, durationMinutes: 30, lengths: [], priceCents: null, refundCutoffHours: 24, places: null, hours: null, reminders: null, reminderNote: null,
+  title: 'Intro call', description: null, durationMinutes: 30, lengths: [], priceCents: null, refundCutoffHours: 24, places: null, hours: null, reminders: null, reminderNote: null, emails: [],
   locationType: 'phone', locationDetail: 'I’ll call you.', minNoticeMinutes: 240, windowDays: 30, bufferBeforeMinutes: 0, bufferAfterMinutes: 0, maxPerDay: null, askNotes: true, allowOthers: false, needsApproval: false, unlisted: false, questions: [],
 }
 

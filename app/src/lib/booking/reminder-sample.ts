@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { zonedParts, zonedTime } from '@/lib/zoned-time'
-import { guestReminder, type EmailMessage } from './emails'
+import { EMAIL_MOMENTS, MAX_BODY, MAX_SUBJECT } from './auto-emails'
+import { automaticEmail, guestReminder, type CallDetails, type EmailMessage } from './emails'
 import { cancelOnlyFor, guestMeetingDetail } from './meeting'
 import { MAX_REMINDER_NOTE } from './reminders'
 import { LOCATION_TYPES } from './schemas'
@@ -60,9 +61,14 @@ function paidLine(price: string) {
   return `${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 }).format(amount)} paid`
 }
 
-export function sampleReminder(look: SenderLook, s: ReminderSample, { now = new Date(), manageUrl, test = false }: { now?: Date; /** Where its button goes. */ manageUrl: string; /** To be sent, so it says it's a test. */ test?: boolean }): EmailMessage {
+interface SampleOptions { now?: Date; /** Where its button goes. */ manageUrl: string; /** To be sent, so it says it's a test. */ test?: boolean }
+
+const TEST = 'This is a test you sent yourself, so its links don’t lead to a real booking.'
+const asTest = (email: EmailMessage): EmailMessage => ({ ...email, subject: `Test: ${email.subject}` })
+
+function sampleCall(look: SenderLook, s: ReminderSample, { now = new Date(), manageUrl }: SampleOptions): CallDetails {
   const start = sampleStart(now, look.timeZone)
-  const email = guestReminder({
+  return {
     ...look,
     title: s.title,
     hostName: s.hosts,
@@ -74,6 +80,18 @@ export function sampleReminder(look: SenderLook, s: ReminderSample, { now = new 
     manageUrl,
     cancelOnly: cancelOnlyFor({ sessionId: s.group ? 'sample' : null, needsApproval: s.needsApproval }),
     paymentLine: paidLine(s.price),
-  }, s.note, test ? 'This is a test you sent yourself, so its links don’t lead to a real booking.' : undefined)
-  return test ? { ...email, subject: `Test: ${email.subject}` } : email
+  }
+}
+
+export function sampleReminder(look: SenderLook, s: ReminderSample, o: SampleOptions): EmailMessage {
+  const email = guestReminder(sampleCall(look, s, o), s.note, o.test ? TEST : undefined)
+  return o.test ? asTest(email) : email
+}
+
+export const sampleEmailSchema = z.object({ on: z.enum(EMAIL_MOMENTS.map((m) => m.value)), subject: z.string().max(MAX_SUBJECT), body: z.string().max(MAX_BODY), again: z.boolean() })
+
+/** One of the emails an event type sends by itself (D-158). */
+export function sampleAutomatic(look: SenderLook, s: ReminderSample, email: z.infer<typeof sampleEmailSchema>, o: SampleOptions): EmailMessage {
+  const { headers: _headers, ...message } = automaticEmail(sampleCall(look, s, o), { ...email, subject: email.subject.trim() || 'No subject yet' }, { book: o.manageUrl, stop: { url: o.manageUrl, post: '' } }, o.test ? TEST : undefined)
+  return o.test ? asTest(message) : message
 }

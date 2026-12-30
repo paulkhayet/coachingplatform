@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { adminDb } from '@/db/server'
 import { bookings } from '@/db/schema'
 import { ANSWERED, NO_PAYMENTS, NOTE_TOO_LONG, noteFrom } from '@/lib/booking/answers'
-import { ANYONE_ELSE, acceptRequest, cancelBooking, closeRequest, rescheduleBooking } from '@/lib/booking/server'
+import { ANYONE_ELSE, acceptRequest, cancelBooking, closeRequest, rescheduleBooking, setNoShow } from '@/lib/booking/server'
 import { allow } from '@/lib/rate-limit'
 import { canAssignHosts, canChangeBooking } from '@/lib/roles'
 import { requireWorkspace } from '@/lib/workspace'
@@ -94,4 +94,12 @@ export async function moveAsHost(id: string, _prev: HostChangeState, formData: F
   }
   revalidatePath('/app/bookings')
   redirect(`/app/bookings/${id}?done=${to.data ? 'given' : 'moved'}`)
+}
+
+/** The same people say whether a guest came (D-158). It can send the event type's own email about it, so it can be taken back. */
+export async function markNoShow(id: string, noShow: boolean): Promise<{ message: string } | undefined> {
+  const b = await bookingToChange(id)
+  if (!b?.allowed) return { message: 'Only its host, an owner or an administrator can change this.' }
+  if (!(await setNoShow(id, noShow))) return { message: 'This can’t be changed now. Refresh the page.' }
+  revalidatePath('/app/bookings', 'layout')
 }
