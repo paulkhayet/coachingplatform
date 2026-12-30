@@ -1,4 +1,16 @@
 {
+  "book-for-a-guest": {
+    "width": 620,
+    "height": 706
+  },
+  "bookings-week": {
+    "width": 900,
+    "height": 664
+  },
+  "contact": {
+    "width": 696,
+    "height": 624
+  },
   "days-off": {
     "width": 820,
     "height": 305

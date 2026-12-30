@@ -185,7 +185,7 @@ How many places are left at each time, and never who else is coming. Each of the
 
 ## What you see
 
-One session in **Bookings**, with everyone who’s coming in it. You can move or cancel the whole session, and everyone hears about it, or cancel one person’s place.
+One session in **Bookings**, with everyone who’s coming in it. You can cancel the whole session, and everyone hears about it, or cancel one person’s place. A session can’t be moved: cancel it, and guests can book another.
 
 ## Or let one guest bring others
 
