@@ -6,7 +6,7 @@ import { workspacePlan } from '@/lib/billing/server'
 import { TEAM } from '@/lib/billing/plans'
 import { formatCents } from '@/lib/booking/policy'
 import { PLAN_PATH } from '@/lib/settings-paths'
-import { ChevronRight, Mail, Plus } from 'lucide-react'
+import { ChevronRight, CircleAlert, Mail, Plus } from 'lucide-react'
 import { Dots } from '@/components/booking/booking-list'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -22,6 +22,7 @@ import type { MemberRole } from '@/db/schema'
 import { freeTimes, upcomingByMember } from '@/lib/booking/server'
 import { timeRange } from '@/lib/booking/when'
 import { zonedParts, zonedTime } from '@/lib/slots'
+import { TO_DO, setupLeft, type ToDo } from '@/lib/team/setup'
 import { InvitationActions, InviteForm, LeaveBusiness, RemoveMemberButton } from './forms'
 import { coachOptions } from '../booking-pages/hosts'
 
@@ -50,6 +51,8 @@ export default async function TeamPage() {
     : { data: [] }
   // For choosing what happens to someone's bookings when they're removed (D-094).
   const [upcoming, hosts] = isOwner ? await Promise.all([upcomingByMember(business.id), coachOptions(business.id)]) : [new Map<string, number>(), []]
+  // Who can't be booked properly yet (D-153).
+  const left = canAssignHosts(membership.role) ? await setupLeft(business.id) : new Map<string, ToDo[]>()
   const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: business.timezone })
   const active = members.filter((m) => m.status === 'active').length
   // An open invitation holds a seat, as checkCanInvite counts it.
@@ -61,7 +64,7 @@ export default async function TeamPage() {
         Everyone with access to {business.name}.{isOwner ? ' Anyone you invite who already uses schedulefa.st keeps one account for everything.' : ''}
       </PageHeader>
       <section className="grid grid-cols-1 gap-2" aria-labelledby="people">
-        <h2 id="people" className="text-sm font-semibold">{members.length} {members.length === 1 ? 'member' : 'members'}{held > 0 && <span className="text-muted-foreground font-normal">, {held} invited</span>}</h2>
+        <h2 id="people" className="text-sm font-semibold">{members.length} {members.length === 1 ? 'member' : 'members'}{held > 0 && <span className="text-muted-foreground font-normal">, {held} invited</span>}{left.size > 0 && <span className="text-muted-foreground font-normal">, {left.size} not set up yet</span>}</h2>
         <ul className="bg-card divide-y rounded-xl border shadow-xs">
           {members.map((m) => {
             const p = byId.get(m.user_id)
@@ -74,6 +77,7 @@ export default async function TeamPage() {
                     <p className="font-medium break-words">{name}{m.user_id === user.id && <span className="text-muted-foreground font-normal"> (you)</span>}</p>
                     <p className="text-muted-foreground truncate">{p?.email}</p>
                     <Dots>{[roleLabel[m.role], m.title?.toLowerCase() !== roleLabel[m.role].toLowerCase() && m.title, m.role !== 'coach' && m.coaches && 'Takes calls too', ...groups.filter((g) => g.people.includes(m.id)).map((g) => g.name)]}</Dots>
+                    {left.has(m.id) && <p className="mt-1 flex items-start gap-1.5"><CircleAlert aria-hidden="true" className="text-warning mt-0.5 size-4 shrink-0" /> <span>Still to do: {left.get(m.id)!.map((t) => TO_DO[t]).join(' and ')}</span></p>}
                   </div>
                 </div>
                 {m.status !== 'active' && <Badge variant="outline" className="capitalize">{m.status}</Badge>}
