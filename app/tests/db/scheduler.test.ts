@@ -1650,6 +1650,28 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect((await timesToBook((await pub()).page, undefined, now)).starts.map((d) => d.toISOString())).not.toContain('2031-06-02T11:00:00.000Z')
     })
 
+    it('can go outside the usual hours, but never on top of something else (D-163)', async () => {
+      const anyTime = async (at: string, email?: string) => bookCall(await pub(), input(at, email), { answers: [], addedBy: { userId: hana.id, anyHours: true } }, now)
+      const free = async (any: boolean) => (await timesToBook((await pub()).page, undefined, now, any)).starts.map((d) => d.toISOString())
+      // Monday at 9 PM and Sunday, for someone who works weekdays 9 to 5, and takes Wednesday evening off.
+      const [evening, sunday, off] = ['2031-06-02T21:00:00.000Z', '2031-06-08T03:30:00.000Z', '2031-06-04T20:00:00.000Z']
+      await sql`INSERT INTO public.availability_time_off (user_id, starts_at, ends_at) VALUES (${hana.id}, '2031-06-04T19:10:00Z', '2031-06-04T22:00:00Z')`
+      expect((await free(false)).filter((s) => [evening, sunday, off].includes(s))).toEqual([])
+      expect((await free(true)).filter((s) => [evening, sunday, off].includes(s))).toEqual([evening, sunday])
+      // All the usual ones too, and on the hour or half past.
+      const all = new Set(await free(true))
+      expect((await free(false)).filter((s) => !all.has(s))).toEqual([])
+      expect([...all].filter((s) => !/:[03]0:00/.test(s))).toEqual([])
+      // Only when asked.
+      expect(await add(evening)).toEqual({ ok: false, reason: 'taken' })
+      expect(await anyTime(off)).toEqual({ ok: false, reason: 'taken' })
+      const both = await Promise.all([anyTime(evening, 'a@example.com'), anyTime(evening, 'b@example.com')])
+      expect(both.filter((r) => r.ok)).toHaveLength(1)
+      expect(await free(true)).not.toContain(evening)
+      expect(await anyTime('2031-06-01T21:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+      await sql`DELETE FROM public.availability_time_off WHERE user_id = ${hana.id}`
+    })
+
     it('lets only one of two people booking the same time at once have it', async () => {
       const both = await Promise.all([add('2031-06-03T10:00:00Z', 'a@example.com'), add('2031-06-03T10:00:00Z', 'b@example.com')])
       expect(both.filter((r) => r.ok)).toHaveLength(1)

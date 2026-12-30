@@ -31,7 +31,7 @@ const Links = ({ label, options }: { label: string; options: Option[] }) => (
 export default async function AddBookingPage({ searchParams }: { searchParams: Promise<{ type?: string; length?: string; host?: string }> }) {
   const { business, membership } = await requireWorkspace()
   const params = await searchParams
-  const { types, type, lengths, length, host, page, askPhone, times, tz } = await bookingChoices(business, membership, { type: params.type, minutes: Number(params.length), host: params.host })
+  const { types, type, lengths, length, host, page, askPhone, times, others, tz } = await bookingChoices(business, membership, { type: params.type, minutes: Number(params.length), host: params.host })
   const href = (o: { type?: string; length?: number; host?: string }) => {
     const q = new URLSearchParams(Object.entries({ type: type?.id, length: lengths.length > 1 ? length?.minutes : undefined, host: type?.host ? undefined : host, ...o }).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])))
     return `/app/bookings/new?${q}`
@@ -61,7 +61,7 @@ export default async function AddBookingPage({ searchParams }: { searchParams: P
                 <p className="text-sm font-medium">Time</p>
                 <p className="text-muted-foreground text-sm">Any free time in the next {MAX_LOOKAHEAD_DAYS} days. Your minimum notice and daily limit don’t apply here.</p>
               </div>
-              <AddBookingForm key={href({})} starts={times.starts.map((s) => s.toISOString())} calendarUnavailable={times.calendarUnavailable} tz={tz!} askPhone={askPhone}
+              <AddBookingForm key={href({})} starts={times.starts.map((s) => s.toISOString())} others={typeof others === 'string' ? others : others.map((s) => s.toISOString())} calendarUnavailable={times.calendarUnavailable} tz={tz!} askPhone={askPhone}
                 price={length.priceCents === null ? undefined : formatCents(length.priceCents)} action={addBooking.bind(null, { type: type.id, minutes: length.minutes, host })} />
             </>}
           </CardContent>

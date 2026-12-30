@@ -177,6 +177,12 @@ export function hoursForBusiness(opts: {
   return opts.openingHours ? intersect(mine, openIntervals(opts.openingHours, opts.businessTimezone, opts.from, opts.to)) : mine
 }
 
+/** All of the time between `from` and `to`, starting from midnight so that starts still fall on the hour: for a host who books outside their hours (D-163). */
+export function roundTheClock(timeZone: string, from: Date, to: Date): Interval[] {
+  const { year, month, day } = zonedParts(from, timeZone)
+  return [{ start: zonedTime(year, month, day, 0, timeZone), end: to }]
+}
+
 export interface SlotOptions {
   /** Appointment length. */
   durationMinutes: number

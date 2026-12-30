@@ -135,7 +135,7 @@ function BookForGuest({ spot, timeZone, onClose }: { spot: Spot; timeZone: strin
             {type && offer && <>
               {offer.lengths.length > 1 && <Choices label="Length">{offer.lengths.map((n) => chip(`${n} minutes`, n === offer.minutes, { ...wanted, minutes: n }))}</Choices>}
               {offer.hosts.length > 0 && <Choices label="Host">{[{ id: undefined, name: 'Whoever’s free' }, ...offer.hosts].map((p) => chip(p.name, p.id === offer.host, { ...wanted, host: p.id }))}</Choices>}
-              <AddBookingForm spot={spot} starts={offer.starts} calendarUnavailable={offer.calendarUnavailable} tz={offer.tz} askPhone={offer.askPhone} price={offer.price}
+              <AddBookingForm spot={spot} starts={offer.starts} others={offer.others} calendarUnavailable={offer.calendarUnavailable} tz={offer.tz} askPhone={offer.askPhone} price={offer.price}
                 action={addBooking.bind(null, { type: type.id, minutes: offer.minutes, host: offer.host, stay: true })} onBooked={setBooked} onTaken={() => load(wanted)} />
             </>}
           </div>

@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
+import { upgradeMessage } from '@/lib/billing/plans'
+import { workspacePlan } from '@/lib/billing/server'
 import { mayCall } from '@/lib/booking/hosting'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { formatCents } from '@/lib/booking/policy'
@@ -25,24 +27,27 @@ export interface AddBookingState {
   booked?: { id: string; title: string; name: string; start: string }
 }
 
+/** Free times outside the usual hours (D-163), or the name of the plan that adds them. */
+export type OtherTimes = string[] | string
+
 /** What the calendar's popup needs to know (D-127). */
 export interface BookingChoices {
   types: { id: string; title: string }[]
   type?: { id: string; title: string }
   /** Missing when nobody can host the event type right now. */
-  offer?: { minutes: number; lengths: number[]; hosts: { id: string; name: string }[]; host?: string; starts: string[]; calendarUnavailable: boolean; tz: string; askPhone: boolean; price?: string }
+  offer?: { minutes: number; lengths: number[]; hosts: { id: string; name: string }[]; host?: string; starts: string[]; others: OtherTimes; calendarUnavailable: boolean; tz: string; askPhone: boolean; price?: string }
 }
 
 const wantedSchema = z.object({ type: z.string().optional(), minutes: z.number().optional(), host: z.string().optional() })
 
 export async function loadBookingChoices(wanted: Wanted): Promise<BookingChoices> {
   const { business, membership } = await requireWorkspace()
-  const { types, type, lengths, length, host, page, askPhone, times, tz } = await bookingChoices(business, membership, wantedSchema.parse(wanted), { startWithFirst: true })
+  const { types, type, lengths, length, host, page, askPhone, times, others, tz } = await bookingChoices(business, membership, wantedSchema.parse(wanted), { startWithFirst: true })
   return {
     types: types.map(({ id, title }) => ({ id, title })),
     type: type && { id: type.id, title: type.title },
     offer: type && page && times ? {
-      minutes: length.minutes, lengths: lengths.map((o) => o.minutes), hosts: type.choose, host, starts: times.starts.map((s) => s.toISOString()), calendarUnavailable: times.calendarUnavailable,
+      minutes: length.minutes, lengths: lengths.map((o) => o.minutes), hosts: type.choose, host, starts: times.starts.map((s) => s.toISOString()), others: typeof others === 'string' ? others : others.map((s) => s.toISOString()), calendarUnavailable: times.calendarUnavailable,
       tz: tz!, askPhone, price: length.priceCents === null ? undefined : formatCents(length.priceCents),
     } : undefined,
   }
@@ -70,12 +75,15 @@ export async function addBooking(chosen: { type: string; minutes: number; host?:
   const errors = parsed.success ? {} : fieldErrors(parsed.error)
   if (byPhone && !values.phone.trim()) errors.phone = 'Enter the number to call'
   if (!parsed.success || errors.phone) return { errors, values }
+  const anyHours = text('anyHours') === '1'
+  const { limits, personal } = await workspacePlan(business.id)
+  if (anyHours && !limits.anyHours) return { message: upgradeMessage('anyHours', personal), values }
   if (!(await allow('addedPerPerson', user.id))) return { message: 'You’ve booked a lot of guests today. Please try again tomorrow, or send them your booking link.', values }
   if (!(await allow('bookingsPerEmail', parsed.data.email))) return { message: 'That email address has had a lot of bookings today. Please try again tomorrow.', values }
 
   let result: BookResult
   try {
-    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, { ...parsed.data, notes: '', timezone: '', website: '' }, { answers: [], addedBy: { userId: user.id, host } })
+    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, { ...parsed.data, notes: '', timezone: '', website: '' }, { answers: [], addedBy: { userId: user.id, host, anyHours } })
   } catch (error) {
     report('Booking for a guest failed', error)
     return { message: 'Something went wrong, and nothing was booked. Please try again.', values }

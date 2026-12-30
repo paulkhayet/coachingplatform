@@ -7,6 +7,7 @@ import { Calendar, CalendarDayButton } from '@/components/ui/calendar'
 import { placesLeft } from '@/lib/booking/group'
 import { groupByDay } from '@/lib/booking/schemas'
 import { cn } from '@/lib/utils'
+import { zonedParts } from '@/lib/zoned-time'
 import { bringIntoView } from './bring-into-view'
 
 /** "2026-11-09" for a calendar day as react-day-picker hands it over (midnight, browser-local). */
@@ -21,9 +22,11 @@ const keyToDate = (key: string) => {
  * A month with its open days picked out, and the chosen day's times: beside it where there's room, and under it
  * where there isn't. Guests book with it, and everyone moves bookings with it.
  */
-export function SlotPicker({ starts, tz, day, onDay, onPick, left, empty = 'No open times in this time zone.', under }: {
+export function SlotPicker({ starts, outside, tz, day, onDay, onPick, left, empty = 'No open times in this time zone.', under }: {
   /** Open start times, as ISO text. */
   starts: string[]
+  /** The ones outside the usual hours (D-163), which look quieter. The day's times then open around the usual ones. */
+  outside?: Set<string>
   tz: string
   /** The chosen day, like "2026-11-09". The parent keeps it, so it's still there after coming back. */
   day: string | null
@@ -47,6 +50,22 @@ export function SlotPicker({ starts, tz, day, onDay, onPick, left, empty = 'No o
   useEffect(() => {
     if (day && !days.has(day)) onDay(null)
   }, [day, days, onDay])
+
+  // A day round the clock starts at midnight, which is rarely what anyone wants: open the list where the usual times
+  // start, or in the morning. It only scrolls where it's beside the month.
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!outside) return
+    // Once it's laid out: until then it's still three across.
+    const frame = requestAnimationFrame(() => {
+      const list = listRef.current
+      if (!list) return
+      const times = [...list.querySelectorAll<HTMLElement>('[data-start]')]
+      const first = times.find((b) => !outside.has(b.dataset.start!)) ?? times.find((b) => zonedParts(new Date(b.dataset.start!), tz).hour >= 8)
+      if (first) list.scrollTop += first.getBoundingClientRect().top - list.getBoundingClientRect().top - 4
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [day, outside, tz])
 
   const longDay = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric' })
   const time = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' })
@@ -86,10 +105,11 @@ export function SlotPicker({ starts, tz, day, onDay, onPick, left, empty = 'No o
           {times.length ? (
             <>
               <p className="flex min-h-(--row) items-center text-sm font-medium [--row:1.5rem] @xl:[--row:2.75rem]">{longDay.format(new Date(times[0]))}</p>
-              <div key={day} className="animate-in fade-in grid grid-cols-3 gap-2 duration-150 @xl:-m-1 @xl:max-h-[21rem] @xl:grid-cols-1 @xl:overflow-y-auto @xl:p-1">
+              <div key={day} ref={listRef} className="animate-in fade-in grid grid-cols-3 gap-2 duration-150 @xl:-m-1 @xl:max-h-[21rem] @xl:grid-cols-1 @xl:overflow-y-auto @xl:p-1">
                 {times.map((s) => (
-                  <Button key={s} type="button" variant="outline" className="border-primary/35 text-primary hover:border-primary hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary h-11 w-full flex-col gap-0 px-1 font-semibold shadow-none" onClick={() => onPick(s)}>
+                  <Button key={s} type="button" variant="outline" data-start={s} className={cn('border-primary/35 text-primary hover:border-primary hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary h-11 w-full flex-col gap-0 px-1 font-semibold shadow-none', outside?.has(s) && 'text-muted-foreground border-border border-dashed font-medium')} onClick={() => onPick(s)}>
                     {time.format(new Date(s))}
+                    {outside?.has(s) && <span className="sr-only">, outside the usual hours</span>}
                     {left && <span className="text-xs leading-tight font-normal">{placesLeft(left[s] ?? 0)}</span>}
                   </Button>
                 ))}

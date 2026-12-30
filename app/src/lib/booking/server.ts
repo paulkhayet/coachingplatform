@@ -37,7 +37,7 @@ import { senderMark } from '@/lib/sender-mark'
 import { isTimeZone } from '@/lib/time-zones'
 import { SLUG_PATTERN } from '@/lib/validation'
 import { daysNear, fullTimes, hasLimit, type Most } from './limits'
-import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, intersect, merge, parseDateHours, parseWeeklyHours, subtract, type Interval } from '@/lib/slots'
+import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, intersect, merge, parseDateHours, parseWeeklyHours, roundTheClock, subtract, type Interval } from '@/lib/slots'
 import { bookingEventId, busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
 import { getConnection } from '@/lib/google/server'
 import { getStripeAccount } from '@/lib/stripe/connect'
@@ -316,8 +316,9 @@ export type SlotsResult = { starts: Date[]; calendarUnavailable: boolean }
  * payment holds in every business they work with, plus Google Calendar busy times). `unknown` when their
  * calendar can't be read: an unknown time is never treated as free. `recent` accepts what Google said up to
  * a minute ago, for showing times to guests (D-079). `hours` are the event type's own, if it has any (D-103).
+ * `anyHours` is round the clock instead (D-163), when time off counts as something they're doing.
  */
-async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false, hours }: { ignoreBookingId?: string; recent?: boolean; hours?: WeeklyWindow[] | null } = {}): Promise<{ open: Interval[]; busy: Interval[]; userId: string; timezone: string; most: Most | null } | 'unknown' | null> {
+async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false, hours, anyHours = false }: { ignoreBookingId?: string; recent?: boolean; hours?: WeeklyWindow[] | null; anyHours?: boolean } = {}): Promise<{ open: Interval[]; busy: Interval[]; userId: string; timezone: string; most: Most | null } | 'unknown' | null> {
   const db = adminDb()
   const host = await hostContext(membershipId)
   if (!host) return null
@@ -355,6 +356,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
     }
   }
 
+  if (anyHours) return { open: roundTheClock(host.businessTimezone, open.from, open.to), busy: [...busy, ...timeOff], userId: host.userId, timezone: host.timezone, most: host.most }
   const openHours = hoursForBusiness({
     personTimezone: schedule.timezone,
     defaultHours: parseWeeklyHours(schedule.weeklyHours),
@@ -423,7 +425,7 @@ type PageStartOptions = { ignoreBookingId?: string; hosts?: string[]; recent?: b
 export async function availableStartsFor(page: PageToBook, lengths: number[], from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots[]> {
   const hosts = await hostsOf(page)
   const teams = opts.hosts ? [opts.hosts] : teamsOf(page, hosts)
-  const found = await teamStarts(page, lengths, teams, from, to, now, { ...opts, limit: page, hours: hoursOf(page, hosts) })
+  const found = await teamStarts(page, lengths, teams, from, to, now, { ...opts, limit: page, hours: hoursOf(page, hosts), anyHours: page.anyHours })
   return found.map((results) => {
     const starts = [...new Set(results.flatMap((r) => r.starts.map(Number)))].sort((a, b) => a - b).map((t) => new Date(t))
     return { starts, calendarUnavailable: starts.length === 0 && results.some((r) => r.calendarUnavailable), teams: results }
@@ -436,10 +438,10 @@ const freeTeams = ({ teams }: HostSlots, start: Date) => teams.filter((t) => t.s
 type SlotRules = Pick<BookingPage, 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>
 
 /** `limit` is the event type a guest is booking, whose limits apply along with its hosts' own (D-090, D-160). */
-type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: PageLimit; hours?: HoursOf }
+type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: PageLimit; hours?: HoursOf; anyHours?: boolean }
 
-/** An event type to find times for. With `byHost`, someone on the host's side is booking it, so nobody's limits apply (see hostRules). */
-type PageToBook = BookingPage & { byHost?: boolean }
+/** An event type to find times for. With `byHost`, someone on the host's side is booking it, so nobody's limits apply (see hostRules). With `anyHours`, neither do their hours (D-163). */
+type PageToBook = BookingPage & { byHost?: boolean; anyHours?: boolean }
 type PageLimit = Pick<PageToBook, 'id' | keyof Most | 'byHost'>
 
 /** An event type's own hours, or null when it uses its hosts' usual ones (D-103). Hours that can't be read are no hours: unknown isn't free. */
@@ -551,11 +553,11 @@ export async function freeTimes(membershipId: string, from: Date, to: Date, now 
 }
 
 /** An event type as its host's side books it for a guest (D-106): any free time, without the limits set for guests, and nothing to pay. */
-const hostRules = (page: BookingPage): PageToBook => ({ ...page, minNoticeMinutes: 0, windowDays: MAX_LOOKAHEAD_DAYS, bookableUntil: null, priceCents: null, byHost: true })
+const hostRules = (page: BookingPage, anyHours = false): PageToBook => ({ ...page, minNoticeMinutes: 0, windowDays: MAX_LOOKAHEAD_DAYS, bookableUntil: null, priceCents: null, byHost: true, anyHours })
 
-/** Times the host's side can book for a guest (D-106). `host` is who has to be free, on an event type people take in turn. */
-export async function timesToBook(page: BookingPage, host?: string, now = new Date()): Promise<SlotsResult> {
-  const rules = hostRules(page)
+/** Times the host's side can book for a guest (D-106). `host` is who has to be free, on an event type people take in turn. `anyHours` adds the ones outside their hours (D-163). */
+export async function timesToBook(page: BookingPage, host?: string, now = new Date(), anyHours = false): Promise<SlotsResult> {
+  const rules = hostRules(page, anyHours)
   const { from, to } = bookingWindow(rules, now)
   const found = await (page.places ? groupStarts : availableStarts)(rules, from, to, now, { hosts: host ? [host] : undefined, recent: true })
   return { starts: found.starts.filter((s) => s > now), calendarUnavailable: found.calendarUnavailable }
@@ -605,8 +607,8 @@ export interface GuestExtras {
   answers: BookingAnswer[]
   /** Email addresses of people they're bringing (D-101). */
   others?: string[]
-  /** Someone on the host's side is booking it for the guest (D-106). `host` is who has to take it, on an event type people take in turn. */
-  addedBy?: { userId: string; host?: string }
+  /** Someone on the host's side is booking it for the guest (D-106). `host` is who has to take it, on an event type people take in turn. `anyHours` when they chose a time outside the usual ones (D-163). */
+  addedBy?: { userId: string; host?: string; anyHours?: boolean }
   /** Who the guest chose to meet (D-150), where they can choose. */
   host?: string
   /** The client link they're booking with (D-137), whose page this is. */
@@ -735,7 +737,7 @@ async function takePlace(page: PageToBook & { places: number }, start: Date, now
  */
 export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras: GuestExtras, now = new Date()): Promise<BookResult> {
   const { addedBy, clientLinkId } = extras
-  const page = addedBy ? hostRules(pub.page) : pub.page
+  const page = addedBy ? hostRules(pub.page, addedBy.anyHours) : pub.page
   const chosen = addedBy ? addedBy.host : extras.host
   // Guests can only ask for someone the event type lets them choose.
   const person = page.guestPicks ? pub.hosts.find((h) => h.id === extras.host) : undefined

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookableStarts, formatClock, hoursForBusiness, merge, openIntervals, parseClock, parseDateHours, subtract, weekdayOf, weeklyHoursSchema, zonedTime } from './slots'
+import { bookableStarts, formatClock, hoursForBusiness, merge, openIntervals, parseClock, parseDateHours, roundTheClock, subtract, weekdayOf, weeklyHoursSchema, zonedTime } from './slots'
 
 const iso = (d: Date) => d.toISOString()
 const at = (s: string) => new Date(s)
@@ -232,5 +232,10 @@ describe('hours for one date (D-089)', () => {
   it('closes a date whose hours can’t be read, and knows real dates', () => {
     expect(openIntervals(weekdays9to5, NY, at('2026-11-09T05:00:00Z'), at('2026-11-10T05:00:00Z'), [], parseDateHours([{ date: '2026-11-09', hours: 'broken' }]))).toEqual([])
     expect(['2026-12-24', '2028-02-29', '2027-02-29', '2026-13-01', '', 'soon'].map(weekdayOf)).toEqual([4, 2, null, null, null, null])
+  })
+
+  it('goes round the clock from midnight where they are, so times still fall on the hour (D-163)', () => {
+    const [day] = roundTheClock('Asia/Kathmandu', at('2026-11-09T10:07:00Z'), at('2026-11-12T00:00:00Z'))
+    expect(day).toEqual({ start: at('2026-11-08T18:15:00Z'), end: at('2026-11-12T00:00:00Z') })
   })
 })

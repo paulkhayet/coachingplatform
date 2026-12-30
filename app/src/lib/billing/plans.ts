@@ -59,6 +59,8 @@ export interface PlanLimits {
   bookingLimits: boolean
   /** The host's own cancellation policy (D-161), and what guests see after booking (D-162). */
   guestExtras: boolean
+  /** Booking for a guest outside the usual hours (D-163). In them, it's on every plan. */
+  anyHours: boolean
   /** Event types where guests choose from several lengths (D-100). */
   severalLengths: boolean
   /** Links with a set number of sessions for one client (D-137). */
@@ -79,8 +81,8 @@ export const CLIENT_LINKS: boolean = false
 
 /** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
 export function planLimits(plan: PlanId, seats = 1): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, bookingLimits: false, guestExtras: false, severalLengths: false, clientLinks: false, analytics: false, hideBranding: false, brandColor: false }
-  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, bookingLimits: true, guestExtras: true, severalLengths: true, clientLinks: CLIENT_LINKS, analytics: true, hideBranding: true, brandColor: true }
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, bookingLimits: false, guestExtras: false, anyHours: false, severalLengths: false, clientLinks: false, analytics: false, hideBranding: false, brandColor: false }
+  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, bookingLimits: true, guestExtras: true, anyHours: true, severalLengths: true, clientLinks: CLIENT_LINKS, analytics: true, hideBranding: true, brandColor: true }
 }
 
 /** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
@@ -94,6 +96,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, reminders and follow-ups, when you choose' },
     { feature: 'A most bookings you’ll take', free: 'In a day', paid: 'In a day, a week or a month, for one event type or everything you do' },
     { feature: 'After guests book', free: 'Our confirmation page', paid: 'Your own page, or your links on ours' },
+    { feature: 'Booking for a guest yourself', free: 'In your usual hours', paid: 'Any time you’re free, in your usual hours or not' },
     { feature: 'Your own cancellation policy', free: 'No', paid: 'Yes, on booking pages and in emails' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     ...(CLIENT_LINKS ? [{ feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' }] : []),
@@ -111,6 +114,7 @@ const BLOCKED = {
   bookingLimits: ['Weekly and monthly limits are part of {plan}.', 'Leave them blank to save,'],
   afterBooking: ['Choosing what guests see after booking is part of {plan}.', 'Go back to our confirmation page to save,'],
   cancelPolicy: ['Your own cancellation policy is part of {plan}.', 'Leave it blank to save,'],
+  anyHours: ['Booking outside the usual hours is part of {plan}.', 'Choose one of the usual times,'],
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
   clientLinks: ['Client links are part of {plan}.', ''],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],

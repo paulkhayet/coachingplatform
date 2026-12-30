@@ -1,6 +1,8 @@
 import 'server-only'
 import { coachOptions, sharedHosts, type CoachOption } from '@/app/app/booking-pages/hosts'
 import type { MemberRole } from '@/db/schema'
+import { PRO, TEAM } from '@/lib/billing/plans'
+import { workspacePlan } from '@/lib/billing/server'
 import { mayCall } from '@/lib/booking/hosting'
 import { bookingOnBehalf } from '@/lib/booking/on-behalf'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
@@ -47,5 +49,13 @@ export async function bookingChoices(business: { id: string; slug: string }, me:
   const host = type?.host ?? type?.choose.find((p) => p.id === wanted.host)?.id
   const page = pub && pageForLength(pub.page, length)
   const askPhone = pub !== null && mayCall(pub.page, pub.hosts.filter((h) => !host || h.id === host))
-  return { types, type, lengths, length, host, page, askPhone, times: page && await timesToBook(page, host), tz: pub?.business.timezone }
+  // Reads each calendar once: what it said is kept for a minute.
+  const { limits, personal } = await workspacePlan(business.id)
+  const [times, any] = page ? await Promise.all([timesToBook(page, host), limits.anyHours ? timesToBook(page, host, undefined, true) : null]) : []
+  const usual = new Set(times?.starts.map(Number))
+  return {
+    types, type, lengths, length, host, page, askPhone, times, tz: pub?.business.timezone,
+    /** Free times outside the usual hours (D-163), or the plan that adds them. */
+    others: limits.anyHours ? any?.starts.filter((s) => !usual.has(s.getTime())) ?? [] : personal ? PRO.name : TEAM.name,
+  }
 }

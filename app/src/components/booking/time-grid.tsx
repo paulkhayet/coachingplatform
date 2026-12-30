@@ -36,11 +36,11 @@ export function SlotsLoading() {
 const SlotPicker = dynamic(() => import('./slot-picker').then((m) => m.SlotPicker), { loading: SlotsLoading })
 
 /** A month and the chosen day's times, opened on the first free day, counting from `from` ("2026-11-09") if there is one. Calls onPick with the chosen ISO start. */
-export function TimeGrid({ starts, tz, from, onPick }: { starts: string[]; tz: string; from?: string; onPick: (iso: string) => void }) {
+export function TimeGrid({ starts, outside, tz, from, onDay, onPick }: { starts: string[]; /** Which of them are outside the usual hours (D-163). */ outside?: Set<string>; tz: string; from?: string; onDay?: (day: string) => void; onPick: (iso: string) => void }) {
   const first = useMemo(() => {
     const days = [...groupByDay(starts, tz).keys()].sort()
     return days.find((d) => !from || d >= from) ?? days.at(-1) ?? null
   }, [starts, tz, from])
   const [day, setDay] = useState<string | null>(first)
-  return <SlotPicker starts={starts} tz={tz} day={day} onDay={(d) => setDay(d ?? first)} onPick={onPick} under={<p className="text-muted-foreground text-xs">Times are in {timeZoneLabel(tz)}.</p>} />
+  return <SlotPicker starts={starts} tz={tz} day={day} outside={outside} onDay={(d) => { setDay(d ?? first); if (d) onDay?.(d) }} onPick={onPick} under={<p className="text-muted-foreground text-xs">Times are in {timeZoneLabel(tz)}.</p>} />
 }
