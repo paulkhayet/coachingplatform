@@ -16,10 +16,10 @@ export type RoutingForm = typeof routingForms.$inferSelect
 
 export const formsOf = (businessId: string) => adminDb().select().from(routingForms).where(eq(routingForms.businessId, businessId)).orderBy(routingForms.name)
 
-export async function formOf(businessId: string, id: string) {
+export const formOf = cache(async (businessId: string, id: string) => {
   const [form] = await adminDb().select().from(routingForms).where(and(eq(routingForms.businessId, businessId), eq(routingForms.id, id)))
   return form ?? null
-}
+})
 
 /** An event type a form can send guests to. */
 export interface RouteTarget {

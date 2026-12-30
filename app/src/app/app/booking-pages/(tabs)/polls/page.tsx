@@ -8,19 +8,16 @@ import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { Fold, Folds } from '@/components/ui/fold'
-import { PageHeader } from '@/components/ui/page-header'
 import { UpgradeNotice } from '@/components/upgrade-notice'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { formatCents } from '@/lib/booking/policy'
 import { answersText, canText, tally } from '@/lib/booking/poll-votes'
 import { pollsFor, pollUrl } from '@/lib/booking/polls'
-import { canAssignHosts } from '@/lib/roles'
 import { requireWorkspace } from '@/lib/workspace'
-import { linksHostedBy } from '../client-links/access'
-import { hostLabels } from '../hosts'
-import { myZone } from '../one-off/zone'
-import { EventTypeTabs } from '../tabs'
+import { linksHostedBy } from '../../client-links/access'
+import { hostLabels } from '../../hosts'
+import { myZone } from '../../one-off/zone'
 
 export const metadata: Metadata = { title: 'Polls' }
 
@@ -35,14 +32,12 @@ export default async function PollsPage({ searchParams }: { searchParams: Promis
   const allowed = plan.limits.polls
   const open = all.filter((p) => !p.booking)
   const booked = all.filter((p) => p.booking).slice(0, MOST_BOOKED)
-  const add = allowed && <Button asChild><Link href="/app/booking-pages/polls/new"><Plus aria-hidden="true" /> New poll</Link></Button>
+  const add = allowed && <Button asChild variant="outline"><Link href="/app/booking-pages/polls/new"><Plus aria-hidden="true" /> New poll</Link></Button>
   const day = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   const now = new Date().toISOString()
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Polls" actions={open.length > 0 && add}>Find a time that suits several people, then book it.</PageHeader>
-      <EventTypeTabs current="polls" team={canAssignHosts(membership.role) && !personal && plan.plan === 'team'} />
       {gone && <Alert variant="success"><AlertDescription>The poll is gone, and its link no longer works.</AlertDescription></Alert>}
       {!allowed && (
         <UpgradeNotice title={`Meeting polls are part of ${personal ? PRO.name : TEAM.name}`} owner={membership.role === 'owner'} personal={personal}>

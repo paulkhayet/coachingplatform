@@ -46,11 +46,11 @@ function CodeForm({ id, before = BLANK, today, onDone }: { id: string | null; be
   )
 }
 
-export function NewCode({ today }: { today: string }) {
+export function NewCode({ today, quiet }: { today: string; /** On an empty list, under the main one. */ quiet?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button type="button" onClick={() => setOpen(true)}><Plus aria-hidden="true" /> New code</Button>
+      <Button type="button" variant={quiet ? 'outline' : 'default'} onClick={() => setOpen(true)}><Plus aria-hidden="true" /> New code</Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <div className="grid gap-1.5">

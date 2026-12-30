@@ -1,10 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound, redirect } from 'next/navigation'
-import { ExternalLink } from 'lucide-react'
-import { CopyButton } from '@/components/copy-button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { PageHeader } from '@/components/ui/page-header'
 import { bookingPath, embedCode } from '@/lib/booking/links'
 import { parseQuestions } from '@/lib/booking/questions'
 import { formOf, routeTargets } from '@/lib/booking/routing-forms'
@@ -15,7 +11,6 @@ import { EmbedCode } from '../../[id]/embed-code'
 import { putForm } from '../actions'
 import { brokenRoutes } from '../broken'
 import { DeleteForm, RoutingFormEditor } from '../editor'
-import { FormTabs } from './tabs'
 
 export const metadata: Metadata = { title: 'Routing form' }
 
@@ -29,9 +24,6 @@ export default async function RoutingFormPage({ params, searchParams }: { params
   const broken = brokenRoutes(form, targets)
   return (
     <div className="grid max-w-2xl grid-cols-1 gap-6">
-      <PageHeader title={form.name} back={{ href: '/app/booking-pages/forms', label: 'Routing forms' }}
-        actions={<><CopyButton text={`${siteUrl}${path}`} label="Copy link" describe={`Copy the link to ${form.name}`} /><Button asChild variant="outline" size="sm"><a href={path} target="_blank" rel="noreferrer">Try it <ExternalLink /></a></Button></>} />
-      <FormTabs id={id} current="setup" />
       {made && <Alert variant="success"><AlertDescription>Your form is ready. Share its link, or add it to your website.</AlertDescription></Alert>}
       {broken.length > 0 && <Alert variant="warning"><AlertDescription><ul className="grid gap-1">{broken.map((b) => <li key={b}>{b}</li>)}</ul></AlertDescription></Alert>}
       <RoutingFormEditor action={putForm.bind(null, id)} targets={targets} businessSlug={business.slug}

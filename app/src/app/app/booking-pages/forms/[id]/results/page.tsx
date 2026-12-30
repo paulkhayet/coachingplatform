@@ -5,7 +5,6 @@ import { ArrowRight, ChartColumn, Download } from 'lucide-react'
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
-import { PageHeader } from '@/components/ui/page-header'
 import { Segments } from '@/components/ui/segments'
 import { countText, RANGES, rateText, shareText, type Range } from '@/lib/booking/analytics-view'
 import { bookingPath } from '@/lib/booking/links'
@@ -13,7 +12,6 @@ import { formatAnswer } from '@/lib/booking/questions'
 import { answersOf, resultsOf, type Went } from '@/lib/booking/routing-results'
 import { siteUrl } from '@/lib/env'
 import { BarLine, number, Section, Stat } from '../../../../analytics/parts'
-import { FormTabs } from '../tabs'
 import { resultsScope } from './scope'
 
 export const metadata: Metadata = { title: 'Form results' }
@@ -32,9 +30,7 @@ export default async function FormResultsPage({ params, searchParams }: { params
   const query = range === '30d' ? '' : `?range=${range}`
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title={form.name} back={{ href: '/app/booking-pages/forms', label: 'Routing forms' }} />
       <div className="flex flex-wrap items-center gap-3">
-        <FormTabs id={id} current="results" />
         <Segments label="How far back" items={(Object.keys(RANGES) as Range[]).map((x) => ({ label: RANGES[x].label, href: `/app/booking-pages/forms/${id}/results${x === '30d' ? '' : `?range=${x}`}`, current: x === range }))} />
         {latest.length > 0 && <Button asChild variant="outline" className="ml-auto"><a href={`/app/booking-pages/forms/${id}/results/export${query}`} download><Download /> <span className="max-sm:sr-only">Download</span></a></Button>}
       </div>

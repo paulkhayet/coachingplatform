@@ -93,8 +93,8 @@ In [Webhooks](https://dashboard.stripe.com/webhooks), click **Create an event de
   - `checkout.session.expired`
   - `charge.refunded`
   - `invoice.paid`
-  - `invoice.voided` (add this one for invoices, D-174)
-  - `invoice.marked_uncollectible` (add this one too)
+  - `invoice.voided` (for invoices, D-174; added 2026-12-30)
+  - `invoice.marked_uncollectible` (added 2026-12-30)
   - `customer.subscription.created`
   - `customer.subscription.updated`
   - `customer.subscription.deleted`

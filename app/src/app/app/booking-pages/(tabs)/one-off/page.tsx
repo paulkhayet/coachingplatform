@@ -8,7 +8,6 @@ import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { Fold, Folds } from '@/components/ui/fold'
-import { PageHeader } from '@/components/ui/page-header'
 import { UpgradeNotice } from '@/components/upgrade-notice'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
@@ -16,13 +15,11 @@ import { bookedWith, clientLinksFor, clientLinkUrl } from '@/lib/booking/client-
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { openTimesText, parseOpenTimes } from '@/lib/booking/open-times'
 import { formatCents } from '@/lib/booking/policy'
-import { canAssignHosts } from '@/lib/roles'
 import { requireWorkspace } from '@/lib/workspace'
-import { linksHostedBy } from '../client-links/access'
-import { hostLabels } from '../hosts'
-import { EventTypeTabs } from '../tabs'
-import { OneOffMenu, TurnOnAgain } from './menu'
-import { myZone } from './zone'
+import { linksHostedBy } from '../../client-links/access'
+import { hostLabels } from '../../hosts'
+import { OneOffMenu, TurnOnAgain } from '../../one-off/menu'
+import { myZone } from '../../one-off/zone'
 
 export const metadata: Metadata = { title: 'One-off meetings' }
 
@@ -41,13 +38,11 @@ export default async function OneOffsPage({ searchParams }: { searchParams: Prom
   const isNew = waiting.find((l) => l.id === made)
   const newUrl = isNew && clientLinkUrl(isNew.id)
   const { oneOffs } = plan.limits
-  const add = oneOffs && <Button asChild><Link href="/app/booking-pages/one-off/new"><Plus aria-hidden="true" /> New one-off</Link></Button>
+  const add = oneOffs && <Button asChild variant="outline"><Link href="/app/booking-pages/one-off/new"><Plus aria-hidden="true" /> New one-off</Link></Button>
   const day = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="One-off meetings" actions={waiting.length > 0 && add}>A link for a single meeting. It stops working once someone books it.</PageHeader>
-      <EventTypeTabs current="one-off" team={canAssignHosts(membership.role) && !personal && plan.plan === 'team'} />
       {isNew && newUrl && (
         <Alert variant="success">
           <AlertDescription>

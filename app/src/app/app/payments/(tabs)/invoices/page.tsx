@@ -6,15 +6,13 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge, type Tone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
-import { PageHeader } from '@/components/ui/page-header'
 import { workspacePlan } from '@/lib/billing/server'
 import { checkOpenInvoices, invoicesFor, invoiceUrl, isOverdue, type Invoice } from '@/lib/booking/invoices'
 import { formatCents } from '@/lib/booking/money'
 import { stripeLivemode } from '@/lib/stripe/server'
-import { requireWorkspace } from '@/lib/workspace'
-import { NeedsStripe, PaymentsUpgrade } from '../notices'
-import { PaymentTabs } from '../tabs'
-import { InvoiceActions } from './invoice-actions'
+import { requirePayments } from '../../access'
+import { NeedsStripe, PaymentsUpgrade } from '../../notices'
+import { InvoiceActions } from '../../invoices/invoice-actions'
 
 export const metadata: Metadata = { title: 'Invoices' }
 
@@ -22,17 +20,15 @@ const badge = (i: Invoice): [Tone, string] => (i.status === 'paid' ? ['success',
 
 /** Bills for one person each, and which have been paid (D-174). */
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ sent?: string; made?: string }> }) {
-  const [{ business, membership }, { sent, made }] = await Promise.all([requireWorkspace(), searchParams])
+  const [{ business, membership }, { sent, made }] = await Promise.all([requirePayments(), searchParams])
   const { limits, personal } = await workspacePlan(business.id)
   await checkOpenInvoices(business.id)
   const invoices = await invoicesFor(business.id)
-  const add = limits.selling && <Button asChild><Link href="/app/payments/invoices/new"><Plus aria-hidden="true" /> New invoice</Link></Button>
+  const add = limits.selling && <Button asChild variant="outline"><Link href="/app/payments/invoices/new"><Plus aria-hidden="true" /> New invoice</Link></Button>
   const day = new Intl.DateTimeFormat('en-US', { timeZone: business.timezone, month: 'short', day: 'numeric', year: 'numeric' })
   const owed = invoices.filter((i) => i.status === 'open').reduce((sum, i) => sum + i.totalCents, 0)
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Invoices" actions={invoices.length > 0 && add}>Send someone a bill, and see when it’s paid.</PageHeader>
-      <PaymentTabs current="invoices" />
       {!limits.selling && <PaymentsUpgrade title="Invoices" owner={membership.role === 'owner'} personal={personal}>Say what someone owes you, and they get an email with a link to pay it.</PaymentsUpgrade>}
       {limits.selling && <NeedsStripe businessId={business.id}>You can’t send an invoice until you’ve connected Stripe.</NeedsStripe>}
       {invoices[0] && sent && <Alert variant="success" role="status"><AlertDescription>Sent to {invoices[0].clientEmail}. We’ll email you when it’s paid.</AlertDescription></Alert>}

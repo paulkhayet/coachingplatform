@@ -33,11 +33,11 @@ function LinkForm({ id, before = { title: '', price: '', description: '' }, onDo
   )
 }
 
-export function NewLink() {
+export function NewLink({ quiet }: { /** On an empty list, under the main one. */ quiet?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button type="button" onClick={() => setOpen(true)}><Plus aria-hidden="true" /> New payment link</Button>
+      <Button type="button" variant={quiet ? 'outline' : 'default'} onClick={() => setOpen(true)}><Plus aria-hidden="true" /> New payment link</Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <div className="grid gap-1.5">

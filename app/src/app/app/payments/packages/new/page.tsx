@@ -4,16 +4,16 @@ import { PageHeader } from '@/components/ui/page-header'
 import { workspacePlan } from '@/lib/billing/server'
 import { offersFor } from '@/lib/booking/offers'
 import { createClient } from '@/lib/supabase/server'
-import { requireWorkspace } from '@/lib/workspace'
 import { formSetup } from '@/app/app/booking-pages/client-links/setup'
 import { defaultsFrom, forClient, NEW_CLIENT_LINK, type PageRow } from '@/app/app/booking-pages/defaults'
+import { requirePayments } from '../../access'
 import { createPackage } from '../actions'
 import { PackageForm, type Start } from '../form'
 
 export const metadata: Metadata = { title: 'New package' }
 
 export default async function NewPackagePage() {
-  const workspace = await requireWorkspace()
+  const workspace = await requirePayments()
   const { business } = workspace
   // The list says what it takes.
   if (!(await workspacePlan(business.id)).limits.selling) redirect('/app/payments/packages')

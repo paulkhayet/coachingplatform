@@ -8,7 +8,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
-import { PageHeader } from '@/components/ui/page-header'
 import { UpgradeNotice } from '@/components/upgrade-notice'
 import { upgradeMessage } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
@@ -17,8 +16,7 @@ import { formsOf, routeTargets } from '@/lib/booking/routing-forms'
 import { siteUrl } from '@/lib/env'
 import { canAssignHosts } from '@/lib/roles'
 import { requireWorkspace } from '@/lib/workspace'
-import { EventTypeTabs } from '../tabs'
-import { brokenRoutes } from './broken'
+import { brokenRoutes } from '../../forms/broken'
 
 export const metadata: Metadata = { title: 'Routing forms' }
 
@@ -28,12 +26,10 @@ export default async function RoutingFormsPage({ searchParams }: { searchParams:
   if (business.kind === 'personal' || !canAssignHosts(membership.role)) redirect('/app/booking-pages')
   const [{ gone }, plan, forms, targets] = await Promise.all([searchParams, workspacePlan(business.id), formsOf(business.id), routeTargets(business.id)])
   const team = plan.plan === 'team'
-  const add = team && <Button asChild><Link href="/app/booking-pages/forms/new"><Plus /> New form</Link></Button>
+  const add = team && <Button asChild variant="outline"><Link href="/app/booking-pages/forms/new"><Plus /> New form</Link></Button>
   const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Event types" actions={forms.length > 0 && add}>Ask a few questions first, and send each guest to the right person.</PageHeader>
-      <EventTypeTabs current="forms" team />
       {gone && <Alert variant="success"><AlertDescription>The form is gone, and its link no longer works.</AlertDescription></Alert>}
       {!team && <UpgradeNotice title="Routing forms come with Team" owner={membership.role === 'owner'}>{upgradeMessage('routing', false)}</UpgradeNotice>}
       {forms.length === 0 ? team && (

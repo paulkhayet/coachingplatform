@@ -11,7 +11,6 @@ import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { Fold, Folds } from '@/components/ui/fold'
-import { PageHeader } from '@/components/ui/page-header'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { formatCents } from '@/lib/booking/policy'
@@ -21,12 +20,10 @@ import { describeHours, parseWeeklyHours } from '@/lib/slots'
 import { createClient } from '@/lib/supabase/server'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
-import { canAssignHosts } from '@/lib/roles'
-import { typeAccess } from './access'
-import { hostLabels } from './hosts'
-import { SwappedOff } from './limit-text'
-import { EventTypeTabs } from './tabs'
-import { PageMenu, RestoreButton, TurnOnButton } from './page-actions'
+import { typeAccess } from '../../access'
+import { hostLabels } from '../../hosts'
+import { SwappedOff } from '../../limit-text'
+import { PageMenu, RestoreButton, TurnOnButton } from '../../page-actions'
 
 export const metadata: Metadata = { title: 'Event types' }
 
@@ -104,7 +101,6 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const { business, membership } = await requireWorkspace()
   const personal = business.kind === 'personal'
   const plan = await workspacePlan(business.id)
-  const manager = canAssignHosts(membership.role)
   const supabase = await createClient()
   const [access, { data: all, error }, hostLabel, { archived: justArchived, swapped }] = await Promise.all([
     typeAccess({ business, membership }),
@@ -128,10 +124,6 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Event types" actions={<Button asChild><Link href="/app/booking-pages/new"><Plus /> New event type</Link></Button>}>
-        {manager && !personal ? 'What people can book with you or your team. Each one has its own link.' : 'What people can book with you. Each one has its own link.'}
-      </PageHeader>
-      <EventTypeTabs current="types" team={manager && !personal && plan.plan === 'team'} />
       {justOff && <SwappedOff off={justOff.title} on={activePages[0].title} />}
       {putAway && <Alert variant="success"><AlertDescription>“{putAway.title}” is archived, and its link no longer takes bookings. Bookings you already have aren’t affected.</AlertDescription></Alert>}
       {error ? (

@@ -4,23 +4,21 @@ import { Dots } from '@/components/booking/booking-list'
 import { CopyButton } from '@/components/copy-button'
 import { StatusBadge } from '@/components/ui/badge'
 import { Empty } from '@/components/ui/empty'
-import { PageHeader } from '@/components/ui/page-header'
 import { workspacePlan } from '@/lib/billing/server'
 import { codesFor } from '@/lib/booking/discount-codes'
 import { offText } from '@/lib/booking/discounts'
 import { lastDayText } from '@/lib/booking/sessions-left'
-import { requireWorkspace } from '@/lib/workspace'
 import { localDay } from '@/lib/zoned-time'
-import { NeedsStripe, PaymentsUpgrade } from '../notices'
-import { PaymentTabs } from '../tabs'
-import { CodeMenu, NewCode } from './code-form'
+import { requirePayments } from '../../access'
+import { NeedsStripe, PaymentsUpgrade } from '../../notices'
+import { CodeMenu, NewCode } from '../../codes/code-form'
 
 export const metadata: Metadata = { title: 'Discount codes' }
 
 const dollars = (cents: number) => (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100))
 
 export default async function CodesPage() {
-  const { business, membership } = await requireWorkspace()
+  const { business, membership } = await requirePayments()
   const [{ limits, personal }, codes] = await Promise.all([workspacePlan(business.id), codesFor(business.id)])
   const now = new Date()
   const today = localDay(now, business.timezone)
@@ -32,12 +30,10 @@ export default async function CodesPage() {
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Discount codes" actions={limits.selling && codes.length > 0 && <NewCode today={today} />}>Money off anything you charge for, with a code people type before they pay.</PageHeader>
-      <PaymentTabs current="codes" />
       {!limits.selling && <PaymentsUpgrade title="Discount codes" owner={membership.role === 'owner'} personal={personal}>Take a percentage or an amount off, until a day you choose or for the first few people.</PaymentsUpgrade>}
       {limits.selling && <NeedsStripe businessId={business.id}>You need Stripe to charge for anything, so codes have nothing to work on yet.</NeedsStripe>}
       {codes.length === 0 ? limits.selling && (
-        <Empty icon={TicketPercent} title="No discount codes yet" action={<NewCode today={today} />}>
+        <Empty icon={TicketPercent} title="No discount codes yet" action={<NewCode today={today} quiet />}>
           Thank a regular, or run an offer. You choose how much comes off, the last day, and how many times it can be used.
         </Empty>
       ) : (

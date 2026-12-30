@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { notFound } from 'next/navigation'
 import { ChevronRight, Plus, Ticket } from 'lucide-react'
 import { Dots } from '@/components/booking/booking-list'
 import { CopyButton } from '@/components/copy-button'
@@ -8,20 +9,17 @@ import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty } from '@/components/ui/empty'
 import { Fold, Folds } from '@/components/ui/fold'
-import { PageHeader } from '@/components/ui/page-header'
 import { UpgradeNotice } from '@/components/upgrade-notice'
-import { PRO, TEAM } from '@/lib/billing/plans'
+import { CLIENT_LINKS, PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { clientLinksFor, clientLinkUrl, isOver, lastDayOf, type ClientLink } from '@/lib/booking/client-links'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { formatCents } from '@/lib/booking/policy'
 import { leftText, sessionsText } from '@/lib/booking/sessions-left'
-import { canAssignHosts } from '@/lib/roles'
 import { requireWorkspace } from '@/lib/workspace'
-import { hostLabels } from '../hosts'
-import { EventTypeTabs } from '../tabs'
-import { linksHostedBy } from './access'
-import { ClientLinkMenu, TurnOnAgain } from './link-actions'
+import { hostLabels } from '../../hosts'
+import { linksHostedBy } from '../../client-links/access'
+import { ClientLinkMenu, TurnOnAgain } from '../../client-links/link-actions'
 
 export const metadata: Metadata = { title: 'Client links' }
 
@@ -33,6 +31,7 @@ const Details = ({ link }: { link: ClientLink }) => {
 
 /** Private links, each for one client (D-137). */
 export default async function ClientLinksPage({ searchParams }: { searchParams: Promise<{ made?: string; email?: string }> }) {
+  if (!CLIENT_LINKS) notFound()
   const { business, membership } = await requireWorkspace()
   const personal = business.kind === 'personal'
   const [{ made, email }, plan, links, hostLabel] = await Promise.all([searchParams, workspacePlan(business.id), clientLinksFor(business.id, linksHostedBy(membership)), hostLabels(business.id, membership.id)])
@@ -40,14 +39,10 @@ export default async function ClientLinksPage({ searchParams }: { searchParams: 
   const off = links.filter((l) => l.endedAt)
   const isNew = inUse.find((l) => l.id === made)
   const newUrl = isNew && clientLinkUrl(isNew.id)
-  const add = plan.limits.clientLinks && <Button asChild><Link href="/app/booking-pages/client-links/new"><Plus aria-hidden="true" /> New client link</Link></Button>
+  const add = plan.limits.clientLinks && <Button asChild variant="outline"><Link href="/app/booking-pages/client-links/new"><Plus aria-hidden="true" /> New client link</Link></Button>
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Client links" actions={inUse.length > 0 && add}>
-        A private link for one client, with its own settings and number of sessions.
-      </PageHeader>
-      <EventTypeTabs current="links" team={canAssignHosts(membership.role) && !personal && plan.plan === 'team'} />
       {isNew && newUrl && (
         <Alert variant={email === 'failed' ? 'warning' : 'success'}>
           <AlertDescription>
