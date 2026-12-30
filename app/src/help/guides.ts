@@ -11,7 +11,7 @@ import { otherWays } from './other-ways'
 import { payments } from './payments'
 import { teams } from './teams'
 
-// The help center (D-186). This one list makes its home page, side menu, search, previous and next, and the sitemap.
+// The documentation (D-186). This one list makes its home page, side menu, search, previous and next, and the sitemap.
 
 type YesOrNo = { [K in keyof PlanLimits]: PlanLimits[K] extends boolean ? K : never }[keyof PlanLimits]
 

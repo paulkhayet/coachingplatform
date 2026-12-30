@@ -15,7 +15,7 @@ import { SearchBox } from './search-box'
 /** With fewer headings than this, the page is short enough to see whole. */
 const LONG = 4
 
-/** One guide, in the help center's frame: where it is, what it says, and where to go next. `children` stand in for its words. */
+/** One guide, in the documentation's frame: where it is, what it says, and where to go next. `children` stand in for its words. */
 export function GuidePage({ name, children }: { name: string; children?: React.ReactNode }) {
   const guide = findGuide(name)!
   const headings = blocks(guide.body).flatMap((b) => (b.type === 'heading' && b.level === 2 ? [b] : []))
@@ -35,7 +35,7 @@ export function GuidePage({ name, children }: { name: string; children?: React.R
       </aside>
       <main id="main" className="min-w-0 max-w-2xl pt-7 lg:pt-0">
         <nav aria-label="Where you are" className="text-muted-foreground mb-4 flex flex-wrap items-center gap-1.5 text-sm">
-          <Link href={HELP_PATH} className="hover:text-foreground hover:underline">Help</Link>
+          <Link href={HELP_PATH} className="hover:text-foreground hover:underline">Documentation</Link>
           <ChevronRight aria-hidden="true" className="size-3.5" />
           <Link href={`${HELP_PATH}#${guide.section.id}`} className="hover:text-foreground hover:underline">{guide.section.title}</Link>
         </nav>

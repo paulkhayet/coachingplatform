@@ -1,4 +1,4 @@
-/** The help center (D-186). */
+/** The documentation (D-186). It was called Help at first, and Zoom and other people's links point here, so keep the address. */
 export const HELP_PATH = '/help'
 export const INTEGRATIONS_PATH = '/app/settings/integrations'
 /** Free or Pro for a personal account (D-083), Free or Team for a business (D-086). */

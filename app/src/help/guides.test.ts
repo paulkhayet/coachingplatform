@@ -55,7 +55,7 @@ const PUT_TOGETHER: Record<string, [file: string, ...pieces: string[]]> = {
   'Off, so guests can’t book it': ['app/app/booking-pages/(tabs)/(types)/page.tsx', "'Off'}, so guests can’t book it"],
 }
 
-describe('the help center (D-186)', () => {
+describe('the documentation (D-186)', () => {
   it('only names buttons, pages and settings the app has', () => {
     const words = wordsInTheApp()
     const missing = parts.filter((p) => p.type === 'screen')

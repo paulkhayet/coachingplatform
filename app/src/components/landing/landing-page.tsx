@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { BadgeCheck, CalendarClock, CalendarX2, Check, ChevronDown, FileDown, Globe, Link2, MailCheck, MessageCircle, Pointer, Scale, Sparkles, Undo2, UserRoundPlus, Users } from 'lucide-react'
 import { Mark } from '@/components/brand'
+import { DocsMenu } from '@/components/help/docs-menu'
 import { SiteHeader, homeWidth } from '@/components/site-frame'
 import { Button } from '@/components/ui/button'
 import { CLIENT_LINKS, FREE_FEE_PERCENT, PRO, TEAM } from '@/lib/billing/plans'
@@ -125,11 +126,12 @@ export function LandingPage() {
     <>
       <a href="#main" className="bg-primary text-primary-foreground fixed top-3 left-4 z-50 -translate-y-24 rounded-md px-4 py-2 text-sm font-medium focus:translate-y-0">Skip to content</a>
       <SiteHeader home href="#" className="bg-background/90 sticky top-0 z-20 border-b backdrop-blur-md">
-        <nav aria-label="Main navigation" className="flex items-center gap-0.5 sm:gap-1">
-          {[['Features', '#features'], ['How it works', '#how-it-works'], ['Pricing', '#pricing']].map(([label, href]) => (
-            <Button key={href} asChild variant="ghost" className="text-muted-foreground hover:text-foreground max-md:hidden md:max-lg:px-3"><a href={href}>{label}</a></Button>
+        <nav aria-label="Main navigation" className="relative flex items-center gap-0.5 sm:gap-1">
+          {/* A tablet has no room for all of them. How it works is in the footer too. */}
+          {[['Features', '#features', 'max-md:hidden'], ['How it works', '#how-it-works', 'max-lg:hidden'], ['Pricing', '#pricing', 'max-md:hidden']].map(([label, href, hidden]) => (
+            <Button key={href} asChild variant="ghost" className={cn('text-muted-foreground hover:text-foreground md:max-lg:px-3', hidden)}><a href={href}>{label}</a></Button>
           ))}
-          <Button asChild variant="ghost" className="text-muted-foreground hover:text-foreground max-md:hidden md:max-lg:px-3"><Link href={HELP_PATH}>Help</Link></Button>
+          <DocsMenu className="max-md:hidden" />
           <Button asChild variant="ghost" className="px-2.5 max-[22.4rem]:hidden sm:px-3 lg:px-4"><Link href="/sign-in">Sign in</Link></Button>
           <Button asChild className="max-md:h-10 max-md:px-3 max-[23rem]:px-2.5 md:ml-2 md:h-11 md:px-5"><Link href="/sign-up">Get your link</Link></Button>
         </nav>
@@ -272,7 +274,7 @@ export function LandingPage() {
             <a href="#teams" className={footerLink}>For teams</a>
             <a href="#pricing" className={footerLink}>Pricing</a>
             <a href="#questions" className={footerLink}>Questions</a>
-            <Link href={HELP_PATH} className={footerLink}>Help</Link>
+            <Link href={HELP_PATH} className={footerLink}>Documentation</Link>
             <Link href="/contact" className={footerLink}>Contact</Link>
             <Link href="/sign-in" className={footerLink}>Sign in</Link>
           </nav>
