@@ -3,13 +3,29 @@
     "width": 680,
     "height": 529
   },
+  "guest-booked": {
+    "width": 536,
+    "height": 470
+  },
+  "guest-details": {
+    "width": 1016,
+    "height": 664
+  },
+  "guest-manage": {
+    "width": 536,
+    "height": 450
+  },
   "guest-times": {
     "width": 1016,
     "height": 650
   },
+  "poll-answer": {
+    "width": 712,
+    "height": 817
+  },
   "today": {
     "width": 656,
-    "height": 478
+    "height": 396
   },
   "your-link": {
     "width": 328,
