@@ -65,6 +65,8 @@ export interface ClientParts {
   top?: (state: BookingPageState) => React.ReactNode
   /** A one-off: whoever opens it can book it, once. `when` replaces the usual hours, and `exact` says it's offered at picked times only. */
   oneOff?: { when: (state: BookingPageState) => React.ReactNode; exact: boolean }
+  /** A package (D-172), which is paid for all at once, so its sessions have no price of their own. */
+  prepaid?: boolean
   /** Above the name: what to copy. */
   start?: React.ReactNode
   /** Beside the button. */
@@ -87,7 +89,7 @@ const PART_OF: Record<string, Part> = {
 type Length = PageDefaults['lengths'][number]
 
 /** The event type's length, or the lengths guests choose from and what each costs (D-100). */
-function LengthPicker({ words: { Who, who, them }, minutes, onMinutes, lengths, onLengths, onSeveral, errors }: { words: Words; minutes: string; onMinutes: (m: string) => void; lengths: Length[]; onLengths: (l: Length[]) => void; /** Left out when there can only be one: its plan doesn't include a choice, or it's a group event. */ onSeveral?: () => void; errors: FieldErrors }) {
+function LengthPicker({ words: { Who, who, them }, minutes, onMinutes, lengths, onLengths, onSeveral, prepaid, errors }: { words: Words; prepaid?: boolean; minutes: string; onMinutes: (m: string) => void; lengths: Length[]; onLengths: (l: Length[]) => void; /** Left out when there can only be one: its plan doesn't include a choice, or it's a group event. */ onSeveral?: () => void; errors: FieldErrors }) {
   const change = (i: number, patch: Partial<Length>) => onLengths(lengths.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   if (!lengths.length) {
     return (
@@ -104,11 +106,11 @@ function LengthPicker({ words: { Who, who, them }, minutes, onMinutes, lengths, 
       {lengths.map((l, i) => (
         <div key={i} className="flex items-center gap-2 text-sm">
           <Input type="number" min={5} max={480} step={5} after="minutes" value={l.minutes} onChange={(ev) => change(i, { minutes: ev.target.value })} aria-label={`Length ${i + 1} in minutes`} aria-invalid={!!errors.lengths || undefined} className="min-w-0 flex-3" />
-          <Input inputMode="decimal" before="$" value={l.price} onChange={(ev) => change(i, { price: ev.target.value })} placeholder="Free" aria-label={`Price for length ${i + 1}`} aria-invalid={!!errors.lengths || undefined} className="min-w-0 flex-2" />
+          {!prepaid && <Input inputMode="decimal" before="$" value={l.price} onChange={(ev) => change(i, { price: ev.target.value })} placeholder="Free" aria-label={`Price for length ${i + 1}`} aria-invalid={!!errors.lengths || undefined} className="min-w-0 flex-2" />}
           <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove length ${i + 1}`} onClick={() => onLengths(lengths.filter((_, j) => j !== i))}><Trash2 /></Button>
         </div>
       ))}
-      {errors.lengths ? <FieldError>{errors.lengths}</FieldError> : <Hint>{Who} pick one first. Leave every price blank if {Who === 'They' ? 'they don’t pay here' : 'it’s free'}.</Hint>}
+      {errors.lengths ? <FieldError>{errors.lengths}</FieldError> : <Hint>{prepaid ? 'They pick one each time they book.' : <>{Who} pick one first. Leave every price blank if {Who === 'They' ? 'they don’t pay here' : 'it’s free'}.</>}</Hint>}
       {lengths.length < MAX_LENGTHS && <Button type="button" variant="ghost" size="sm" className="text-primary -ml-2.5 justify-self-start" onClick={() => onLengths([...lengths, { minutes: '', price: '' }])}><Plus /> Add a length</Button>}
     </div>
   )
@@ -274,7 +276,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
               onChange={(ev) => { setSlugEdited(true); setSlug(ev.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')) }} />}
           </div>
           <div className="grid grid-cols-1 gap-5 @xl:grid-cols-2">
-            <fieldset disabled={keeps('length')} className="grid min-w-0 content-start"><LengthPicker words={words} minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={changeLengths} onSeveral={group || locked || keeps('length') ? undefined : offerSeveral} errors={e} /></fieldset>
+            <fieldset disabled={keeps('length')} className="grid min-w-0 content-start"><LengthPicker words={words} minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={changeLengths} onSeveral={group || locked || keeps('length') ? undefined : offerSeveral} prepaid={client?.prepaid} errors={e} /></fieldset>
             <fieldset disabled={keeps('where')} className="grid min-w-0 content-start gap-2">
               <Field id="locationType" label="Where" error={e.locationType}>
                 <NativeSelect id="locationType" name="locationType" value={locationType} onChange={(ev) => setLocationType(ev.target.value)}>
@@ -362,7 +364,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           )}
         </Fold>
 
-        <Fold title="Price" summary={known && !priced ? 'Nothing to pay when they book' : priceSummary(several ? lengths.map((l) => l.price) : [price], refundHours)} {...fold('price')} {...same('length')}>
+        {!client?.prepaid && <Fold title="Price" summary={known && !priced ? 'Nothing to pay when they book' : priceSummary(several ? lengths.map((l) => l.price) : [price], refundHours)} {...fold('price')} {...same('length')}>
           {several
             ? <div className="grid gap-1.5"><p className="text-sm">Each length has its own price, which you set next to the lengths above. {known ? `Leave them blank if they’ve paid you already, or pay you another way. Otherwise they pay by card ${whenPaid}, each time.` : `Guests pay by card ${whenPaid}.`}</p>{e.priceCents && <FieldError>{e.priceCents}</FieldError>}</div>
             : (
@@ -375,7 +377,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           </Rule> : <input type="hidden" name="refundCutoffHours" value={refundHours} />}
           {priced && locked && <p className="text-sm">On Free, we keep {FREE_FEE_PERCENT}% of each payment. With {upgradeTo}, we keep nothing.</p>}
           {priced && !paymentsReady && <Alert variant="warning"><AlertDescription>{Who} can’t book and pay until Stripe is connected and ready in Settings → Integrations.</AlertDescription></Alert>}
-        </Fold>
+        </Fold>}
 
         <Fold title={client ? 'Questions' : 'Questions for guests'} summary={questionsSummary(questions.length, note, { known })} {...fold('questions')} {...same('questions')}>
           <Hint className="-mb-2 text-sm">{known ? 'We already have their name and email. They answer these each time they book.' : `${Who} always give their name and email.`}</Hint>

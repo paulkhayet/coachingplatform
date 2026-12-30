@@ -6,6 +6,7 @@ import { stripeAccounts, stripeEvents } from '@/db/schema'
 import { accountFields } from '@/lib/payments'
 import { stripe } from '@/lib/stripe/server'
 import { afterPaidCheckout, confirmPaidCheckout, expireCheckout } from '@/lib/booking/server'
+import { afterPurchase, confirmPaidPurchase, expirePurchase, refundPurchase } from '@/lib/booking/offers'
 import { LICENSE_METADATA_KIND, endRefundedLicense, recordLicensePurchase } from '@/lib/billing/license'
 import { report } from '@/lib/report'
 
@@ -63,11 +64,17 @@ async function applyEvent(tx: Tx, event: Stripe.Event): Promise<AfterCommit> {
       // add it to the calendar and send emails after the commit.
       if (session.mode !== 'payment' || session.payment_status !== 'paid') return
       const paymentIntent = typeof session.payment_intent === 'string' ? session.payment_intent : (session.payment_intent?.id ?? null)
+      // A package or a payment (D-172). Which one is only ever found by the session, never by what's written on it.
+      if (session.metadata?.purchase_id) {
+        const bought = await confirmPaidPurchase(session.id, paymentIntent, tx)
+        return bought ? () => afterPurchase(bought) : undefined
+      }
       const result = await confirmPaidCheckout(session.id, paymentIntent, tx)
       return result.confirmed || result.refundLate ? () => afterPaidCheckout(result) : undefined
     }
     case 'checkout.session.expired': {
       await expireCheckout(event.data.object.id, tx)
+      await expirePurchase(event.data.object.id, tx)
       return
     }
     case 'account.updated': {
@@ -90,6 +97,7 @@ async function applyEvent(tx: Tx, event: Stripe.Event): Promise<AfterCommit> {
     case 'charge.refunded': {
       // On our own account: a refund of Pro or of a team's seats (D-083, D-086).
       if (!event.account) return endRefundedLicense(event.data.object, tx)
+      await refundPurchase(event.data.object, event.account, tx)
       await returnFee(event.data.object)
       return
     }

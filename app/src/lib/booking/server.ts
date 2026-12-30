@@ -63,6 +63,7 @@ import { parseAutoEmail } from './auto-emails'
 import { type CallDetails, type EmailMessage, automaticEmail, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGaveAway, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail } from './emails'
 import { CodeUsedUp, takeUse, type DiscountCode } from './discount-codes'
 import { afterDiscount, offText } from './discounts'
+import { CHECKOUT_MINUTES, SLOW_PAYMENTS } from '@/lib/payments'
 import { NoSessionsLeft, clientLink, clientLinkUrl, isOver, takeSession } from './client-links'
 import { PAGE_SLUG_PATTERN, type GuestBookingInput } from './schemas'
 import { MAX_LOOKAHEAD_DAYS } from './when'
@@ -72,11 +73,8 @@ import { MAX_LOOKAHEAD_DAYS } from './when'
 
 const DAY_MS = 24 * 3600_000
 const MAX_UPCOMING_PER_GUEST = 3
-/** Stripe Checkout sessions last at least 30 minutes; hold the time a little longer than that. */
-const CHECKOUT_MINUTES = 30
+/** Hold the time a little longer than they have to pay. */
 const HOLD_MINUTES = CHECKOUT_MINUTES + 2
-/** Ways of paying that take days to clear. The time is only held for half an hour, so guests can't use them (D-131). */
-const SLOW_PAYMENTS = ['us_bank_account', 'acss_debit', 'customer_balance']
 
 // ── Manage links ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -920,7 +918,7 @@ async function createCheckout(b: { id: string; businessId: string; account: stri
       line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: b.priceCents, product_data: { name: b.name, description: [b.businessName, `${b.minutes} minutes`, b.discount].filter(Boolean).join(' · ') } } }],
       metadata: { booking_id: b.id },
       payment_intent_data: { metadata: { booking_id: b.id }, ...(fee ? { application_fee_amount: fee } : {}) },
-      excluded_payment_method_types: SLOW_PAYMENTS,
+      excluded_payment_method_types: [...SLOW_PAYMENTS],
       success_url: back.success,
       cancel_url: back.cancel,
       expires_at: Math.floor(until.getTime() / 1000),

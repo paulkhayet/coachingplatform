@@ -27,8 +27,8 @@ export const dynamic = 'force-dynamic'
 const isId = (id?: string): id is string => Boolean(id && /^[0-9a-f-]{36}$/.test(id))
 
 /** Where someone books the sessions they've agreed with a host, and sees the ones they have (D-137). */
-export default async function ClientLinkPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ booked?: string; session_id?: string; payment?: string; hold?: string; at?: string; length?: string }> }) {
-  const [{ token }, { at, length, booked, session_id, payment, hold }] = await Promise.all([params, searchParams])
+export default async function ClientLinkPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ booked?: string; session_id?: string; payment?: string; hold?: string; at?: string; length?: string; bought?: string }> }) {
+  const [{ token }, { at, length, booked, session_id, payment, hold, bought }] = await Promise.all([params, searchParams])
   const id = clientLinkIdFromToken(token)
   if (!id) notFound()
   // Back from Stripe (D-138): confirm the payment now if the webhook hasn't arrived yet, or free the time they didn't pay for.
@@ -64,6 +64,9 @@ export default async function ClientLinkPage({ params, searchParams }: { params:
 
   return (
     <div className="grid grid-cols-1 gap-6">
+      {bought && !just && open && link.used === 0 && (
+        <Alert variant="success" role="status"><AlertDescription><p>Thanks for your payment. Pick your first time below. We’ve emailed you this link, so you can come back to it whenever you like.</p></AlertDescription></Alert>
+      )}
       {just && (
         <Alert variant="success" role="status">
           <AlertDescription>

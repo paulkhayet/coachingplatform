@@ -191,6 +191,28 @@ export function clientLinkEmail({ sessions: { left, total }, ...d }: { guestName
   }
 }
 
+/** A receipt for a package or a payment (D-172, D-173). A package's has the link its sessions are booked with. */
+export function purchaseReceipt(d: { guestName: string; title: string; sessions: number | null; /** "$360, with $90 off" */ paid: string; bookUrl?: string; /** What they bought, on its own page. */ url: string } & Pick<CallDetails, 'businessName' | 'logoUrl' | 'photoUrl' | 'color' | 'hideBranding'>): EmailMessage {
+  const rows: Row[] = [['What', d.title], ...(d.sessions ? [['Sessions', String(d.sessions)] as Row] : []), ['Paid', d.paid], ['To', d.businessName]]
+  const book = d.sessions && d.bookUrl
+  return {
+    subject: book ? `Book your ${d.sessions === 1 ? 'session' : sessionsText(d.sessions!)} with ${d.businessName}` : `Your payment to ${d.businessName}`,
+    ...render(book ? `Your ${d.sessions === 1 ? 'session is' : `${sessionsText(d.sessions!)} are`} ready to book` : 'Thanks for your payment', [
+      book ? `Hi ${d.guestName}, thanks for your payment. ${d.sessions === 1 ? 'Pick a time that suits you.' : 'Pick your times whenever you like: all at once, or one at a time.'}` : `Hi ${d.guestName}, ${d.businessName} has your payment. This is your receipt.`,
+    ], rows, book ? { label: d.sessions === 1 ? 'Book your session' : 'Book your sessions', url: d.bookUrl! } : { label: 'See your payment', url: d.url, quiet: true },
+    `${book ? 'This link is just for you, so keep it to yourself. ' : ''}Reply to this email to reach ${d.businessName}.`, brandOf(d)),
+  }
+}
+
+/** Someone bought a package or sent a payment (D-172, D-173). */
+export function hostSale(d: { guestName: string; guestEmail: string; title: string; sessions: number | null; paid: string; url: string }): EmailMessage {
+  return {
+    subject: `${d.guestName} ${d.sessions ? 'bought' : 'paid for'} ${d.title}`,
+    ...render(`${d.guestName} ${d.sessions ? 'bought' : 'paid for'} ${d.title}`, [d.sessions ? `We’ve emailed them a private link to book ${d.sessions === 1 ? 'it' : `all ${d.sessions} sessions`}.` : 'The money goes to your Stripe account.'],
+      [['From', `${d.guestName} <${d.guestEmail}>`], ...(d.sessions ? [['Sessions', String(d.sessions)] as Row] : []), ['Paid', d.paid]], { label: d.sessions ? 'See who’s bought it' : 'See who’s paid', url: d.url }, `Reply to this email to reach ${d.guestName}.`),
+  }
+}
+
 /** Someone answered a host's poll (D-170). */
 export function pollAnswerEmail(d: { guestName: string; guestEmail: string; title: string; /** What they can make, in the host's time zone. */ times: string[]; /** How it stands, like "4 answers". */ answers: string; /** The times that suit most people so far. */ best?: string; url: string }): EmailMessage {
   const rows: Row[] = [['From', `${d.guestName} <${d.guestEmail}>`], ['Can make', d.times.length ? d.times.join('\n') : 'None of the times'], ['So far', d.answers]]

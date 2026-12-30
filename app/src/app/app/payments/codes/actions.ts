@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { and, eq, isNull, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { adminDb } from '@/db/server'
-import { bookings, discountCodes } from '@/db/schema'
+import { bookings, discountCodes, purchases } from '@/db/schema'
 import { upgradeMessage } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { cleanCode } from '@/lib/booking/discounts'
@@ -100,7 +100,7 @@ export async function deleteCode(id: string): Promise<CodeState> {
   const workspace = await mine()
   if (!workspace || !z.uuid().safeParse(id).success) return { message: NOT_YOURS }
   const db = adminDb()
-  const [gone] = await db.delete(discountCodes).where(and(own(id, workspace.business.id), notExists(db.select({ one: sql`1` }).from(bookings).where(eq(bookings.discountCodeId, discountCodes.id))))).returning({ id: discountCodes.id })
+  const [gone] = await db.delete(discountCodes).where(and(own(id, workspace.business.id), notExists(db.select({ one: sql`1` }).from(bookings).where(eq(bookings.discountCodeId, discountCodes.id))), notExists(db.select({ one: sql`1` }).from(purchases).where(eq(purchases.discountCodeId, discountCodes.id))))).returning({ id: discountCodes.id })
   revalidatePath(PATH)
   return gone ? { ok: Date.now() } : { message: 'Someone has used this code, so it can only be turned off.' }
 }

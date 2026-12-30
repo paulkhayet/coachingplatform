@@ -67,7 +67,7 @@ describe('what an alert says (D-143)', () => {
 
   it('names the kind of page, never its address', () => {
     for (const [path, kind] of [
-      ['/', '/'], ['/support', '/support'], ['/help/zoom', '/help'], ['/m/secret.token?done=moved', '/m/[token]'], ['/c/secret', '/c/[token]'], ['/s/secret', '/s/[token]'], ['/p/secret', '/p/[token]'],
+      ['/', '/'], ['/support', '/support'], ['/help/zoom', '/help'], ['/m/secret.token?done=moved', '/m/[token]'], ['/c/secret', '/c/[token]'], ['/s/secret', '/s/[token]'], ['/p/secret', '/p/[token]'], ['/o/secret', '/o/[token]'], ['/o/paid/secret', '/o/[token]'],
       ['/gus-oneil', '/[business]'], ['/gus-oneil/intro?name=Gus', '/[business]/[page]'], ['/gus-oneil/intro/booked/x', '/[business]/[page]'], ['/embed/gus/intro', '/embed/[business]/[page]'],
       [`/app/bookings/${BOOKING}`, '/app/bookings/[id]'], ['/sign-in#access_token=abc', '/sign-in'],
     ]) expect(kindOfPage(path)).toBe(kind)

@@ -1,7 +1,7 @@
 import 'server-only'
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm'
 import { adminDb, type AdminDb } from '@/db/server'
-import { bookings, discountCodes } from '@/db/schema'
+import { bookings, discountCodes, purchases } from '@/db/schema'
 import { cleanCode } from './discounts'
 import { holding } from './holds'
 
@@ -13,11 +13,17 @@ export type DiscountCode = typeof discountCodes.$inferSelect
 
 /** How many times each has been used, counting what's being paid for or waiting for the host. */
 async function usesOf(ids: string[], db: Exec = adminDb(), now = new Date()): Promise<Map<string, number>> {
-  if (!ids.length) return new Map()
-  const rows = await db.select({ id: bookings.discountCodeId, n: sql<number>`count(*)::int` }).from(bookings)
+  const uses = new Map<string, number>()
+  if (!ids.length) return uses
+  const n = sql<number>`count(*)::int`
+  const add = (rows: { id: string | null; n: number }[]) => { for (const r of rows) uses.set(r.id!, (uses.get(r.id!) ?? 0) + r.n) }
+  add(await db.select({ id: bookings.discountCodeId, n }).from(bookings)
     // One that was cancelled too late for a refund is still used.
-    .where(and(inArray(bookings.discountCodeId, ids), or(holding(now), and(eq(bookings.status, 'cancelled'), eq(bookings.paymentStatus, 'paid'))))).groupBy(bookings.discountCodeId)
-  return new Map(rows.map((r) => [r.id!, r.n]))
+    .where(and(inArray(bookings.discountCodeId, ids), or(holding(now), and(eq(bookings.status, 'cancelled'), eq(bookings.paymentStatus, 'paid'))))).groupBy(bookings.discountCodeId))
+  // Packages and payments (D-172).
+  add(await db.select({ id: purchases.discountCodeId, n }).from(purchases)
+    .where(and(inArray(purchases.discountCodeId, ids), or(eq(purchases.status, 'paid'), and(eq(purchases.status, 'pending'), gt(purchases.expiresAt, now))))).groupBy(purchases.discountCodeId))
+  return uses
 }
 
 /** A business's codes, newest first. */

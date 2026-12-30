@@ -96,7 +96,7 @@ export function kindOfPage(path: string) {
   const [first = '', ...rest] = path.split(/[?#]/)[0].split('/').filter(Boolean)
   if (first === 'app') return `/${[first, ...rest].join('/').replace(UUID, '[id]')}`
   if (OUR_PAGES.has(first)) return `/${first}`
-  if (first === 'm' || first === 'c' || first === 'p' || first === 's') return `/${first}/[token]`
+  if (first === 'm' || first === 'c' || first === 'p' || first === 's' || first === 'o') return `/${first}/[token]`
   if (first === 'embed') return '/embed/[business]/[page]'
   return rest.length ? '/[business]/[page]' : '/[business]'
 }

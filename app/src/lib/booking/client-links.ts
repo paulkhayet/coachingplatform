@@ -19,7 +19,7 @@ import { lastDayText, type SessionsLeft } from './sessions-left'
 // made with it, so cancelling one gives it back and moving one changes nothing. What they book, and by which rules, is the
 // link's own row in `booking_pages` (D-138), so everything an event type can do, a link can too.
 
-type Exec = AdminDb | Parameters<Parameters<AdminDb['transaction']>[0]>[0]
+export type Exec = AdminDb | Parameters<Parameters<AdminDb['transaction']>[0]>[0]
 
 /** A key of its own, so the link for a booking can't be used as one of these, or the other way round. */
 function key() {
@@ -114,12 +114,12 @@ export interface ClientLinkDetails {
   host: Omit<ChosenHosts, 'guestPicks'>
 }
 
-const saveHosts = (db: Exec, bookingPageId: string, businessId: string, people: ChosenHosts['people']) =>
+export const saveHosts = (db: Exec, bookingPageId: string, businessId: string, people: ChosenHosts['people']) =>
   people.length ? db.insert(bookingPageHosts).values(people.map(({ id: membershipId, ...own }) => ({ ...own, bookingPageId, membershipId, businessId }))) : undefined
 
 /** Makes a link and its settings together. The caller checks who's asking, here and in changeClientLink. */
-export async function makeClientLink(businessId: string, createdBy: string, { settings, host, ...who }: ClientLinkDetails): Promise<string> {
-  return adminDb().transaction(async (tx) => {
+export async function makeClientLink(businessId: string, createdBy: string | null, { settings, host, ...who }: ClientLinkDetails, db: Exec = adminDb()): Promise<string> {
+  return db.transaction(async (tx) => {
     const [page] = await tx.insert(bookingPages).values({
       ...settings, businessId, hostMembershipId: host.id, needsEveryone: host.everyone, active: true, unlisted: true, forClientLink: true,
       // Never seen: only the link itself opens it.

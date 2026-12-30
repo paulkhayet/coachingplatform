@@ -30,3 +30,8 @@ export function accountFields(account: Pick<Stripe.Account, 'details_submitted' 
 export function isLiveKey(key: string) {
   return /^(sk|rk)_live_/.test(key)
 }
+
+/** Stripe Checkout pages last at least 30 minutes, so that's how long ours do. */
+export const CHECKOUT_MINUTES = 30
+/** Ways of paying that take days to clear. Nobody waits that long to know if they have it, so they can't be used (D-131). */
+export const SLOW_PAYMENTS = ['us_bank_account', 'acss_debit', 'customer_balance'] as const

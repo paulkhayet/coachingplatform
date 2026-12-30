@@ -16,6 +16,7 @@ import { clientLinksFor, clientLinkUrl, isOver, lastDayOf, type ClientLink } fro
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { formatCents } from '@/lib/booking/policy'
 import { leftText, sessionsText } from '@/lib/booking/sessions-left'
+import { canAssignHosts } from '@/lib/roles'
 import { requireWorkspace } from '@/lib/workspace'
 import { hostLabels } from '../hosts'
 import { EventTypeTabs } from '../tabs'
@@ -46,7 +47,7 @@ export default async function ClientLinksPage({ searchParams }: { searchParams: 
       <PageHeader title="Client links" actions={inUse.length > 0 && add}>
         A private link for one client, with its own settings and number of sessions.
       </PageHeader>
-      <EventTypeTabs current="links" />
+      <EventTypeTabs current="links" team={canAssignHosts(membership.role) && !personal && plan.plan === 'team'} />
       {isNew && newUrl && (
         <Alert variant={email === 'failed' ? 'warning' : 'success'}>
           <AlertDescription>

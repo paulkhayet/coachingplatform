@@ -4,6 +4,12 @@ import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
 import { bookAction, checkCode } from '@/app/b/[business]/[page]/actions'
 import { codesFor, findCode, takesCodes } from '@/lib/booking/discount-codes'
+import { buyOffer } from '@/app/o/[token]/actions'
+import { bookWithClientLink } from '@/app/c/[token]/actions'
+import { clientLink, clientLinkUrl } from '@/lib/booking/client-links'
+import { justOne } from '@/lib/booking/hosting'
+import { buy, buyersOf, canBeBooked, changePackage, confirmPaidPurchase, makePackage, offerById, offerUrl, offersFor, purchaseUrl, refundPurchase, stopBuying, syncPurchase } from '@/lib/booking/offers'
+import { processStripeEvent } from '@/lib/stripe/events'
 import { acceptRequest, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, releaseHold, type BookResult } from '@/lib/booking/server'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
@@ -15,11 +21,12 @@ const outside = vi.hoisted(() => {
     sendEmail: vi.fn(async (..._args: unknown[]) => true),
     checkout: vi.fn(async (...args: unknown[]) => { const id = `cs_${Math.random().toString(36).slice(2)}`; void args; return { id, url: `https://checkout.stripe.com/c/pay/${id}` } }),
     refund: vi.fn(async (..._args: unknown[]) => ({})), setCookie: vi.fn(),
+    session: vi.fn(async (..._args: unknown[]) => ({ payment_status: 'paid', payment_intent: 'pi_synced' })),
   }
 })
 vi.mock('@/lib/google/calendar', async (original) => ({ ...(await original<object>()), busyTimes: vi.fn(async () => []), recentBusyTimes: vi.fn(async () => []), createBookingEvent: vi.fn(), updateBookingEvent: vi.fn(), deleteBookingEvent: vi.fn() }))
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outside.sendEmail, deliverEmail: vi.fn(async () => 'sent') }))
-vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripeLivemode: false, stripe: () => ({ checkout: { sessions: { create: outside.checkout } }, refunds: { create: outside.refund } }) }))
+vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripeLivemode: false, stripe: () => ({ checkout: { sessions: { create: outside.checkout, retrieve: outside.session } }, refunds: { create: outside.refund } }) }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ set: outside.setCookie, get: () => undefined }) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 
@@ -61,6 +68,8 @@ describe.skipIf(!DB_URL)('what businesses sell', () => {
   beforeEach(async () => {
     for (const f of Object.values(outside)) f.mockClear()
     await sql`DELETE FROM public.bookings WHERE business_id = ${ida.account}`
+    await sql`DELETE FROM public.purchases`
+    await sql`DELETE FROM public.offers`
     await sql`DELETE FROM public.discount_codes`
     await sql`UPDATE public.booking_pages SET price_cents = 4500, places = NULL, needs_approval = false WHERE id = ${ida.page}`
   })
@@ -163,6 +172,151 @@ describe.skipIf(!DB_URL)('what businesses sell', () => {
       expect(charged().unit_amount).toBe(3600)
       start.setUTCHours(11)
       expect(await send('SPRING20', 'two@example.com')).toMatchObject({ errors: { code: expect.stringContaining('as many times') } })
+    })
+  })
+
+  describe('packages (D-172)', () => {
+    const settings = { title: 'Lesson', durationMinutes: 60, locationType: 'video_link' as const, locationDetail: 'https://meet.example.com/ida', minNoticeMinutes: 60, windowDays: 60, reminders: [60] }
+    const pack = async (over: { priceCents?: number; sessions?: number } = {}) => (await offerById(await makePackage(ida.account, ida.id, { title: '8 lessons', priceCents: 36_000, sessions: 8, ...over }, settings, justOne(ida.host))))!
+    const ada = { name: 'Ada Buyer', email: 'ada@example.com' }
+    const purchase = async () => (await sql`SELECT * FROM public.purchases ORDER BY created_at DESC, id LIMIT 1`)[0]
+    const tokenOf = (url?: string) => url!.split('/').pop()!
+    const paid = (session: string, over: object = {}) => ({ id: `evt_${Math.random()}`, type: 'checkout.session.completed', account: 'acct_ida', livemode: false, created: 1, data: { object: { id: session, mode: 'payment', payment_status: 'paid', payment_intent: 'pi_pack', metadata: { purchase_id: 'x' }, ...over } } }) as unknown as Parameters<typeof processStripeEvent>[0]
+
+    it('sells 8 sessions with a code, then books the first one', async () => {
+      const id = await code('SPRING20', { max: 1 })
+      const offer = await pack()
+      const form = new FormData()
+      for (const [k, v] of Object.entries({ name: ada.name, email: 'ADA@example.com', website: '', code: 'spring20' })) form.set(k, v)
+      await expect(buyOffer(tokenOf(offerUrl(offer.id)), {}, form)).rejects.toMatchObject({ digest: expect.stringContaining('checkout.stripe.com') })
+      const [asked, options] = outside.checkout.mock.lastCall! as [{ success_url: string; cancel_url: string; payment_intent_data: object; customer_email: string }, object]
+      expect(charged()).toMatchObject({ unit_amount: 28_800, product_data: { name: '8 lessons', description: 'Ida Host · 8 sessions · SPRING20: 20% off' } })
+      expect(options).toEqual({ stripeAccount: 'acct_ida' })
+      // Nothing for us: Ida is on Pro.
+      expect(asked.payment_intent_data).not.toHaveProperty('application_fee_amount')
+      expect(asked.customer_email).toBe('ada@example.com')
+      const before = await purchase()
+      expect(before).toMatchObject({ status: 'pending', price_cents: 28_800, discount_cents: 7200, sessions: 8, client_link_id: null })
+      expect(await used(id)).toBe(1)
+      expect(outside.sendEmail).not.toHaveBeenCalled()
+
+      // Stripe says it's paid, twice.
+      const event = paid(before.stripe_checkout_session_id as string)
+      expect(await processStripeEvent(event)).toBe(true)
+      expect(await processStripeEvent(event)).toBe(false)
+      expect(await confirmPaidPurchase(before.stripe_checkout_session_id as string, 'pi_again')).toBeNull()
+      const after = await purchase()
+      expect(after).toMatchObject({ status: 'paid', stripe_payment_intent_id: 'pi_pack' })
+      const link = (await clientLink(after.client_link_id as string))!
+      expect(link).toMatchObject({ guestName: ada.name, guestEmail: ada.email, left: 8, total: 8, title: 'Lesson', page: { durationMinutes: 60, priceCents: null, reminders: [60], hostMembershipId: ida.host, forClientLink: true, unlisted: true } })
+      expect(link.page.id).not.toBe(offer.bookingPageId)
+      expect(emailsTo(ada.email)).toHaveLength(1)
+      expect(emailsTo(ada.email)[0].text).toContain(clientLinkUrl(link.id))
+      expect(emailsTo(ada.email)[0].text).toContain('$288, with $72 off')
+      expect(emailsTo('ida@example.com').map((m) => m.subject)).toEqual(['Ada Buyer bought 8 lessons'])
+      expect((await buyersOf(offer.id)).map((b) => b.buyerName)).toEqual([ada.name])
+
+      const start = new Date(Date.now() + 5 * 86_400_000); start.setUTCHours(10, 0, 0, 0)
+      while ([0, 6].includes(start.getUTCDay())) start.setUTCDate(start.getUTCDate() + 1)
+      const pick = new FormData()
+      for (const [k, v] of Object.entries({ start: start.toISOString(), timezone: 'UTC' })) pick.set(k, v)
+      await expect(bookWithClientLink(tokenOf(clientLinkUrl(link.id)), {}, pick)).rejects.toMatchObject({ digest: expect.stringContaining('/c/') })
+      expect((await clientLink(link.id))!.left).toBe(7)
+      expect((await sql`SELECT status, price_cents FROM public.bookings WHERE client_link_id = ${link.id}`)[0]).toEqual({ status: 'confirmed', price_cents: null })
+    })
+
+    it('costs nothing with a code for all of it, and takes our fee only on Free', async () => {
+      await code('GIFT', { percent: 100 })
+      const { found } = await findCode(ida.account, 'GIFT', now) as { found: Parameters<typeof buy>[2] }
+      const offer = await pack()
+      const r = await buy(offer, ada, found)
+      expect(outside.checkout).not.toHaveBeenCalled()
+      const p = await purchase()
+      expect(r).toEqual({ ok: true, url: purchaseUrl(p.id as string) })
+      expect(p).toMatchObject({ status: 'paid', price_cents: 0, client_link_id: expect.any(String) })
+      expect(emailsTo(ada.email)[0].text).toContain('Nothing, with a discount code')
+      await sql`UPDATE public.licenses SET status = 'refunded', refunded_at = now() WHERE business_id = ${ida.account}`
+      await buy(offer, ada, undefined)
+      await sql`UPDATE public.licenses SET status = 'active', refunded_at = NULL WHERE business_id = ${ida.account}`
+      expect(outside.checkout.mock.lastCall![0]).toMatchObject({ payment_intent_data: { application_fee_amount: expect.any(Number) } })
+    })
+
+    it('keeps what people bought when it’s changed, and copies who hosts', async () => {
+      const offer = await pack()
+      await buy(offer, ada, undefined)
+      const { stripe_checkout_session_id: session } = await purchase()
+      await changePackage({ id: offer.id, businessId: ida.account, bookingPageId: offer.bookingPageId! }, { title: '3 long lessons', priceCents: 20_000, sessions: 3 }, { ...settings, durationMinutes: 90 }, justOne(ida.host))
+      // Paid after the change: they get the number they paid for.
+      await confirmPaidPurchase(session as string, 'pi_1')
+      const p = await purchase()
+      expect(p).toMatchObject({ title: '8 lessons', sessions: 8, price_cents: 36_000 })
+      const link = (await clientLink(p.client_link_id as string))!
+      expect(link.total).toBe(8)
+      await changePackage({ id: offer.id, businessId: ida.account, bookingPageId: offer.bookingPageId! }, { title: '3 short lessons', priceCents: 20_000, sessions: 3 }, { ...settings, durationMinutes: 15 })
+      expect((await clientLink(link.id))!.page.durationMinutes).toBe(link.page.durationMinutes)
+      expect(await offersFor(ida.account, 'package')).toEqual([expect.objectContaining({ title: '3 short lessons', sold: 1 })])
+      expect(await offersFor(ida.account, 'payment')).toEqual([])
+    })
+
+    it('turns the link off after a full refund in Stripe, and not after part of one', async () => {
+      const offer = await pack()
+      await buy(offer, ada, undefined)
+      await confirmPaidPurchase((await purchase()).stripe_checkout_session_id as string, 'pi_9')
+      const link = (await purchase()).client_link_id as string
+      await refundPurchase({ payment_intent: 'pi_9', amount_refunded: 36_000, refunded: true }, 'acct_someone_else')
+      expect(await purchase()).toMatchObject({ status: 'paid', refunded_cents: 0 })
+      await refundPurchase({ payment_intent: 'pi_9', amount_refunded: 4500, refunded: false }, 'acct_ida')
+      expect(await purchase()).toMatchObject({ status: 'paid', refunded_cents: 4500 })
+      expect((await clientLink(link))!.endedAt).toBeNull()
+      await refundPurchase({ payment_intent: 'pi_9', amount_refunded: 36_000, refunded: true }, 'acct_ida')
+      expect(await purchase()).toMatchObject({ status: 'refunded', refunded_cents: 36_000 })
+      expect((await clientLink(link))!.endedAt).not.toBeNull()
+    })
+
+    it('gives a code back when they stop, and can’t be bought once it’s off or nobody can host it', async () => {
+      const id = await code('ONE', { max: 1 })
+      const { found } = await findCode(ida.account, 'ONE', now) as { found: Parameters<typeof buy>[2] }
+      const offer = await pack()
+      const both = await Promise.all([buy(offer, ada, found), buy(offer, { ...ada, email: 'bo@example.com' }, found)])
+      expect(both.filter((r) => r.ok)).toHaveLength(1)
+      expect(both.find((r) => !r.ok)).toEqual({ ok: false, reason: 'code' })
+      const p = await purchase()
+      await stopBuying(p.id as string)
+      expect(await used(id)).toBe(0)
+      // They'd kept Stripe's page open and paid after all, so they still get it.
+      await syncPurchase(p.id as string, 'cs_other')
+      expect((await purchase()).status).toBe('expired')
+      await processStripeEvent(paid(p.stripe_checkout_session_id as string))
+      expect((await purchase()).status).toBe('paid')
+
+      await sql`UPDATE public.booking_pages SET active = false WHERE id = ${offer.bookingPageId}`
+      const closed = (await offersFor(ida.account, 'package'))[0]
+      expect(await canBeBooked(closed)).toBe(false)
+      const form = new FormData()
+      form.set('name', 'Bo'); form.set('email', 'bo@example.com')
+      expect(await buyOffer(tokenOf(offerUrl(offer.id)), {}, form)).toMatchObject({ message: expect.stringContaining('can’t be bought') })
+      expect(await buyOffer('made.up', {}, form)).toMatchObject({ message: expect.stringContaining('can’t be bought') })
+    })
+
+    it('is confirmed by the page they come back to when Stripe’s message is late', async () => {
+      await buy(await pack({ sessions: 1 }), ada, undefined)
+      const p = await purchase()
+      await syncPurchase(p.id as string, p.stripe_checkout_session_id as string)
+      expect(await purchase()).toMatchObject({ status: 'paid', stripe_payment_intent_id: 'pi_synced' })
+      expect(emailsTo(ada.email)[0].subject).toBe('Book your session with Ida Host')
+    })
+
+    it('can only be read or changed by the server, and goes with the account', async () => {
+      await buy(await pack(), ada, undefined)
+      for (const table of ['offers', 'purchases']) await expect(as(sql, ida.id, (tx) => tx`SELECT * FROM ${tx(`public.${table}`.split('.')[1])}`)).rejects.toThrow(/permission denied/)
+      const other = await createUser(sql, 'pia@example.com', 'Pia Other')
+      const account = await as(sql, other, async (tx) => (await tx<{ id: string }[]>`SELECT public.create_personal_account('Pia Other', 'pia', 'UTC') AS id`)[0].id)
+      const [{ host }] = await sql`SELECT host_membership_id AS host FROM public.booking_pages WHERE business_id = ${account}`
+      const id = await makePackage(account, other, { title: 'Two', priceCents: 5000, sessions: 2 }, settings, justOne(host as string))
+      await sql`INSERT INTO public.purchases (business_id, offer_id, title, sessions, buyer_name, buyer_email, price_cents, status, stripe_checkout_session_id) VALUES (${account}, ${id}, 'Two', 2, 'Bo', 'bo@example.com', 5000, 'pending', 'cs_pia')`
+      await confirmPaidPurchase('cs_pia', 'pi_pia')
+      await sql`DELETE FROM public.businesses WHERE id = ${account}`
+      expect(await sql`SELECT 1 FROM public.purchases WHERE business_id = ${account} UNION ALL SELECT 1 FROM public.offers WHERE business_id = ${account} UNION ALL SELECT 1 FROM public.client_links WHERE business_id = ${account}`).toHaveLength(0)
     })
   })
 })

@@ -73,7 +73,7 @@ export interface PlanLimits {
   emailTimes: boolean
   /** Everyone who has booked, with private notes (D-169). */
   contacts: boolean
-  /** Discount codes (D-171). Charging for event types is on every plan. */
+  /** Packages (D-172) and discount codes (D-171). Charging for event types is on every plan. */
   selling: boolean
   /** The Analytics page (D-145). */
   analytics: boolean
@@ -86,10 +86,10 @@ export interface PlanLimits {
 }
 
 /**
- * Client links are finished but hidden for now (D-139): no tab, no pages, no new ones, and nothing about them on the home
- * or Plan page. Links already made still open. Set this to true to bring them back.
+ * Client links: hidden from D-139 until packages needed them (D-172), since a package's buyer books with one. Set to false,
+ * this hides their tab and pages and stops new ones, though links already made, and packages, still work.
  */
-export const CLIENT_LINKS: boolean = false
+export const CLIENT_LINKS: boolean = true
 
 /** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
 export function planLimits(plan: PlanId, seats = 1): PlanLimits {
@@ -104,6 +104,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Event types', free: '1 active', paid: 'Unlimited' },
     ...(personal ? [] : [{ feature: 'Event types shared by several people', free: 'No', paid: 'Yes, guests get whoever is free, or choose who they meet' }]),
     { feature: 'Charging for bookings, with your own Stripe', free: `Yes, and we keep ${FREE_FEE_PERCENT}%`, paid: 'Yes, and we keep nothing' },
+    { feature: 'Packages: several sessions for one price', free: 'No', paid: 'Yes, and each buyer gets a link to book them' },
     { feature: 'Discount codes', free: 'No', paid: 'Yes, as many as you like' },
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, reminders and follow-ups, when you choose' },
@@ -137,7 +138,7 @@ const BLOCKED = {
   clientLinks: ['Client links are part of {plan}.', ''],
   oneOffs: ['One-off meetings are part of {plan}.', ''],
   polls: ['Meeting polls are part of {plan}.', ''],
-  selling: ['Discount codes are part of {plan}.', ''],
+  selling: ['Selling packages and using discount codes are part of {plan}.', ''],
   contacts: ['Contacts are part of {plan}.', ''],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
   measuring: ['Google Analytics and Meta Pixel are part of {plan}.', ''],

@@ -933,6 +933,74 @@ export const clientLinks = pgTable(
 )
 
 /**
+ * Something people can pay for without choosing a time: a package of sessions they book afterwards (D-172), or just a payment
+ * (D-173). A package's sessions are set up in its own row in `booking_pages`, which each buyer gets a copy of. Server only.
+ */
+export const offers = pgTable('offers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  /** What a payment is for. A package says it on its sessions. */
+  description: text('description'),
+  priceCents: integer('price_cents').notNull(),
+  /** How many sessions a package has. Null for a payment. */
+  sessions: integer('sessions'),
+  bookingPageId: uuid('booking_page_id').references(() => bookingPages.id, { onDelete: 'cascade' }),
+  createdBy: uuid('created_by').references(() => profiles.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Turned off: nobody else can buy it. */
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+}, (t) => [
+  index('offers_business_idx').on(t.businessId, t.createdAt),
+  uniqueIndex('offers_page_key').on(t.bookingPageId),
+  index('offers_created_by_idx').on(t.createdBy),
+  check('offers_title_length', sql`char_length(${t.title}) between 1 and 80`),
+  check('offers_description_length', sql`char_length(${t.description}) <= 1000`),
+  check('offers_price', sql`${t.priceCents} between 50 and 5000000`),
+  check('offers_sessions', sql`(${t.sessions} is null) = (${t.bookingPageId} is null) and coalesce(${t.sessions}, 1) between 1 and 100`),
+])
+
+/**
+ * One person buying one of those (D-172). It says what it was and what they paid, whatever happens to the offer later.
+ * Server only.
+ */
+export const purchases = pgTable('purchases', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  offerId: uuid('offer_id').references(() => offers.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  sessions: integer('sessions'),
+  buyerName: text('buyer_name').notNull(),
+  buyerEmail: text('buyer_email').notNull(),
+  /** What they pay, after any discount. 0 when a code covered all of it. */
+  priceCents: integer('price_cents').notNull(),
+  discountCodeId: uuid('discount_code_id').references(() => discountCodes.id, { onDelete: 'set null' }),
+  discountCents: integer('discount_cents'),
+  status: text('status').$type<'pending' | 'paid' | 'refunded' | 'expired'>().notNull().default('pending'),
+  stripeAccountId: text('stripe_account_id'),
+  stripeCheckoutSessionId: text('stripe_checkout_session_id'),
+  stripePaymentIntentId: text('stripe_payment_intent_id'),
+  /** The private link a package's buyer books with (D-137). */
+  clientLinkId: uuid('client_link_id').references(() => clientLinks.id, { onDelete: 'set null' }),
+  refundedCents: integer('refunded_cents').notNull().default(0),
+  /** While they're at Stripe: when that page stops working. */
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('purchases_business_idx').on(t.businessId, t.createdAt),
+  index('purchases_offer_idx').on(t.offerId),
+  index('purchases_discount_code_idx').on(t.discountCodeId).where(sql`${t.discountCodeId} is not null`),
+  index('purchases_client_link_idx').on(t.clientLinkId).where(sql`${t.clientLinkId} is not null`),
+  uniqueIndex('purchases_checkout_key').on(t.stripeCheckoutSessionId),
+  index('purchases_payment_idx').on(t.stripePaymentIntentId).where(sql`${t.stripePaymentIntentId} is not null`),
+  check('purchases_status', sql`${t.status} in ('pending', 'paid', 'refunded', 'expired')`),
+  check('purchases_amounts', sql`${t.priceCents} >= 0 and coalesce(${t.discountCents}, 1) > 0 and ${t.refundedCents} between 0 and ${t.priceCents}`),
+  check('purchases_buyer_name_length', sql`char_length(${t.buyerName}) between 1 and 120`),
+  check('purchases_buyer_email_length', sql`char_length(${t.buyerEmail}) between 3 and 254`),
+])
+
+/**
  * Times offered to several people, who say which of them they can make (D-170). The host then books one. The meeting's own
  * settings are a row in `booking_pages`, as with a client link. Server only.
  */

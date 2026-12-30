@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Bar } from '@/components/ui/loading'
 import { CountVisit } from '@/components/booking/count-visit'
 import { Measure } from '@/components/booking/measure'
+import { Fact, PLACES } from '@/components/booking/fact'
 import { GuestFrame } from '@/components/booking/guest-frame'
 import { CancelPolicy } from '@/components/booking/cancel-policy'
 import { SlotsLoading } from '@/components/booking/time-grid'
@@ -26,18 +27,6 @@ import { hostSendsLink } from '@/lib/booking/meeting'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { bookAction, checkCode } from './actions'
 import { BookingFlow } from './picker'
-
-const where = {
-  video_link: { icon: Video, label: 'Video call', sends: 'details' },
-  phone: { icon: Phone, label: 'Phone call', sends: null },
-  in_person: { icon: MapPin, label: 'In person', sends: 'address' },
-  zoom: { icon: Video, label: 'Zoom call', sends: 'link' },
-  google_meet: { icon: Video, label: 'Google Meet', sends: 'link' },
-}
-
-function Fact({ icon: Icon, children }: { icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
-  return <span className="flex items-start gap-2.5"><Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0">{children}</span></span>
-}
 
 /** Someone booking with a client link (D-137): we know who they are, and they may be back for the next session. Or with a one-off (D-167), which anyone can book. */
 export interface ClientView {
@@ -98,7 +87,7 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
   const facts = (who?: Host) => {
     const places = (who ? [who] : pub.hosts).map((h) => placeOf(pub.page, h))
     const place = places[0] ?? placeOf(pub.page)
-    const W = where[place.locationType]
+    const W = PLACES[place.locationType]
     const sent = asks ? 'once it’s confirmed' : 'when you book'
     return (
       <div className="text-muted-foreground grid gap-2 text-sm">

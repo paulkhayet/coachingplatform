@@ -554,6 +554,13 @@
       "when": 1798604041484,
       "tag": "0078_discount_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1798604754063,
+      "tag": "0079_offers",
+      "breakpoints": true
     }
   ]
 }
