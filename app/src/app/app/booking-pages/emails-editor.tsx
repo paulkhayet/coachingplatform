@@ -15,7 +15,7 @@ import { reminderLabel } from '@/lib/booking/reminders'
 import { cn } from '@/lib/utils'
 
 /** The emails an event type sends by itself (D-158): one line each, and the one being written open. */
-export function EmailsEditor({ emails, onChange, wrong, preview }: { emails: AutoEmail[]; onChange: (emails: AutoEmail[]) => void; /** Something's missing in one of them. */ wrong: boolean; preview: (email: AutoEmail) => React.ReactNode }) {
+export function EmailsEditor({ emails, onChange, wrong, preview, fixed = false }: { /** A template sets these (D-159): they can be read, but not changed. */ fixed?: boolean; emails: AutoEmail[]; onChange: (emails: AutoEmail[]) => void; /** Something's missing in one of them. */ wrong: boolean; preview: (email: AutoEmail) => React.ReactNode }) {
   const [open, setOpen] = useState<string | null>(null)
   const update = (id: string, patch: Partial<AutoEmail>) => onChange(emails.map((e) => (e.id === id ? { ...e, ...patch } : e)))
   const add = (email: (typeof READY_EMAILS)[number]['email']) => {
@@ -39,11 +39,11 @@ export function EmailsEditor({ emails, onChange, wrong, preview }: { emails: Aut
                     <span className="grid min-w-0 flex-1 gap-0.5"><span className="truncate font-medium">{e.subject.trim() || 'No subject yet'}</span><span className="text-muted-foreground">{whenLabel(e)}</span></span>
                     <ChevronDown aria-hidden="true" className={cn('text-muted-foreground size-4 shrink-0 transition-transform', shown && 'rotate-180')} />
                   </button>
-                  <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove “${e.subject}”`} onClick={() => onChange(emails.filter((x) => x.id !== e.id))}><Trash2 /></Button>
+                  {!fixed && <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={`Remove “${e.subject}”`} onClick={() => onChange(emails.filter((x) => x.id !== e.id))}><Trash2 /></Button>}
                 </div>
                 {shown && (
                   <div id={at('edit')} className="grid grid-cols-1 gap-5 border-t px-4 py-5">
-                    <fieldset className="grid min-w-0 gap-1.5">
+                    {!fixed && <><fieldset className="grid min-w-0 gap-1.5">
                       <legend className="mb-2 text-sm leading-none font-medium">Send it</legend>
                       <div className="flex flex-wrap gap-2">
                         <NativeSelect aria-label="How long" value={e.minutes} className="w-36" onChange={(ev) => update(e.id, { minutes: Number(ev.target.value) })}>
@@ -64,7 +64,7 @@ export function EmailsEditor({ emails, onChange, wrong, preview }: { emails: Aut
                       <Textarea id={at('body')} value={e.body} rows={7} maxLength={MAX_BODY} onChange={(ev) => update(e.id, { body: ev.target.value })} aria-invalid={(missing && !e.body.trim()) || undefined} aria-describedby={at('words')} />
                       <Hint id={at('words')}>We fill in {'{name}'}, {'{event}'}, {'{host}'} and {'{business}'} for each guest.</Hint>
                     </div>
-                    <Choice checked={e.again} onChange={(ev) => update(e.id, { again: ev.target.checked })} hint={isFollowUp(e.on) ? 'Guests who already have another booking with you don’t get this email.' : undefined}>Add a button to book again</Choice>
+                    <Choice checked={e.again} onChange={(ev) => update(e.id, { again: ev.target.checked })} hint={isFollowUp(e.on) ? 'Guests who already have another booking with you don’t get this email.' : undefined}>Add a button to book again</Choice></>}
                     {preview(e)}
                   </div>
                 )}
@@ -73,7 +73,7 @@ export function EmailsEditor({ emails, onChange, wrong, preview }: { emails: Aut
           })}
         </ul>
       )}
-      {emails.length < MAX_AUTO_EMAILS && (
+      {!fixed && emails.length < MAX_AUTO_EMAILS && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button type="button" variant="outline" size="sm" className="justify-self-start"><Plus /> Add an email</Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-72">

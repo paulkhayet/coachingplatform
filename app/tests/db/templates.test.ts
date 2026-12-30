@@ -124,6 +124,21 @@ describe.skipIf(!DB_URL)('templates (D-157)', () => {
     expect(await copies()).toMatchObject([{ places: 8, lengths: [], needs_approval: false }, { places: 8 }])
   })
 
+  it('sends the same emails for a whole team (D-159)', async () => {
+    const thanks = { id: 'thanks', on: 'after' as const, minutes: 60, subject: 'Thank you', body: 'Hi', again: false, since: 1 }
+    const id = (await saveTemplate(biz, input({ locked: ['emails'] }, { emails: [thanks] })))!
+    const [ana] = await copies()
+    expect(ana.emails).toEqual([thanks])
+    await expect(edit('ana', ana.id, { emails: sql.json([]) })).rejects.toMatchObject(denied)
+    expect(await edit('ana', ana.id, { duration_minutes: 20 })).toHaveLength(1)
+    await saveTemplate(biz, input({ locked: ['emails'] }, { emails: [{ ...thanks, subject: 'Thanks so much' }] }), { id })
+    expect((await copies()).map((c) => [c.emails[0].subject, c.duration_minutes])).toEqual([['Thanks so much', 20], ['Thanks so much', 30]])
+    // Each person's own again once the template lets go of them.
+    await saveTemplate(biz, input({ locked: [] }, { emails: [] }), { id })
+    expect(await edit('ana', ana.id, { emails: sql.json([{ ...thanks, subject: 'Ana says thanks' }]) })).toHaveLength(1)
+    expect((await copies()).map((c) => c.emails[0].subject)).toEqual(['Ana says thanks', 'Thanks so much'])
+  })
+
   it('makes one copy each when it’s saved twice at once, and stays inside the business', async () => {
     const id = (await saveTemplate(biz, input()))!
     await sql`INSERT INTO public.team_group_members (group_id, membership_id, business_id) VALUES (${sales}, ${people.cat.id}, ${biz.id})`

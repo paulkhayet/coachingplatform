@@ -397,13 +397,13 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           {e.reminders && <FieldError>{e.reminders}</FieldError>}
         </Fold>
 
-        <Fold title="Automatic emails" badge={badge} summary={locked && !emails.length ? 'None' : emailsSummary(emails)} {...fold('emails')}>
+        <Fold title="Automatic emails" badge={badge} summary={locked && !emails.length ? 'None' : emailsSummary(emails)} {...fold('emails')} {...same('emails')} disabled={false}>
           <input type="hidden" name="emails" value={JSON.stringify(emails)} />
           {locked && !emails.length
             ? <p className="text-sm">With {upgradeTo}, a thank-you or an invitation to book again goes out by itself.</p>
             : <>
-              <p className="text-sm">{emails.length ? 'Sent for you, in your own words.' : `Thank ${them} afterwards, or invite ${them} to book again. Nothing is sent until you add it here.`}</p>
-              <EmailsEditor emails={emails} onChange={setEmails} wrong={Boolean(e.emails)} preview={(email) => open.has('emails') && <EmailPreview look={look} sample={sample()} email={email} />} />
+              <p className="text-sm">{keeps('emails') ? (emails.length ? 'The template sends these for everyone who has it.' : 'The template doesn’t send any.') : emails.length ? 'Sent for you, in your own words.' : `Thank ${them} afterwards, or invite ${them} to book again. Nothing is sent until you add it here.`}</p>
+              <EmailsEditor fixed={keeps('emails')} emails={emails} onChange={setEmails} wrong={Boolean(e.emails)} preview={(email) => <EmailPreview look={look} sample={sample()} email={email} />} />
             </>}
           {e.emails && <FieldError>{e.emails}</FieldError>}
         </Fold>

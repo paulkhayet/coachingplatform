@@ -164,6 +164,7 @@ export function fillIn(formData: FormData, d: PageDefaults, locked: readonly Tem
     guests: () => { tick('allowOthers', d.allowOthers); tick('needsApproval', d.needsApproval) },
     questions: () => { put({ questions: JSON.stringify(d.questions) }); tick('askNotes', d.askNotes) },
     reminders: () => put({ reminders: JSON.stringify(d.reminders), reminderNote: d.reminderNote }),
+    emails: () => put({ emails: JSON.stringify(d.emails) }),
   }
   for (const part of locked) parts[part]()
   if (holdsPlaces(locked)) {

@@ -13,6 +13,7 @@ export const PARTS = {
   guests: { label: 'Guests', settings: ['allowOthers', 'needsApproval'] },
   questions: { label: 'Questions', settings: ['questions', 'askNotes'] },
   reminders: { label: 'Reminder emails', settings: ['reminders', 'reminderNote'] },
+  emails: { label: 'Automatic emails', settings: ['emails'] },
 } as const satisfies Record<string, { label: string; settings: readonly Setting[] }>
 
 export type TemplatePart = keyof typeof PARTS
