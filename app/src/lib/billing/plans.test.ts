@@ -42,6 +42,8 @@ describe('plans', () => {
     const features = (o: { personal: boolean; zoom: boolean }) => planRows(o).map((r) => r.feature).join()
     expect(features({ personal: true, zoom: false })).not.toMatch(/Zoom|People/)
     expect(features({ personal: false, zoom: true })).toMatch(/People.*Zoom/)
+    expect(features({ personal: false, zoom: true })).toMatch(/Groups.*Templates.*Routing forms/)
+    expect(features({ personal: true, zoom: true })).not.toMatch(/Groups|Templates|Routing/)
     // Hidden for now (D-139).
     expect(features({ personal: true, zoom: true }).includes('Client links')).toBe(CLIENT_LINKS)
   })

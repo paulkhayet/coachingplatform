@@ -190,11 +190,11 @@ export async function readHosts(formData: FormData, choice: { options: CoachOpti
     // Pools are for hosting together, where everyone is in one place.
     people.push({ ...own, pool: together ? pool : null, locationType: together ? null : locationType, locationDetail: together || !locationType || makesOwnLink(locationType) ? null : locationDetail || null })
   }
-  if (people.length === 0) return { values, error: 'Choose at least one person for the group.' }
+  if (people.length === 0) return { values, error: 'Choose at least one person to host.' }
   if (together) {
     const { always, pools } = splitHosts({ hostMembershipId: null, needsEveryone: true }, people.map((p) => ({ id: p.id, pool: p.pool ?? null })))
     const size = always.length + pools.length
-    if (size < 2) return { values, error: pools.length ? 'Choose someone who’s always there too, or a second group. If you only need one person, choose “Whoever’s free from a group”.' : 'Choose at least 2 people to host together.' }
+    if (size < 2) return { values, error: pools.length ? 'Choose someone who’s always there too, or a second set of people. If you only need one person, choose “Whoever’s free”.' : 'Choose at least 2 people to host together.' }
     if (size > MAX_TOGETHER) return { values, error: `At most ${MAX_TOGETHER} people can host a booking together.` }
     if (people.length > MAX_IN_TEAMS) return { values, error: `Choose at most ${MAX_IN_TEAMS} people.` }
   }

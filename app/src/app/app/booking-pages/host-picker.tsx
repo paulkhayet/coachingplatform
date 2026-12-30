@@ -111,7 +111,7 @@ export function HostPicker({ choice, pick, onPick, usualHours, offered, guestsCh
           {choice.options.filter((o) => choice.alone?.includes(o.id) ?? true).map((o) => <option key={o.id} value={o.id}>{o.id === choice.me ? `${o.name} (you)` : o.name}</option>)}
         </NativeSelect>
       )}
-      <Choice type="radio" checked={mode === 'shared'} onChange={() => onPick({ mode: 'shared' })}>Whoever’s free from a group</Choice>
+      <Choice type="radio" checked={mode === 'shared'} onChange={() => onPick({ mode: 'shared' })}>Whoever’s free</Choice>
       {mode === 'shared' && people('Guests see every time at least one of these people is free. Each booking goes to someone who is, shared out evenly, and stays with them if it’s moved.')}
       <Choice type="radio" checked={mode === 'everyone'} onChange={() => onPick({ mode: 'everyone' })}>Several people together</Choice>
       {mode === 'everyone' && people('Guests only see times that work for everyone who’s always there. If some of you take turns, one person who’s free joins each booking.')}
@@ -127,7 +127,7 @@ function Person({ name, host, together, pools, usualHours, offered, onChosen, on
   /** Null while they aren't chosen. */
   host: PageHost | null
   together: boolean
-  /** How many groups take turns so far. */
+  /** How many sets of people take turns so far. */
   pools: number
   usualHours: WeeklyWindow[]
   offered: (type: LocationType) => boolean
@@ -154,8 +154,8 @@ function Person({ name, host, together, pools, usualHours, offered, onChosen, on
               <div className="w-full @max-sm:order-last @max-sm:pl-6.5 @sm:w-44">
                 <NativeSelect aria-label={`When ${name} joins`} value={host.pool ?? 0} onChange={(ev) => onChange({ pool: Number(ev.target.value) || null })}>
                   <option value={0}>Always there</option>
-                  {/* Another group is only worth offering once there's one before it. */}
-                  {Array.from({ length: Math.min(MAX_POOLS, Math.max(1, pools + 1)) }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{pools > 1 || n > 1 ? `Takes turns, group ${n}` : 'Takes turns'}</option>)}
+                  {/* Another set is only worth offering once there's one before it. */}
+                  {Array.from({ length: Math.min(MAX_POOLS, Math.max(1, pools + 1)) }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{pools > 1 || n > 1 ? `Takes turns, set ${n}` : 'Takes turns'}</option>)}
                 </NativeSelect>
               </div>
             )}

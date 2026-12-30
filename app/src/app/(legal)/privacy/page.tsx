@@ -40,7 +40,7 @@ export default function PrivacyPage() {
 
       <h3>About guests</h3>
       <ul>
-        <li><strong>Booking details:</strong> your name and email address, your time zone, the time you booked, your phone number if the booking is a phone call, your answers to the host’s questions, and a note if you add one. The host can see all of this.</li>
+        <li><strong>Booking details:</strong> your name and email address, your time zone, the time you booked, your phone number if the booking is a phone call, your answers to the host’s questions, and a note if you add one. The host can see all of this, and can mark that you didn’t come.</li>
         <li><strong>Forms before booking:</strong> some hosts ask a few questions first, to send you to the right meeting. The host gets your answers, and your name and email address if they ask for them, when you press Continue, even if you don’t book afterwards.</li>
         <li><strong>Answering a poll:</strong> a host can send you a link to say which of a few times you can make. The host and their team get your name, email address, time zone and answers. Other people who answer see how many can make each time, not who.</li>
         <li><strong>If a host adds you:</strong> a host can book a time for you, or make you a private link to book with. To do that, they give us your name and email address, and your phone number if it’s a phone call.</li>
@@ -66,7 +66,7 @@ export default function PrivacyPage() {
         <li>To show hosts how many people visit their booking pages, where they come from and how many book.</li>
         <li>To see how schedulefa.st is doing: how many people visit and sign up, how far they get in setting up their page, and how many bookings and purchases are made. For this we look at accounts and totals, not at who a guest is or what a booking is about.</li>
         <li>To send emails about bookings to hosts and guests: confirmations, reminders, changes, cancellations and links to book with. Hosts can also have emails sent to their guests in their own words, such as a thank-you after a meeting. Guests can stop the ones sent after a meeting, and we keep their address on that host’s account so they stay stopped.</li>
-        <li>To send emails you need, such as confirming your email address, sign-in and password links, and warnings that a calendar has stopped working.</li>
+        <li>To send emails you need, such as confirming your email address, sign-in and password links, and warnings that a calendar or other connection has stopped working.</li>
         <li>To take payment for paid plans.</li>
         <li>To keep the service secure, respond when you contact us, and fix problems.</li>
       </ul>
@@ -88,7 +88,8 @@ export default function PrivacyPage() {
         Google user data is used only to provide these features to the person who connected it. We do not sell it, share it with anyone except
         the service providers listed below who help us run schedulefa.st, use it for advertising, or use it to train AI models, and no person
         at schedulefa.st reads it unless you ask us to for support or the law requires it. Of those providers, Supabase stores Google
-        Calendar data, Vercel processes it while running the website, and Resend sends the emails that carry Google Meet links. Our use of
+        Calendar data, Vercel processes it while running the website, and Resend sends the emails that carry Google Meet links. If you add a webhook, the software you chose for it gets the
+        Google Meet link of each booking too. Our use of
         information received from Google APIs adheres to the{' '}
         <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer">Google API Services User Data Policy</a>,
         including the Limited Use requirements.

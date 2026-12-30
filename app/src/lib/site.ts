@@ -5,6 +5,6 @@ export const EMAIL_SENDER = 'hello@schedulefa.st'
 /** For anyone we've just emailed: a new sender's mail can land there (D-148). */
 export const CHECK_SPAM = 'Can’t find it? Check spam.'
 export const OPERATOR = 'Paul Khayet'
-export const POLICIES_UPDATED = 'December 29, 2026'
+export const POLICIES_UPDATED = 'December 30, 2026'
 /** When we answer people, and how soon at most (D-140). Zoom's App Marketplace asks us to say. */
 export const SUPPORT = { hours: 'Monday to Friday, 9 AM to 5 PM Pacific time', reply: 'within 2 business days' }

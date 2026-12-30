@@ -88,7 +88,7 @@ export default function TermsPage() {
 
       <h2>Payments from your guests</h2>
       <p>
-        If you charge for bookings, guests pay you directly through your own Stripe account. Stripe’s terms, including the{' '}
+        If you charge guests, for bookings, packages, invoices or anything else, they pay you directly through your own Stripe account. Stripe’s terms, including the{' '}
         <a href="https://stripe.com/connect-account/legal" target="_blank" rel="noreferrer">Stripe Connected Account Agreement</a>, apply to
         those payments, and so do its processing fees. You are responsible for refunds, disputes and taxes on your own sales.
       </p>

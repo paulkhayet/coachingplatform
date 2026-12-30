@@ -442,7 +442,7 @@ describe.skipIf(!DB_URL)('who hosts', () => {
 
     it('says whose settings are wrong', async () => {
       expect((await readForm('shared', [{ ...plain, id: B, hours: [] }])).error).toBe('Ben: choose at least one day.')
-      expect((await readForm('shared', [])).error).toBe('Choose at least one person for the group.')
+      expect((await readForm('shared', [])).error).toBe('Choose at least one person to host.')
     })
   })
 })

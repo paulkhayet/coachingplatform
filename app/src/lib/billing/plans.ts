@@ -104,7 +104,10 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
   return [
     ...(personal ? [] : [{ feature: 'People', free: 'Just you', paid: 'Everyone you have a seat for' }]),
     { feature: 'Event types', free: '1 active', paid: 'Unlimited' },
-    ...(personal ? [] : [{ feature: 'Event types shared by several people', free: 'No', paid: 'Yes, guests get whoever is free, or choose who they meet' }]),
+    ...(personal ? [] : [{ feature: 'Event types shared by several people', free: 'No', paid: 'Yes, guests get whoever is free, or choose who they meet' },
+      { feature: 'Groups, each with its own booking page and administrator', free: 'No', paid: 'Yes, as many as you like' },
+      { feature: 'Templates, to set an event type up once for several people', free: 'No', paid: 'Yes, as many as you like' },
+      { feature: 'Routing forms, to send each guest to the right person', free: 'No', paid: 'Yes, as many as you like' }]),
     { feature: 'Charging for bookings, with your own Stripe', free: `Yes, and we keep ${FREE_FEE_PERCENT}%`, paid: 'Yes, and we keep nothing' },
     { feature: 'Packages: several sessions for one price', free: 'No', paid: 'Yes, and each buyer gets a link to book them' },
     { feature: 'Payment links, to be paid without a booking', free: 'No', paid: 'Yes, as many as you like' },
