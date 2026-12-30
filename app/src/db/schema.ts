@@ -808,7 +808,8 @@ export const bookingPages = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    check('booking_pages_for_client_link', sql`not ${t.forClientLink} or (${t.unlisted} and ${t.places} is null and ${t.archivedAt} is null)`),
+    // Several people can answer a poll (D-170), so its meeting can have places.
+    check('booking_pages_for_link', sql`not ${t.forClientLink} or (${t.unlisted} and ${t.archivedAt} is null)`),
     check('booking_pages_open_times', sql`${t.openTimes} is null or (${t.forClientLink} and jsonb_typeof(${t.openTimes}) = 'array')`),
     check('booking_pages_needs_everyone', sql`not ${t.needsEveryone} or ${t.hostMembershipId} is null`),
     check('booking_pages_guest_picks', sql`not ${t.guestPicks} or (${t.hostMembershipId} is null and not ${t.needsEveryone} and ${t.places} is null and not ${t.forClientLink})`),
@@ -903,6 +904,46 @@ export const clientLinks = pgTable(
     check('client_links_guest_email_length', sql`char_length(${t.guestEmail}) between 3 and 254`),
   ],
 )
+
+/**
+ * Times offered to several people, who say which of them they can make (D-170). The host then books one. The meeting's own
+ * settings are a row in `booking_pages`, as with a client link. Server only.
+ */
+export const polls = pgTable('polls', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  bookingPageId: uuid('booking_page_id').notNull().references(() => bookingPages.id, { onDelete: 'cascade' }),
+  /** When each one starts, like "2027-01-12T09:30:00.000Z", in order. */
+  times: jsonb('times').$type<string[]>().notNull(),
+  createdBy: uuid('created_by').references(() => profiles.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Set while its chosen time is being booked, so that can’t happen twice. */
+  bookedAt: timestamp('booked_at', { withTimezone: true }),
+}, (t) => [
+  index('polls_business_idx').on(t.businessId, t.createdAt),
+  uniqueIndex('polls_page_key').on(t.bookingPageId),
+  index('polls_created_by_idx').on(t.createdBy),
+  check('polls_times', sql`jsonb_typeof(${t.times}) = 'array' and jsonb_array_length(${t.times}) between 1 and 30`),
+])
+
+/** What one person said to a poll (D-170). Answering again changes it. Server only. */
+export const pollVotes = pgTable('poll_votes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  pollId: uuid('poll_id').notNull().references(() => polls.id, { onDelete: 'cascade' }),
+  guestName: text('guest_name').notNull(),
+  guestEmail: text('guest_email').notNull(),
+  guestTimezone: text('guest_timezone'),
+  /** The times they can make. None when nothing suits them. */
+  times: jsonb('times').$type<string[]>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  // One answer each. Emails are saved in lower case.
+  uniqueIndex('poll_votes_guest_key').on(t.pollId, t.guestEmail),
+  check('poll_votes_email', sql`${t.guestEmail} = lower(${t.guestEmail}) and char_length(${t.guestEmail}) between 3 and 254`),
+  check('poll_votes_name_length', sql`char_length(${t.guestName}) between 1 and 120`),
+  check('poll_votes_times', sql`jsonb_typeof(${t.times}) = 'array' and jsonb_array_length(${t.times}) <= 30`),
+])
 
 /** A booked call. The database refuses overlapping confirmed bookings for the same host (see migration). */
 export const bookings = pgTable(

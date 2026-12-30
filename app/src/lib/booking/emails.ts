@@ -166,11 +166,12 @@ export function invitedEmail(d: CallDetails, kind: 'booked' | 'moved' | 'cancell
   return { subject: copy.subject, ...render(copy.heading, [copy.line], rows, undefined, footer + (kind === 'cancelled' ? '' : fileFooter(d)), brandOf(d)) }
 }
 
-export function hostNewBooking(d: CallDetails & { guestEmail: string | null; /** Who booked it for the guest (D-106). */ addedBy?: string; extras: [string, string][]; /** Its page in the app. */ url: string }): EmailMessage {
-  const subject = `New booking: ${d.title} with ${d.guestName}`
+export function hostNewBooking(d: CallDetails & { guestEmail: string | null; /** Who booked it for the guest (D-106). */ addedBy?: string; /** Several people booked together (D-170), in place of one guest. */ everyone?: string[]; extras: [string, string][]; /** Its page in the app. */ url: string }): EmailMessage {
+  const who = d.everyone ? `${d.everyone.length} people` : d.guestName
+  const subject = `New booking: ${d.title} with ${who}`
   // Replies to this email go to the guest.
-  const sendLink = d.hostSendsLink && d.guestEmail ? [`${d.guestName} needs a meeting link from you. Reply to this email with one before you meet, and it goes straight to them. To have links made for you, connect Google Calendar in Settings → Integrations.`] : []
-  return { subject, ...render(d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : d.sessions ? 'They booked it with their client link.' : d.oneOff ? 'They booked it with your one-off link, which is now used up.' : 'Someone booked time with you through your booking page.', ...sendLink], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...(d.sessions ? [['Client link', leftText(d.sessions)] as [string, string]] : []), ...d.extras], { label: 'See this booking', url: d.url }, fileFooter(d).trim() || undefined) }
+  const sendLink = d.hostSendsLink && d.guestEmail ? [`${d.everyone ? 'Everyone coming needs a meeting link from you. Email them one before you meet.' : `${d.guestName} needs a meeting link from you. Reply to this email with one before you meet, and it goes straight to them.`} To have links made for you, connect Google Calendar in Settings → Integrations.`] : []
+  return { subject, ...render(d.addedBy ? `${d.title} with ${who}` : `${d.guestName} booked ${d.title}`, [d.addedBy ? `${d.addedBy} booked this for ${who}.` : d.sessions ? 'They booked it with their client link.' : d.oneOff ? 'They booked it with your one-off link, which is now used up.' : 'Someone booked time with you through your booking page.', ...sendLink], [...detailRows(d), d.everyone ? ['Who’s coming', d.everyone.join(', ')] : ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...(d.sessions ? [['Client link', leftText(d.sessions)] as [string, string]] : []), ...d.extras], { label: 'See this booking', url: d.url }, fileFooter(d).trim() || undefined) }
 }
 
 /** Their own link to book the sessions they've agreed with the host (D-137). */
@@ -188,6 +189,13 @@ export function clientLinkEmail({ sessions: { left, total }, ...d }: { guestName
       { label: many ? 'Book your sessions' : 'Book your session', url: d.url },
       `This link is just for you, so keep it to yourself.${many ? ' Come back to it any time to book the next one or see what you’ve booked.' : ''} Reply to this email to reach ${d.hostName}.`, brandOf(d)),
   }
+}
+
+/** Someone answered a host's poll (D-170). */
+export function pollAnswerEmail(d: { guestName: string; guestEmail: string; title: string; /** What they can make, in the host's time zone. */ times: string[]; /** How it stands, like "4 answers". */ answers: string; /** The times that suit most people so far. */ best?: string; url: string }): EmailMessage {
+  const rows: Row[] = [['From', `${d.guestName} <${d.guestEmail}>`], ['Can make', d.times.length ? d.times.join('\n') : 'None of the times'], ['So far', d.answers]]
+  if (d.best) rows.push(['Best time', d.best])
+  return { subject: `${d.guestName} answered “${d.title}”`, ...render(`${d.guestName} answered your poll`, [d.times.length ? `${d.guestName} has told you which times work for ${d.title}.` : `None of the times you offered for ${d.title} work for ${d.guestName}.`], rows, { label: 'See all the answers', url: d.url }, `Book a time whenever you’re ready. Reply to this email to reach ${d.guestName}.`) }
 }
 
 /** Someone chose a new host for a booking (D-151): whether it has a new time too, and what they want to say about it. */

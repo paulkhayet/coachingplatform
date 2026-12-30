@@ -638,7 +638,7 @@ export interface GuestExtras {
   /** Email addresses of people they're bringing (D-101). */
   others?: string[]
   /** Someone on the host's side is booking it for the guest (D-106). `host` is who has to take it, on an event type people take in turn. `anyHours` when they chose a time outside the usual ones (D-163). */
-  addedBy?: { userId: string; host?: string; anyHours?: boolean }
+  addedBy?: { userId: string; host?: string; anyHours?: boolean; /** One of several people booked together (D-170): the host hears once, with the `last` of them. */ together?: 'more' | 'last' }
   /** Who the guest chose to meet (D-150), where they can choose. */
   host?: string
   /** A form chose that person (D-165), so the event type doesn't have to let guests choose. */
@@ -859,7 +859,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     return { ok: true, bookingId }
   }
   if (!paid) {
-    await afterConfirmed(bookingId)
+    await afterConfirmed(bookingId, addedBy?.together)
     return { ok: true, bookingId }
   }
 
@@ -1462,10 +1462,10 @@ async function addedByFor(b: Booking, host: Booking) {
 const newsTo = (b: Booking, host: Booking) => b.addedBy !== host.hostUserId || hostGetsFile(host)
 
 /** Creates the booking's meeting link, puts it on the host's calendar and emails the guest and host. */
-export async function afterConfirmed(bookingId: string) {
+export async function afterConfirmed(bookingId: string, together?: 'more' | 'last') {
   const first = await context(bookingId)
   if (!first || first.booking.status !== 'confirmed') return
-  if (first.booking.sessionId) return afterPlaceTaken(first)
+  if (first.booking.sessionId) return afterPlaceTaken(first, together)
   const c = await setUpMeeting(first)
   const b = c.booking
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}`, booking: b })
@@ -1500,7 +1500,7 @@ export async function guestCounts(ids: (string | null)[]) {
 const placesTaken = (group: NonNullable<Ctx['group']>) => `${group.guests.length} of ${group.places}`
 
 /** Someone has a place at a group event (D-102). They're told about their own booking, and the host who's coming. */
-async function afterPlaceTaken(first: Ctx) {
+async function afterPlaceTaken(first: Ctx, together?: 'more' | 'last') {
   const before = await context(first.booking.sessionId!)
   if (!before) return
   const session = await refreshSession(before)
@@ -1511,7 +1511,9 @@ async function afterPlaceTaken(first: Ctx) {
   const b = c.booking
   if (b.guestEmail) await sendEmail(b.guestEmail, attach(guestConfirmation(details(c, true)), guestFile(c, 'request', b.createdAt)), { replyTo: c.hostEmail, idempotencyKey: `confirm:${b.id}`, booking: b })
   const tellHost = async (h: Ctx) => {
-    if (h.hostEmail && newsTo(b, h.booking)) await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(c, false), location: details(h, false).location, calendarFile: hostGetsFile(h.booking), guestEmail: b.guestEmail, addedBy: await addedByFor(b, h.booking), extras: [['Places taken', placesTaken(h.group!)], ...guestAnswers(b)], url: hostUrl(h.booking.id) }), hostFile(h, 'publish', new Date())), { replyTo: b.guestEmail, idempotencyKey: `host-new:${b.id}:${h.booking.id}`, booking: b })
+    if (together === 'more' || !h.hostEmail || !newsTo(b, h.booking)) return
+    const everyone = together ? h.group!.guests.map((g) => (g.guestEmail ? `${g.guestName} <${g.guestEmail}>` : g.guestName)) : undefined
+    await sendEmail(h.hostEmail, attach(hostNewBooking({ ...details(c, false), everyone, location: details(h, false).location, calendarFile: hostGetsFile(h.booking), guestEmail: b.guestEmail, addedBy: await addedByFor(b, h.booking), extras: everyone ? [] : [['Places taken', placesTaken(h.group!)], ...guestAnswers(b)], url: hostUrl(h.booking.id) }), hostFile(h, 'publish', new Date())), { replyTo: everyone ? undefined : b.guestEmail, idempotencyKey: `host-new:${b.id}:${h.booking.id}`, booking: b })
   }
   await tellHost(session)
   await forExtraHosts(session.booking.id, async (other) => tellHost(await refreshSession(other)))

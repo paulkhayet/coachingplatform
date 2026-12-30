@@ -29,6 +29,10 @@ export const LIMITS = {
   clientLinksPerPerson: { max: 50, seconds: DAY },
   /** One-off meetings one person makes (D-167). Nothing is sent, so there's room for a busy day. */
   oneOffsPerPerson: { max: 200, seconds: DAY },
+  /** Polls one person makes (D-170), and answers from one internet address and to one poll. Each new answer emails the host. */
+  pollsPerPerson: { max: 50, seconds: DAY },
+  votesPerAddress: { max: 30, seconds: HOUR },
+  votesPerPoll: { max: 150, seconds: DAY },
   /** People that guests on one internet address add to their bookings (D-101). Each of them gets emails they didn't ask for. */
   othersPerAddress: { max: 20, seconds: DAY },
   /** The same for one page, however many addresses it comes from. */
