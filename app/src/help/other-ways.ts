@@ -31,10 +31,10 @@ If you’re not sure, start with an event type. It covers most meetings, and it�
 
 ## A few examples
 
-- **A coach** signs a client for eight sessions. A client link lets them book exactly eight, whenever they like.
-- **A recruiter** offers a second interview. A one-off meeting has three times, and closes once one is taken.
-- **A board** has five members with full calendars. A poll shows which evening most of them can make.
-- **A consultant** writes to a lead. Three times in the email are quicker to answer than a link.
+- A coach signs a client for eight sessions. A client link lets them book exactly eight, whenever they like.
+- A recruiter offers a second interview. A one-off meeting has three times, and closes once one is taken.
+- A board has five members with full calendars. A poll shows which evening most of them can make.
+- A consultant writes to a lead. Three times in the email are quicker to answer than a link.
 `,
     },
     {
@@ -124,9 +124,9 @@ Your reader clicks the time that suits them, types their name and email, and it�
 
 ## Good to know
 
-- **Check the time zone.** The times are written in the one you choose on that page. Pick your reader’s if you know it. When they click, they see it on their own clock.
-- **Times aren’t held.** Someone else can still book one. Whoever clicks a time that’s gone is shown what’s still open.
-- **It works anywhere you can paste a link.** In apps that only take plain text, each time has its address next to it.
+- Check the time zone. The times are written in the one you choose on that page. Pick your reader’s if you know it. When they click, they see it on their own clock.
+- Times aren’t held. Someone else can still book one. Whoever clicks a time that’s gone is shown what’s still open.
+- It works anywhere you can paste a link. In apps that only take plain text, each time has its address next to it.
 
 ## If the meeting should only happen once
 

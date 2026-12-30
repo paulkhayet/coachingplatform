@@ -219,11 +219,11 @@ Start with **Next 7 days** at the bottom of **Availability**. It shows when you�
 
 It’s about you, not the event type:
 
-1. **Your hours.** Is the day ticked, and does the time fall inside it? Check **Weekly hours**.
-2. **That date.** Look for it under **Hours for one date** and **Time off**.
-3. **Another booking.** Look in **Bookings**. Requests waiting for your answer hold their time too.
-4. **Your calendar.** An event marked busy blocks the time, even if you forgot about it. Check every calendar that’s ticked in **Settings → Integrations**.
-5. **The business’s opening hours**, if you’re on a team. You can only be booked while it’s open.
+1. Your hours: is the day ticked, and does the time fall inside it? Check **Weekly hours**.
+2. That date: look for it under **Hours for one date** and **Time off**.
+3. Another booking: look in **Bookings**. Requests waiting for your answer hold their time too.
+4. Your calendar: an event marked busy blocks the time, even if you forgot about it. Check every calendar that’s ticked in **Settings → Integrations**.
+5. The business’s opening hours, if you’re on a team: you can only be booked while it’s open.
 
 ## If you’re free then, but guests can’t see it
 
@@ -231,9 +231,9 @@ It’s about the event type. Open it and check **Scheduling rules**:
 
 1. **Minimum notice.** With 4 hours’ notice, nobody can book the next 4 hours.
 2. **Booking window.** With 30 days, nothing further ahead shows.
-3. **Length and buffers.** The whole meeting has to fit, with its gaps. A 60-minute meeting doesn’t fit in a free 45 minutes.
+3. Length and buffers: the whole meeting has to fit, with its gaps. A 60-minute meeting doesn’t fit in a free 45 minutes.
 4. **Most bookings.** Once you reach the limit, the rest of that day, week or month closes. Check **Booking limits** in **Availability** too.
-5. **Hours.** The event type may have hours of its own.
+5. The event type’s own **Hours**, if it has any.
 
 ## If there are no times at all
 

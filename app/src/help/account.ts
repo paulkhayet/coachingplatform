@@ -67,8 +67,8 @@ To stop, clear the box and save again.
 
 ## Where to find the IDs
 
-- **Google Analytics:** open Admin, then Data streams, and choose your website. The ID starts with \`G-\`.
-- **Meta:** open Events Manager, then Data sources. The ID is a long number. Meta also calls it a dataset ID.
+- Google Analytics: open Admin, then Data streams, and choose your website. The ID starts with \`G-\`.
+- Meta: open Events Manager, then Data sources. The ID is a long number. Meta also calls it a dataset ID.
 
 ## What they get
 
@@ -123,7 +123,7 @@ Each event type has its own link too, after yours. You can change it in the even
 Only the owner can change these. Open **Settings → Business**.
 
 - **Business name** is on your booking page and in every email.
-- **Your logo** shows best if it’s square.
+- Your logo shows best if it’s square.
 - **Booking link** is the address of your booking page. If you change it, links you’ve shared before keep working.
 - **About**, **Website** and **Contact email** are optional, and show at the top of your booking page.
 - **Your color** is part of Team. See [Your color, photo and logo](/help/your-color).

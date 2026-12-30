@@ -59,9 +59,9 @@ Guests see the price before they pick a time. After filling in their details, th
 
 ## Prices that differ
 
-- **By length.** If guests can choose how long to meet, each length has its own price. See [Let guests choose the length](/help/several-lengths).
-- **By person.** For a [group event](/help/group-events), each guest pays for their own place.
-- **For one client.** Give them a [client link](/help/client-links) with its own price, or a [discount code](/help/discount-codes).
+- By length: if guests can choose how long to meet, each length has its own price. See [Let guests choose the length](/help/several-lengths).
+- By person: for a [group event](/help/group-events), each guest pays for their own place.
+- For one client: give them a [client link](/help/client-links) with its own price, or a [discount code](/help/discount-codes).
 
 ## If you accept each booking first
 
@@ -263,8 +263,8 @@ Stripe doesn’t give back its own fee when you refund a payment. If you’re on
       body: `
 ## What we take
 
-- **On Free, ${price.fee} of each payment.** It comes out before the money reaches you.
-- **On Pro and Team, nothing.**
+- On Free, ${price.fee} of each payment. It comes out before the money reaches you.
+- On Pro and Team, nothing.
 
 ## What Stripe takes
 

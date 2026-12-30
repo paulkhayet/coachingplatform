@@ -76,8 +76,8 @@ Their name shows what’s left, under **Still to do**:
 
 Each person takes one seat, and so does an open invitation. Guests never need one.
 
-- **To add seats**, open **Settings → Plan**. Each one is ${price.extra}, once.
-- **When someone leaves**, their seat is free for the next person.
+- To add seats, open **Settings → Plan**. Each one is ${price.extra}, once.
+- When someone leaves, their seat is free for the next person.
 
 ## If an invitation doesn’t arrive
 
