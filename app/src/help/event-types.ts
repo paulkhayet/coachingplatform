@@ -88,7 +88,7 @@ If you make a new link for each meeting, say so instead: “I’ll email you the
 
 ## When you host with other people
 
-If bookings go to whoever’s free, each host can meet somewhere of their own. Read [Share an event type](/help/share-an-event-type).
+If bookings go to whoever’s free, each host can meet somewhere of their own. Read [Event types with several hosts](/help/share-an-event-type).
 
 ## If something isn’t right
 

@@ -1,5 +1,6 @@
 import { MAX_AUTO_EMAILS } from '@/lib/booking/auto-emails'
 import { MAX_REMINDERS } from '@/lib/booking/reminders'
+import { EMAIL_SENDER } from '@/lib/site'
 import type { Section } from './guides'
 
 export const emails: Section = {
@@ -136,7 +137,7 @@ It’s at the bottom of booking pages and emails on the free plan. With Pro or T
       body: `
 1. Look in the spam or junk folder, and in Gmail’s Promotions and Updates tabs.
 2. Open the email and mark it “not spam”.
-3. Add hello@schedulefa.st to your contacts, so the next ones arrive.
+3. Add ${EMAIL_SENDER} to your contacts, so the next ones arrive.
 
 If a guest can’t find theirs, they can do the same. Send them [I didn’t get the email](/help/no-email).
 
@@ -149,7 +150,7 @@ Open their booking in **Bookings**:
 
 ## If your work email blocks us
 
-Ask your IT team to allow messages from schedulefa.st. Every email we send comes from hello@schedulefa.st, and is signed so that mail services can check it’s really from us.
+Ask your IT team to allow messages from schedulefa.st. Every email we send comes from ${EMAIL_SENDER}, and is signed so that mail services can check it’s really from us.
 
 ## If nothing arrives at all
 

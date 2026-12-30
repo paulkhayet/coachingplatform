@@ -154,7 +154,7 @@ It’s on as soon as you’re back. You pay once. It isn’t a subscription, so 
 | Team, for the first person | ${price.first} |
 | Team, for each person after | ${price.extra} |
 
-Not sure which one you need? See [What’s in each plan](/help/plans).
+Not sure which one you need? See [Free, Pro and Team](/help/plans).
 
 ## Your receipt
 
@@ -198,7 +198,7 @@ On the sign-in page, choose **Forgot your password?** We email you a link to cho
 
 ## Your email address
 
-It’s how you sign in, and where we tell you about bookings. You can see it in **Settings → Profile**. You can’t change it in the app yet. If you need to, [write to us](/support).
+It’s how you sign in, and where we tell you about bookings. You can see it in **Settings → Profile**. The app can’t change it, so if you need to, [write to us](/support).
 `,
     },
     {

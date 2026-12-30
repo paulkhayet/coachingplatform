@@ -59,7 +59,7 @@ Guests see the price before they pick a time. After filling in their details, th
 
 ## Prices that differ
 
-- By length: if guests can choose how long to meet, each length has its own price. See [Let guests choose the length](/help/several-lengths).
+- By length: if guests can choose how long to meet, each length has its own price. See [Offer several lengths](/help/several-lengths).
 - By person: for a [group event](/help/group-events), each guest pays for their own place.
 - For one client: give them a [client link](/help/client-links) with its own price, or a [discount code](/help/discount-codes).
 

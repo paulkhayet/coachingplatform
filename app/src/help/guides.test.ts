@@ -81,6 +81,8 @@ describe('the help center (D-186)', () => {
       expect(Boolean(guide) || page(to), `${p.guide} links to ${p.href}`).toBe(true)
       if (guide && heading) expect(blocks(guide.body).some((b) => b.type === 'heading' && b.id === heading), `${p.guide} links to ${p.href}`).toBe(true)
     }
+    // "Read [its title]" has to be the title, or the page that opens looks like the wrong one.
+    for (const g of GUIDES) for (const [, words, name] of g.body.matchAll(/\b(?:[Rr]ead|[Ss]ee) \[([^\]]+)\]\(\/help\/([a-z0-9-]+)\)/g)) expect(words, `${g.name} links to ${name}`).toBe(findGuide(name)?.title)
     for (const g of GUIDES) for (const name of g.related ?? []) expect(findGuide(name), `${g.name} suggests ${name}`).toBeTruthy()
   })
 

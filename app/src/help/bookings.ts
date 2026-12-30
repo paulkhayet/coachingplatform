@@ -31,7 +31,7 @@ To let them choose instead, copy their private link from the bottom of the booki
 
 ## Cancel a booking
 
-1. Open the booking and choose **Cancel it**.
+1. Open the booking. Under **Cancel it**, choose **Cancel this booking**.
 2. Add a message if you like. It goes in the email your guest gets.
 3. Choose **Yes, cancel it**. If they paid, the button says **Cancel and refund**, and they get all of it back.
 
@@ -60,7 +60,7 @@ If you have your own account and a business, choose **All my accounts** to see e
 1. Open **Bookings** and choose **Book for a guest**. Or press an empty spot in **Week** view.
 2. Choose the event type, and the length if it has several.
 3. Pick a time, up to ${MAX_LOOKAHEAD_DAYS} days ahead.
-4. Type the **Guest’s name** and **Guest’s email**.
+4. Type the **Guest’s name** and **Guest’s email**. If it’s a phone call, their number too.
 5. Choose **Book and email them**.
 
 They get the same confirmation as anyone who books, with a button to move or cancel it.

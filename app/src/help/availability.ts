@@ -14,7 +14,7 @@ export const availability: Section = {
       related: ['days-off', 'time-zones', 'booking-rules', 'google-calendar'],
       body: `
 1. Open **Availability**.
-2. Under **Weekly hours**, untick any day you don’t take bookings.
+2. Under **Weekly hours**, untick any day you don’t take bookings. If you’re part of a business too, it’s called **Default hours**.
 3. Set when each day starts and ends.
 4. For a break, like lunch, press the plus sign on that day to add more hours. Set the first part to end when the break starts, and the second to start when it’s over.
 5. Check **Your time zone**, then choose **Save hours**.
@@ -66,7 +66,7 @@ Nobody can book you then, whatever your hours say. It works for a two-week vacat
 
 ## Change one day’s hours
 
-1. Under **Hours for one date**, pick the **Date**. It fills in your usual hours for that day.
+1. Under **Hours for one date**, press **Choose a date** and pick the day. Your usual hours for it are filled in.
 2. Change them, then choose **Save this date**.
 
 Use it to open one Saturday, stay late or finish early. Those hours replace your usual ones on that date only.
@@ -219,7 +219,7 @@ Start with **Next 7 days** at the bottom of **Availability**. It shows when you�
 
 It’s about you, not the event type:
 
-1. Your hours: is the day ticked, and does the time fall inside it? Check **Weekly hours**.
+1. Your hours: is the day ticked, and does the time fall inside it? Check **Weekly hours**, or **Default hours** if you’re part of a business.
 2. That date: look for it under **Hours for one date** and **Time off**.
 3. Another booking: look in **Bookings**. Requests waiting for your answer hold their time too.
 4. Your calendar: an event marked busy blocks the time, even if you forgot about it. Check every calendar that’s ticked in **Settings → Integrations**.

@@ -176,7 +176,7 @@ With **Several people together**, each person is **Always there** or **Takes tur
 
 - Each host’s own hours, days off and calendars count. If one hasn’t set their hours, they can’t be booked.
 - A booking stays with its host when a guest moves it. You can [hand it to someone else](/help/find-bookings).
-- If no times show, see [Why can’t guests see any times?](/help/no-times-showing)
+- If no times show, see [Why isn’t a time showing?](/help/no-times-showing)
 `,
     },
     {

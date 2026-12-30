@@ -154,7 +154,7 @@ Your client opens the link, sees how many sessions they have left, and picks the
 
 ## Paying for it
 
-Leave **Price for each session** blank if they’ve paid you already. Set one, and they pay each time they book. To be paid for all of it at once, sell a [package](/help/packages) instead.
+Under **Price**, leave **Price for each session** blank if they’ve paid you already. Set one, and they pay each time they book. To be paid for all of it at once, sell a [package](/help/packages) instead.
 
 ## When a session is cancelled
 

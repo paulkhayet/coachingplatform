@@ -115,7 +115,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Discount codes', free: 'No', paid: 'Yes, as many as you like' },
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, reminders and follow-ups, when you choose' },
-    { feature: 'A most bookings you’ll take', free: 'In a day', paid: 'In a day, a week or a month, for one event type or everything you do' },
+    { feature: 'A limit on how many bookings you take', free: 'In a day', paid: 'In a day, a week or a month, for one event type or everything you do' },
     { feature: 'After guests book', free: 'Our confirmation page', paid: 'Your own page, or your links on ours' },
     { feature: 'Booking for a guest yourself', free: 'In your usual hours', paid: 'Any time you’re free, in your usual hours or not' },
     { feature: 'Your own cancellation policy', free: 'No', paid: 'Yes, on booking pages and in emails' },
