@@ -201,7 +201,7 @@ export async function refundPurchase(charge: Pick<Stripe.Charge, 'payment_intent
 
 /** What someone bought, for their own page. */
 export async function purchaseById(id: string) {
-  const [r] = await adminDb().select({ purchase: purchases, business: { id: businesses.id, name: businesses.name } }).from(purchases).innerJoin(businesses, eq(businesses.id, purchases.businessId)).where(eq(purchases.id, id)).limit(1)
+  const [r] = await adminDb().select({ purchase: purchases, business: { id: businesses.id, name: businesses.name, timezone: businesses.timezone } }).from(purchases).innerJoin(businesses, eq(businesses.id, purchases.businessId)).where(eq(purchases.id, id)).limit(1)
   return r ? { ...r.purchase, business: r.business } : null
 }
 

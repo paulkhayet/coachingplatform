@@ -2,6 +2,7 @@ import { Segments } from '@/components/ui/segments'
 
 const TABS = [
   { tab: 'packages', label: 'Packages', href: '/app/payments/packages' },
+  { tab: 'links', label: 'Payment links', href: '/app/payments/links' },
   { tab: 'codes', label: 'Discount codes', href: '/app/payments/codes' },
 ] as const
 

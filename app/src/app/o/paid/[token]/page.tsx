@@ -38,7 +38,7 @@ export default async function PaidPage({ params, searchParams }: { params: Promi
   }
   if (bought.status === 'pending' || bought.status === 'expired') return <GuestCard><StatusHeader icon={CircleX} title="This wasn’t paid">Nothing was charged. If you’d still like it, open the link {business.name} gave you again.</StatusHeader></GuestCard>
   const refunded = bought.status === 'refunded'
-  const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'long' }).format(bought.paidAt!)
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: business.timezone, dateStyle: 'long' }).format(bought.paidAt!)
   return (
     <GuestCard>
       {refunded ? <StatusHeader icon={Undo2} title="This was refunded">{business.name} has sent your money back. It can take a few days to arrive.</StatusHeader>

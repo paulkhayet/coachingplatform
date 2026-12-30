@@ -8,7 +8,7 @@ import { buyOffer } from '@/app/o/[token]/actions'
 import { bookWithClientLink } from '@/app/c/[token]/actions'
 import { clientLink, clientLinkUrl } from '@/lib/booking/client-links'
 import { justOne } from '@/lib/booking/hosting'
-import { buy, buyersOf, canBeBooked, changePackage, confirmPaidPurchase, makePackage, offerById, offerUrl, offersFor, purchaseUrl, refundPurchase, stopBuying, syncPurchase } from '@/lib/booking/offers'
+import { afterPurchase, buy, buyersOf, canBeBooked, changePackage, confirmPaidPurchase, makePackage, offerById, offerUrl, offersFor, purchaseUrl, refundPurchase, stopBuying, syncPurchase } from '@/lib/booking/offers'
 import { processStripeEvent } from '@/lib/stripe/events'
 import { acceptRequest, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, releaseHold, type BookResult } from '@/lib/booking/server'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
@@ -69,6 +69,7 @@ describe.skipIf(!DB_URL)('what businesses sell', () => {
     for (const f of Object.values(outside)) f.mockClear()
     await sql`DELETE FROM public.bookings WHERE business_id = ${ida.account}`
     await sql`DELETE FROM public.purchases`
+    await sql`DELETE FROM public.client_links`
     await sql`DELETE FROM public.offers`
     await sql`DELETE FROM public.discount_codes`
     await sql`UPDATE public.booking_pages SET price_cents = 4500, places = NULL, needs_approval = false WHERE id = ${ida.page}`
@@ -317,6 +318,47 @@ describe.skipIf(!DB_URL)('what businesses sell', () => {
       await confirmPaidPurchase('cs_pia', 'pi_pia')
       await sql`DELETE FROM public.businesses WHERE id = ${account}`
       expect(await sql`SELECT 1 FROM public.purchases WHERE business_id = ${account} UNION ALL SELECT 1 FROM public.offers WHERE business_id = ${account} UNION ALL SELECT 1 FROM public.client_links WHERE business_id = ${account}`).toHaveLength(0)
+    })
+  })
+
+  describe('payment links (D-173)', () => {
+    const link = async (cents = 12_000) => (await offerById((await sql`INSERT INTO public.offers (business_id, title, description, price_cents, created_by) VALUES (${ida.account}, 'Workshop materials', 'Paints and paper', ${cents}, ${ida.id}) RETURNING id`)[0].id as string))!
+    const bo = { name: 'Bo Payer', email: 'bo@example.com' }
+
+    it('takes a payment without a booking, and tells both people', async () => {
+      const offer = await link()
+      const r = await buy(offer, bo, undefined) as { ok: true; url: string }
+      expect(r.url).toContain('checkout.stripe.com')
+      expect(charged()).toMatchObject({ unit_amount: 12_000, product_data: { name: 'Workshop materials', description: 'Ida Host' } })
+      const [p] = await sql`SELECT * FROM public.purchases`
+      expect(await confirmPaidPurchase(p.stripe_checkout_session_id as string, 'pi_link')).toBe(p.id)
+      await afterPurchase(p.id as string)
+      const [after] = await sql`SELECT * FROM public.purchases`
+      expect(after).toMatchObject({ status: 'paid', sessions: null, client_link_id: null, price_cents: 12_000 })
+      expect(await sql`SELECT 1 FROM public.client_links WHERE business_id = ${ida.account}`).toHaveLength(0)
+      const [receipt] = emailsTo(bo.email)
+      expect(receipt.subject).toBe('Your payment to Ida Host')
+      expect(receipt.text).toContain(purchaseUrl(p.id as string))
+      expect(receipt.text).toContain('Paid: $120')
+      expect(emailsTo('ida@example.com')[0].subject).toBe('Bo Payer paid for Workshop materials')
+      // The same person can pay again.
+      expect((await buy(offer, bo, undefined)).ok).toBe(true)
+      expect((await offersFor(ida.account, 'payment'))[0].sold).toBe(1)
+    })
+
+    it('needs Stripe, and takes codes', async () => {
+      const offer = await link()
+      await code('HALF', { percent: 50 })
+      const { found } = await findCode(ida.account, 'HALF', now) as { found: Parameters<typeof buy>[2] }
+      await buy(offer, bo, found)
+      expect(charged().unit_amount).toBe(6000)
+      await sql`UPDATE public.stripe_accounts SET charges_enabled = false WHERE business_id = ${ida.account}`
+      expect(await buy(offer, bo, undefined)).toEqual({ ok: false, reason: 'unready' })
+      await sql`UPDATE public.stripe_accounts SET charges_enabled = true WHERE business_id = ${ida.account}`
+      // The payment page didn't open, so the code isn't used.
+      outside.checkout.mockRejectedValueOnce(new Error('Stripe is down'))
+      await expect(buy(offer, bo, found)).rejects.toThrow('Stripe is down')
+      expect(await sql`SELECT status FROM public.purchases ORDER BY created_at DESC, status LIMIT 2`).toEqual(expect.arrayContaining([{ status: 'expired' }]))
     })
   })
 })
