@@ -1,0 +1,2 @@
+/** Pages that are mostly words: the policies and the guides. */
+export const prose = '[&_a:not([data-slot=button])]:text-primary [&_a:not([data-slot=button])]:underline [&_a:not([data-slot=button])]:underline-offset-2 [&_h1]:mb-2 [&_h1]:text-3xl [&_h1]:font-semibold [&_h1]:tracking-tight [&_h2]:mt-8 [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-5 [&_h3]:font-medium [&_li]:mt-1 [&_p]:mt-3 [&_p]:leading-relaxed [&_ol]:mt-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:mt-3 [&_ul]:list-disc [&_ul]:pl-5'

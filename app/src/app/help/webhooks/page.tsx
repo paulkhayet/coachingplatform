@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { GuidePage } from '@/components/help/guide-page'
 import { SUPPORT_PATH, WEBHOOKS_PATH } from '@/lib/settings-paths'
 import { EVENTS } from '@/lib/webhooks/words'
 
@@ -67,7 +68,7 @@ const Code = ({ children, label }: { children: string; label: string }) => (
 /** What webhooks send (D-175), for whoever sets up the software at the other end. Keep it true to lib/webhooks/payload.ts. */
 export default function WebhooksHelpPage() {
   return (
-    <article>
+    <GuidePage name="webhooks">
       <h1>Webhooks</h1>
       <p>
         A webhook tells your own software about a booking as it happens, so you can add guests to a customer list, post in a team chat or
@@ -118,6 +119,6 @@ export default function WebhooksHelpPage() {
 
       <h2>Get help</h2>
       <p>Not arriving? The webhook’s page shows the latest ones and what your software answered. If that doesn’t explain it, <Link href={SUPPORT_PATH}>contact support</Link>.</p>
-    </article>
+    </GuidePage>
   )
 }

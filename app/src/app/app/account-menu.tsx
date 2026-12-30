@@ -1,15 +1,17 @@
 'use client'
 
 import Link from 'next/link'
-import { LogOut, Moon, Sun, UserRound } from 'lucide-react'
+import { CircleHelp, LogOut, Moon, Sun, UserRound } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { toggleTheme } from '@/components/theme-toggle'
+import { HELP_PATH } from '@/lib/settings-paths'
 import { signOut } from '../(auth)/actions'
 
-/** Light or dark, and signing out: at the end of both menus. */
+/** Help, light or dark, and signing out: at the end of both menus. */
 export function AccountItems() {
   return (
     <>
+      <DropdownMenuItem asChild><Link href={HELP_PATH} target="_blank"><CircleHelp /> Help</Link></DropdownMenuItem>
       <DropdownMenuItem onSelect={toggleTheme}>
         <Moon className="dark:hidden" /><Sun className="hidden dark:block" />
         <span className="dark:hidden">Dark mode</span><span className="hidden dark:inline">Light mode</span>

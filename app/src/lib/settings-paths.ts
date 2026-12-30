@@ -1,3 +1,5 @@
+/** The help center (D-186). */
+export const HELP_PATH = '/help'
 export const INTEGRATIONS_PATH = '/app/settings/integrations'
 /** Free or Pro for a personal account (D-083), Free or Team for a business (D-086). */
 export const PLAN_PATH = '/app/settings/plan'

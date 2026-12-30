@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { ContactForm } from '@/app/contact/form'
 import { SiteCard, SitePage } from '@/components/site-frame'
 import { CONTACT_EMAIL, SUPPORT } from '@/lib/site'
-import { DELETE_ACCOUNT_PATH, WEBHOOKS_HELP_PATH, ZOOM_HELP_PATH } from '@/lib/settings-paths'
+import { DELETE_ACCOUNT_PATH, HELP_PATH, WEBHOOKS_HELP_PATH, ZOOM_HELP_PATH } from '@/lib/settings-paths'
 
 export const metadata: Metadata = { title: 'Support', description: 'Get help with schedulefa.st.' }
 
@@ -21,6 +21,7 @@ export default function SupportPage() {
           <dd className="min-w-0"><a href={`mailto:${CONTACT_EMAIL}`} className={`${link} break-all`}>{CONTACT_EMAIL}</a></dd>
           <dt className="font-medium max-sm:-mb-2.5">Guides</dt>
           <dd className="grid justify-items-start gap-1.5">
+            <Link href={HELP_PATH} className={link}>Help center: every guide, with search</Link>
             <Link href={ZOOM_HELP_PATH} className={link}>Using Zoom with schedulefa.st</Link>
             <Link href={WEBHOOKS_HELP_PATH} className={link}>Webhooks</Link>
             <Link href={DELETE_ACCOUNT_PATH} className={link}>Delete your account</Link>

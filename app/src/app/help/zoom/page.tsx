@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { GuidePage } from '@/components/help/guide-page'
 import { Button } from '@/components/ui/button'
 import { INTEGRATIONS_PATH, SUPPORT_PATH } from '@/lib/settings-paths'
 
@@ -17,7 +18,7 @@ const ADDED_APPS = 'https://marketplace.zoom.us/user/installed'
 export default function ZoomHelpPage() {
   const open = process.env.ZOOM_OPEN === 'true'
   return (
-    <article>
+    <GuidePage name="zoom">
       <h1>Using Zoom with schedulefa.st</h1>
       <p>
         schedulefa.st gives you a link where people book time with you. Connect Zoom, and each booking gets its own Zoom meeting, made on
@@ -110,6 +111,6 @@ export default function ZoomHelpPage() {
 
       <h2>Get help</h2>
       <p>Still stuck? <Link href={SUPPORT_PATH}>Contact support</Link> and tell us what you see.</p>
-    </article>
+    </GuidePage>
   )
 }

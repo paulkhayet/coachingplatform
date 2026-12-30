@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { GUIDES, findGuide } from '@/help/guides'
 import robots from './robots'
 import sitemap from './sitemap'
 
@@ -20,9 +21,12 @@ describe('search engines (D-097)', () => {
     expect(map).toBe('https://www.schedulefa.st/sitemap.xml')
     const paths = sitemap().map((p) => new URL(p.url).pathname)
     expect(paths).toContain('/')
+    for (const g of GUIDES) expect(paths, g.name).toContain(`/help/${g.name}`)
     for (const p of paths) {
       expect(blocked(p), p).toBe(false)
-      expect(['', '(legal)'].some((group) => existsSync(path.join(import.meta.dirname, group, p, 'page.tsx'))), p).toBe(true)
+      // Guides share one page (D-186).
+      const guide = p.startsWith('/help/') && Boolean(findGuide(p.slice('/help/'.length)))
+      expect(guide || ['', '(legal)'].some((group) => existsSync(path.join(import.meta.dirname, group, p, 'page.tsx'))), p).toBe(true)
     }
   })
 
