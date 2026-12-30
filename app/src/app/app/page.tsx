@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { BookingDays, RequestList, type BookingItem, type RequestItem } from '@/components/booking/booking-list'
+import { HelpLink } from '@/components/help/help-link'
 import { CopyButton } from '@/components/copy-button'
 import { Optional } from '@/components/ui/field'
 import { PageHeader } from '@/components/ui/page-header'
@@ -142,7 +143,7 @@ export default async function TodayPage() {
         <Card>
           <CardHeader>
             <CardTitle>{personal ? 'Finish setting up' : `Get ${business.name} ready`}</CardTitle>
-            <CardDescription>{doneCount} of {steps.length} done</CardDescription>
+            <CardDescription>{doneCount} of {steps.length} done. <HelpLink guide="set-up" /></CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-1 gap-4">
             <div className="bg-muted h-1.5 overflow-hidden rounded-full" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneCount} aria-label="Setup progress">
@@ -191,7 +192,7 @@ export default async function TodayPage() {
               {upcoming.length === 0
                 ? <div className="grid justify-items-center gap-3 py-8 text-center text-sm">
                   <span aria-hidden="true" className="bg-muted text-muted-foreground grid size-11 place-items-center rounded-full"><CalendarCheck className="size-5" /></span>
-                  <p className="text-muted-foreground max-w-xs text-balance"><span className="text-foreground block font-medium">Nothing booked yet</span> Share your link, and bookings show up here.</p>
+                  <p className="text-muted-foreground max-w-xs text-balance"><span className="text-foreground block font-medium">Nothing booked yet</span> Share your link, and bookings show up here. <HelpLink guide="share-your-link" /></p>
                 </div>
                 : <>
                   <BookingDays bookings={upcoming} timeZone={tz} now={now} />

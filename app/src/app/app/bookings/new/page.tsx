@@ -31,7 +31,7 @@ export default async function AddBookingPage({ searchParams }: { searchParams: P
 
   return (
     <div className="grid max-w-2xl grid-cols-1 gap-6">
-      <PageHeader title={guest ? `Book ${guest.name} again` : 'Book for a guest'} back={guest ? { href: `/app/contacts/${guest.id}`, label: guest.name } : { href: '/app/bookings', label: 'Bookings' }}>{guest ? 'Choose what and when.' : 'For someone who asked you directly, like on the phone.'} We’ll email them the confirmation, with a link to change or cancel it.</PageHeader>
+      <PageHeader help="book-for-a-guest" title={guest ? `Book ${guest.name} again` : 'Book for a guest'} back={guest ? { href: `/app/contacts/${guest.id}`, label: guest.name } : { href: '/app/bookings', label: 'Bookings' }}>{guest ? 'Choose what and when.' : 'For someone who asked you directly, like on the phone.'} We’ll email them the confirmation, with a link to change or cancel it.</PageHeader>
       {types.length === 0 ? (
         <Card>
           <CardHeader>

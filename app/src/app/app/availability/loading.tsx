@@ -4,7 +4,7 @@ import { Bar, Loading, LoadingCard } from '@/components/ui/loading'
 export default function AvailabilityLoading() {
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Availability">When people can book you.</PageHeader>
+      <PageHeader title="Availability" help="weekly-hours">When people can book you.</PageHeader>
       <Loading what="Loading your hours…">
         <LoadingCard>
           <div className="grid grid-cols-1 gap-4">

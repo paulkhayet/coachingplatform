@@ -29,7 +29,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
     const plan = personal ? PRO.name : TEAM.name
     return (
       <div className="grid grid-cols-1 gap-6">
-        <PageHeader title="Contacts" />
+        <PageHeader title="Contacts" help="contacts" />
         <Empty icon={ContactIcon} title={`Everyone who has booked ${personal ? 'you' : business.name}, in one place`} action={owner && <Button asChild><Link href={PLAN_PATH}>See {plan}</Link></Button>}>
           Contacts are part of {plan}. See what each person has booked, keep private notes about them, and book them again.{owner ? '' : ' Ask the business owner to upgrade.'}
         </Empty>
@@ -48,7 +48,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Contacts">{personal ? 'Everyone who has booked you.' : `Everyone who has booked with ${business.name}.`}</PageHeader>
+      <PageHeader title="Contacts" help="contacts">{personal ? 'Everyone who has booked you.' : `Everyone who has booked with ${business.name}.`}</PageHeader>
       {!found ? (
         <Alert variant="destructive"><AlertDescription>Couldn’t load your contacts. Refresh the page to try again.</AlertDescription></Alert>
       ) : (

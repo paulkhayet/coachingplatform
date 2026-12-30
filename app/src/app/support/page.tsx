@@ -22,6 +22,8 @@ export default function SupportPage() {
           <dt className="font-medium max-sm:-mb-2.5">Guides</dt>
           <dd className="grid justify-items-start gap-1.5">
             <Link href={HELP_PATH} className={link}>Help center: every guide, with search</Link>
+            <Link href={`${HELP_PATH}/no-times-showing`} className={link}>Why can’t guests see any times?</Link>
+            <Link href={`${HELP_PATH}/spam`} className={link}>Emails that land in spam</Link>
             <Link href={ZOOM_HELP_PATH} className={link}>Using Zoom with schedulefa.st</Link>
             <Link href={WEBHOOKS_HELP_PATH} className={link}>Webhooks</Link>
             <Link href={DELETE_ACCOUNT_PATH} className={link}>Delete your account</Link>

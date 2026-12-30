@@ -31,7 +31,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     const plan = personal ? PRO.name : TEAM.name
     return (
       <div className="grid grid-cols-1 gap-6">
-        <PageHeader title="Analytics" />
+        <PageHeader title="Analytics" help="analytics" />
         <Empty icon={ChartColumn} title={`See how people book ${personal ? 'you' : business.name}`} action={owner && <Button asChild><Link href={PLAN_PATH}>See {plan}</Link></Button>}>
           Analytics is part of {plan}. It shows how many people visit your booking pages, how many of them book, where they come from, and which event types, days and times are popular.{owner ? '' : ' Ask the business owner to upgrade.'}
         </Empty>
@@ -58,7 +58,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Analytics">
+      <PageHeader title="Analytics" help="analytics">
         {personal ? 'How people book you.' : type?.whole ? `How people book ${type.title} at ${business.name}.` : group ? `How people book ${whose ? `${whose} with ` : ''}${group.name} at ${business.name}.` : whose ? `How people book ${whose} at ${business.name}.` : `How people book ${business.name}.`}
       </PageHeader>
 

@@ -61,7 +61,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title="Team">
+      <PageHeader title="Team" help="invite-people">
         Everyone with access to {business.name}.{isOwner ? ' Anyone you invite who already uses schedulefa.st keeps one account for everything.' : ''}
       </PageHeader>
       {handed && !isOwner && <Alert variant="success"><AlertDescription>{business.name} has a new owner, and you’re an administrator now.</AlertDescription></Alert>}

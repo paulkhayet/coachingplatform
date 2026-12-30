@@ -9,6 +9,8 @@ export type SectionTab = {
   href: string
   /** One line about it, under the title. */
   about: string
+  /** The guide about it, by name. */
+  help: string
   /** The button for making a new one, if their plan has it. */
   action?: React.ReactNode
   /** Only shown while it, or another one like it, is open. */
@@ -24,7 +26,7 @@ export function Tabbed({ title, label, tabs, children }: { title: string; label:
   const open = tabs.find((t) => t.href === path) ?? tabs[0]
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader title={title} actions={open.action}>{open.about}</PageHeader>
+      <PageHeader title={title} actions={open.action} help={open.help}>{open.about}</PageHeader>
       <Segments label={label} items={tabs.filter((t) => !t.quiet || open.quiet).map((t) => ({ label: t.label, href: t.href, current: t === open }))} />
       {children}
     </div>

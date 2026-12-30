@@ -241,9 +241,9 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   return (
     <div className={cn('grid grid-cols-1 gap-6', fillWindow && 'md:flex md:h-[calc(100svh-4rem)] md:min-h-[34rem] md:flex-col')}>
       {/* It books into the account that’s open. */}
-      <PageHeader title="Bookings" actions={!mine && <Button asChild><Link href="/app/bookings/new"><Plus aria-hidden="true" /> Book for a guest</Link></Button>}>
+      <PageHeader title="Bookings" help="find-bookings" actions={!mine && <Button asChild><Link href="/app/bookings/new"><Plus aria-hidden="true" /> Book for a guest</Link></Button>}>
         {mine ? 'Everything booked with you, across your accounts.' : personal ? 'What people have booked with you.' : `Bookings for ${business.name}.`} Times are {zone}.
-        {multiBusiness && <>{' '}<Link href={mine ? '/app/bookings' : '/app/bookings?view=mine'} className="text-primary font-medium whitespace-nowrap hover:underline">{mine ? `Only ${business.name}` : 'All my accounts'}</Link></>}
+        {multiBusiness && <>{' '}<Link href={mine ? '/app/bookings' : '/app/bookings?view=mine'} className="text-primary font-medium whitespace-nowrap hover:underline">{mine ? `Only ${business.name}` : 'All my accounts'}</Link> ·</>}
       </PageHeader>
 
       <div className="@container">

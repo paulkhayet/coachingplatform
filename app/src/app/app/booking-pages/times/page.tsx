@@ -47,7 +47,7 @@ export default async function EmailTimesPage({ searchParams }: { searchParams: P
 
   return (
     <div className="grid max-w-3xl grid-cols-1 gap-6">
-      <PageHeader title="Times for an email" back={back}>Pick a few open times and paste them into an email. Each one is a link that books it.</PageHeader>
+      <PageHeader title="Times for an email" help="times-in-an-email" back={back}>Pick a few open times and paste them into an email. Each one is a link that books it.</PageHeader>
       {!limits.emailTimes ? (
         <UpgradeNotice title={`Times for an email are part of ${personal ? PRO.name : TEAM.name}`} owner={membership.role === 'owner'} personal={personal}>
           {`Save people a trip to your booking page. ${personal ? `Pro is ${formatCents(PRO.cents)}, once.` : `Team is ${formatCents(TEAM.first.cents)} for the first person and ${formatCents(TEAM.extra.cents)} for each one after, once.`}`}

@@ -123,6 +123,7 @@ export default async function AvailabilityPage() {
     <div className="grid grid-cols-1 gap-6">
       <PageHeader
         title="Availability"
+        help="weekly-hours"
         actions={<Button asChild variant="outline" size="sm"><Link href="/app/settings/integrations">{accounts.length ? 'Calendar settings' : 'Connect your calendar'}</Link></Button>}
       >
         When people can book you{membership.coaches ? '' : ', once you take bookings here'}.{multiBusiness && ' It covers every business you work with.'}
