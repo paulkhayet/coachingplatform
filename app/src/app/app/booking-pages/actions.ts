@@ -101,6 +101,25 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
   redirect(`/app/booking-pages/${id}?${parsed.active ? 'live' : 'saved'}=1${limited.swap ? `&off=${limited.swap.id}` : ''}`)
 }
 
+const accessSchema = z.array(z.object({ id: z.uuid(), canEdit: z.boolean() })).max(500)
+
+/** Who else can see or change this event type (D-156). The database checks who may decide that. */
+export async function saveAccess(id: string, _prev: { ok?: boolean; message?: string }, formData: FormData): Promise<{ ok?: boolean; message?: string }> {
+  await requireWorkspace()
+  let sent: unknown = null
+  try {
+    sent = JSON.parse(String(formData.get('people') ?? ''))
+  } catch {
+    // Refused below.
+  }
+  const people = accessSchema.safeParse(sent)
+  if (!people.success || !z.uuid().safeParse(id).success) return failed
+  const { error } = await (await createClient()).rpc('set_event_type_access', { p_booking_page_id: id, p_people: people.data.map((p) => ({ membership_id: p.id, can_edit: p.canEdit })) })
+  if (error) return error.code === '42501' ? notAllowed : failed
+  revalidatePath('/app/booking-pages', 'layout')
+  return { ok: true, message: 'Saved.' }
+}
+
 // ── Turn on and off (D-129) ──────────────────────────────────────────────────────────────────────────
 
 const notAllowed = { message: NOT_YOURS }

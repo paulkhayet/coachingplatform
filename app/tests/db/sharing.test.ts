@@ -87,6 +87,56 @@ describe.skipIf(!DB_URL)('members share event types (D-155)', () => {
     expect(await edit('mia', id)).toHaveLength(0)
   })
 
+  const access = (who: string, id: string, list: Record<string, boolean>) => by(who, (tx) => tx`SELECT public.set_event_type_access(${id}, ${tx.json(Object.entries(list).map(([k, can_edit]) => ({ membership_id: people[k].id, can_edit })))})`)
+  const held = async (id: string) => Object.fromEntries((await sql`SELECT membership_id, can_edit FROM public.booking_page_access WHERE booking_page_id = ${id}`).map((r) => [Object.keys(people).find((k) => people[k].id === r.membership_id), r.can_edit]))
+
+  it('lets a colleague into one event type, and nothing else (D-156)', async () => {
+    const [one, other] = [await add('adam', 'one', null), await add('adam', 'other', null)]
+    await setHosts('adam', one, ['adam'])
+    await access('adam', one, { mia: true, ned: false })
+    expect(await held(one)).toEqual({ mia: true, ned: false })
+    expect(await edit('mia', one, { title: 'Hers to change' })).toHaveLength(1)
+    await setHosts('mia', one, ['ned', 'mia'])
+    expect(await edit('mia', other)).toHaveLength(0)
+    // Seeing isn't changing.
+    expect(await edit('ned', one)).toHaveLength(0)
+    await expect(setHosts('ned', one, ['ned'])).rejects.toMatchObject(denied)
+    await expect(access('ned', one, { ned: true })).rejects.toMatchObject(denied)
+    await expect(access('mia', other, { mia: true })).rejects.toMatchObject(denied)
+    // She can let others in, and step out herself in the same go.
+    await access('mia', one, { ned: true })
+    expect(await held(one)).toEqual({ ned: true })
+    expect(await edit('mia', one)).toHaveLength(0)
+    await access('ned', one, { ned: false, mia: true })
+    expect(await held(one)).toEqual({ ned: false, mia: true })
+    await access('olga', one, {})
+    expect(await held(one)).toEqual({})
+  })
+
+  it('lets a host let others into theirs, unless members can’t share (D-156)', async () => {
+    const mias = await add('mia', 'mias', 'mia')
+    await access('mia', mias, { ned: true })
+    expect(await edit('ned', mias, { host_membership_id: people.ned.id })).toHaveLength(1)
+    expect(await edit('ned', mias, { host_membership_id: people.mia.id })).toHaveLength(1)
+    await allow(false)
+    await expect(access('mia', mias, { mia: true })).rejects.toMatchObject(denied)
+    await expect(by('mia', (tx) => tx`INSERT INTO public.booking_page_access (booking_page_id, membership_id, business_id, can_edit) VALUES (${mias}, ${people.mia.id}, ${biz}, true)`)).rejects.toMatchObject(denied)
+    await access('olga', mias, { ned: false })
+    expect(await held(mias)).toEqual({ ned: false })
+  })
+
+  it('keeps access inside the business, and out of a group administrator’s hands (D-156)', async () => {
+    const [{ id: group }] = await sql`INSERT INTO public.team_groups (business_id, name, slug) VALUES (${biz}, 'Sales', 'sales') RETURNING id`
+    for (const [who, lead] of [['mia', true], ['ned', false]] as const) await sql`INSERT INTO public.team_group_members (group_id, membership_id, business_id, lead) VALUES (${group}, ${people[who].id}, ${biz}, ${lead})`
+    const neds = await add('ned', 'neds', 'ned')
+    await sql`UPDATE public.booking_pages SET group_id = ${group} WHERE id = ${neds}`
+    expect(await edit('mia', neds)).toHaveLength(1)
+    await expect(access('mia', neds, { mia: true })).rejects.toMatchObject(denied)
+    const [{ id: elsewhere }] = await sql`INSERT INTO public.businesses (name, slug) VALUES ('Elsewhere', 'elsewhere') RETURNING id`
+    const [{ id: stranger }] = await sql`INSERT INTO public.memberships (business_id, user_id, role) VALUES (${elsewhere}, ${people.ned.user}, 'coach') RETURNING id`
+    await expect(by('adam', (tx) => tx`SELECT public.set_event_type_access(${neds}, ${tx.json([{ membership_id: stranger, can_edit: true }])})`)).rejects.toMatchObject({ code: '23503' })
+  })
+
   it('doesn’t let anyone give themselves access', async () => {
     const id = await add('adam', 'team', null)
     await expect(by('mia', (tx) => tx`INSERT INTO public.booking_page_access (booking_page_id, membership_id, business_id, can_edit) VALUES (${id}, ${people.mia.id}, ${biz}, true)`)).rejects.toMatchObject(denied)

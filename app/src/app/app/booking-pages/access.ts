@@ -19,6 +19,10 @@ export interface TypeAccess {
   /** Whether they run this group (D-154). */
   leads: (groupId: string | null) => boolean
   canEdit: (page: TypeRow) => boolean
+  /** Whether they can see everyone's bookings for it in Analytics, and not just their own (D-156). */
+  sees: (page: TypeRow) => boolean
+  /** Whether they can let colleagues see or change it (D-156). */
+  gives: (page: TypeRow) => boolean
   /** Who they can choose, for a new event type or one they can change. Null when they can't choose: they host it themselves. */
   hosts: (page?: TypeRow & { hosts: string[] }) => Promise<HostOptions | null>
 }
@@ -28,18 +32,21 @@ export async function typeAccess({ business, membership }: Pick<Workspace, 'busi
   const manages = canAssignHosts(membership.role)
   const supabase = await createClient()
   // Neither matters to someone who can change everything.
-  const [groups, { data: edits }, { data: setting }] = await Promise.all([
+  const [groups, { data: mine }, { data: setting }] = await Promise.all([
     personal ? [] : groupsOf(business.id),
-    manages ? { data: [] } : supabase.from('booking_page_access').select('booking_page_id').eq('membership_id', membership.id).eq('can_edit', true).returns<{ booking_page_id: string }[]>(),
+    manages ? { data: [] } : supabase.from('booking_page_access').select('booking_page_id, can_edit').eq('membership_id', membership.id).returns<{ booking_page_id: string; can_edit: boolean }[]>(),
     manages ? { data: null } : supabase.from('businesses').select('members_share').eq('id', business.id).maybeSingle<{ members_share: boolean }>(),
   ])
   const shares = !personal && Boolean(setting?.members_share)
-  const editable = new Set((edits ?? []).map((e) => e.booking_page_id))
+  const visible = new Set((mine ?? []).map((a) => a.booking_page_id))
+  const editable = new Set((mine ?? []).filter((a) => a.can_edit).map((a) => a.booking_page_id))
   const led = groups.filter((g) => g.leads.includes(membership.id))
   const leads = (groupId: string | null) => led.some((g) => g.id === groupId)
   return {
     manages, groups, leads,
     canEdit: (page) => manages || page.host_membership_id === membership.id || leads(page.group_id) || editable.has(page.id),
+    sees: (page) => manages || leads(page.group_id) || visible.has(page.id),
+    gives: (page) => !personal && (manages || editable.has(page.id) || (shares && page.host_membership_id === membership.id)),
     hosts: async (page) => {
       // A personal account has one host: its owner.
       if (personal) return null

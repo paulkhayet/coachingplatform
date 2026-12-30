@@ -7,8 +7,11 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
 import { createClient } from '@/lib/supabase/server'
-import { requireWorkspace } from '@/lib/workspace'
+import { requireWorkspace, type Workspace } from '@/lib/workspace'
 import { siteUrl } from '@/lib/env'
+import { AccessForm } from './access-form'
+import { accessFor, whoChanges } from './colleagues'
+import { EventTypeDetails } from './details'
 import { defaultsFrom, type PageRow } from '../defaults'
 import { BookingPageForm } from '../form'
 import { updateBookingPage } from '../actions'
@@ -23,7 +26,7 @@ import { PRO, TEAM } from '@/lib/billing/plans'
 import { pagesInTheWay, workspacePlan } from '@/lib/billing/server'
 import { groupsToChoose } from '../../team/groups/data'
 import { typeAccess } from '../access'
-import { hostSettings, swapsWith, usualHours } from '../hosts'
+import { hostLabels, hostSettings, swapsWith, usualHours } from '../hosts'
 import { LimitText, SwappedOff } from '../limit-text'
 import { senderLook } from '../look'
 import { MissingConnections } from '../missing-connections'
@@ -53,6 +56,8 @@ export default async function EditBookingPage({ params, searchParams }: { params
     )
   }
 
+  if (!canEdit) return <ReadOnly page={p} business={business} membershipId={membership.id} group={access.groups.find((g) => g.id === p.group_id)?.name} numbers={access.sees(p) && (await workspacePlan(business.id)).limits.analytics} />
+
   const paymentsReady = Boolean(await paymentAccount(business.id))
   const sharedBy = (await hostSettings(business.id)).get(p.id) ?? []
   const choice = await access.hosts({ ...p, hosts: sharedBy.map((h) => h.id) })
@@ -71,6 +76,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
     : { data: null }
   const publicPath = bookingPath(business.slug, p.slug)
   const personal = business.kind === 'personal'
+  const colleagues = access.gives(p) ? await accessFor(p, business.id, access.groups) : null
   const people = p.active && p.guest_picks ? await hostsOf({ id: p.id, hostMembershipId: null }) : []
 
   return (
@@ -80,7 +86,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
           {/* No link to hand out while it doesn't work (D-129). */}
           {p.active && <CopyButton text={`${siteUrl}${publicPath}`} />}
           {p.active && <Button asChild variant="outline" size="sm"><a href={publicPath} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>}
-          {canEdit && <PageMenu id={p.id} title={p.title} on={p.active} />}
+          <PageMenu id={p.id} title={p.title} on={p.active} />
         </>
       }>
         {p.active && <span className="break-all">schedulefa.st{publicPath}</span>}
@@ -94,8 +100,8 @@ export default async function EditBookingPage({ params, searchParams }: { params
             <p>
               {hosts === 'failed' && 'It was created, but its group of hosts couldn’t be saved, so choose them again. '}
               It’s turned off, so its link doesn’t work.{' '}
-              {canEdit ? canTurnOn && 'When it’s ready, choose “Save and turn on” at the bottom. ' : 'Its host, an owner or an administrator can turn it on.'}
-              {canEdit && inTheWay && <LimitText titles={inTheWay.map((o) => o.title)} swaps={canTurnOn} plan={personal ? PRO.name : TEAM.name} owner={membership.role === 'owner'} />}
+              {canTurnOn && 'When it’s ready, choose “Save and turn on” at the bottom. '}
+              {inTheWay && <LimitText titles={inTheWay.map((o) => o.title)} swaps={canTurnOn} plan={personal ? PRO.name : TEAM.name} owner={membership.role === 'owner'} />}
             </p>
           </AlertDescription>
         </Alert>
@@ -103,7 +109,28 @@ export default async function EditBookingPage({ params, searchParams }: { params
       <MissingConnections page={p} personal={personal} />
       {/* Starts again after each save, with nothing left over from a mistake before it. */}
       <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaultsFrom(p)} usualHours={await usualHours(user.id, membership.id)} look={await senderLook({ business, user })} hostName={user.fullName} businessSlug={business.slug} groups={{ options: groupsToChoose(access.groups, { manages: access.manages, membershipId: membership.id }, p.group_id), current: p.group_id ?? '' }} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!meet.connected} connectZoom={!zoom.connected} status={p.active ? 'on' : 'off'} full={!canTurnOn} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      {colleagues && colleagues.people.length > 0 && <AccessForm pageId={p.id} {...colleagues} />}
       {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} people={people.length > 1 ? people.map((h) => ({ query: `?with=${personKey(h, people)}`, name: h.name })) : []} />}
+    </div>
+  )
+}
+
+/** For people on the team who can't change it. */
+async function ReadOnly({ page, business, membershipId, group, numbers }: { page: PageRow; business: Workspace['business']; membershipId: string; group?: string; numbers: boolean }) {
+  const host = (await hostLabels(business.id, membershipId))({ id: page.id, hostId: page.host_membership_id, together: page.needs_everyone })
+  const path = bookingPath(business.slug, page.slug)
+  return (
+    <div className="grid max-w-2xl grid-cols-1 gap-6">
+      <PageHeader title={page.title} back={{ href: '/app/booking-pages', label: 'Event types' }} actions={page.active && (
+        <>
+          <CopyButton text={`${siteUrl}${path}`} />
+          <Button asChild variant="outline" size="sm"><a href={path} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>
+        </>
+      )}>
+        {page.active && <span className="break-all">schedulefa.st{path}</span>}
+      </PageHeader>
+      {!page.active && <Alert variant="warning"><AlertTitle>Guests can’t book this yet</AlertTitle><AlertDescription>It’s turned off, so its link doesn’t work.</AlertDescription></Alert>}
+      <EventTypeDetails page={page} host={host} group={group} ask={whoChanges(page, group)} numbers={numbers} />
     </div>
   )
 }
