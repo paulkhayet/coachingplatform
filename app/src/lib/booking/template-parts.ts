@@ -10,7 +10,7 @@ export const PARTS = {
   where: { label: 'Where', settings: ['locationType', 'locationDetail'] },
   hours: { label: 'Hours', settings: ['hours'] },
   rules: { label: 'Scheduling rules', settings: ['minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'maxPerWeek', 'maxPerMonth'] },
-  guests: { label: 'Guests', settings: ['allowOthers', 'needsApproval'] },
+  guests: { label: 'Guests', settings: ['allowOthers', 'needsApproval', 'cancelPolicy'] },
   questions: { label: 'Questions', settings: ['questions', 'askNotes'] },
   reminders: { label: 'Reminder emails', settings: ['reminders', 'reminderNote'] },
   emails: { label: 'Automatic emails', settings: ['emails'] },

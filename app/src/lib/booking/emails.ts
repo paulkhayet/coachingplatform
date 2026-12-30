@@ -36,6 +36,8 @@ export interface CallDetails {
   manageUrl?: string
   /** Guests can cancel it, but not move it. */
   cancelOnly?: CancelOnly
+  /** The host's own words about cancelling (D-161), in the guest's emails about a booking that's on. */
+  cancelPolicy?: string | null
   /** e.g. "$45 paid" */
   paymentLine?: string
   /** The business's public logo (D-071), shown at the top of the email. */
@@ -71,6 +73,9 @@ function detailRows(d: CallDetails): Row[] {
   return rows
 }
 
+/** For a guest whose booking is still to come: the details, and what the host says about cancelling. */
+const guestRows = (d: CallDetails, rows = detailRows(d)): Row[] => (d.cancelPolicy ? [...rows, ['Cancellation policy', d.cancelPolicy]] : rows)
+
 const brandOf = (d: Pick<CallDetails, 'businessName' | 'logoUrl' | 'photoUrl' | 'color' | 'hideBranding'>): Brand => ({ name: d.businessName, logoUrl: d.logoUrl, photoUrl: d.photoUrl, color: d.color, hideBranding: d.hideBranding })
 
 const changeFooter = (d: CallDetails) => (d.manageUrl ? `You can ${d.cancelOnly === 'place' ? 'cancel your place' : d.cancelOnly ? 'cancel' : 'reschedule or cancel'} with the button above until it starts. Reply to this email to reach the host.` : 'Reply to this email to reach the host.')
@@ -84,7 +89,7 @@ const fileFooter = (d: CallDetails) => (d.calendarFile ? ' If this isn’t on yo
 
 export function guestConfirmation(d: CallDetails): EmailMessage {
   const subject = `Booked: ${d.title} with ${d.businessName}`
-  return { subject, ...render(`You’re booked, ${d.guestName}`, [`Your ${d.title} with ${d.businessName} is confirmed.`, ...sessionsLine(d)], detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d), nextSession(d)) }
+  return { subject, ...render(`You’re booked, ${d.guestName}`, [`Your ${d.title} with ${d.businessName} is confirmed.`, ...sessionsLine(d)], guestRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d), nextSession(d)) }
 }
 
 /** `host` when it was the host's side that moved it (D-088). */
@@ -93,7 +98,7 @@ export function guestRescheduled(d: CallDetails, host?: { note?: string; paid: b
   const lines = [host ? `${d.hostName} moved your ${d.title} with ${d.businessName} to a new time.` : `Your ${d.title} with ${d.businessName} has moved.`]
   if (host?.note) lines.push(`Message from ${d.hostName}: “${host.note}”`)
   if (host) lines.push(`If this doesn’t suit you, use the button below to ${d.cancelOnly ? 'cancel' : 'pick another time or cancel'}${host.paid ? ' for a full refund' : ''}.`)
-  return { subject, ...render('Your booking has a new time', lines, detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
+  return { subject, ...render('Your booking has a new time', lines, guestRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
 /** Their link wasn't ready when they booked (D-092). */
@@ -110,7 +115,7 @@ export function hostMeetingLink(d: CallDetails, kind: 'Zoom' | 'Google Meet'): E
 /** `note` is the host's own words for this event type (D-104). `ending` goes last, for a test they send themselves (D-141). */
 export function guestReminder(d: CallDetails, note?: string | null, ending?: string): EmailMessage {
   const subject = `Reminder: ${d.title} with ${d.businessName}`
-  return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`, ...(note ?? '').split('\n').map((line) => line.trim()).filter(Boolean)], detailRows(d), changeButton(d), [changeFooter(d), ending].filter(Boolean).join(' '), brandOf(d)) }
+  return { subject, ...render(`See you soon, ${d.guestName}`, [`This is a reminder of your ${d.title} with ${d.businessName}.`, ...(note ?? '').split('\n').map((line) => line.trim()).filter(Boolean)], guestRows(d), changeButton(d), [changeFooter(d), ending].filter(Boolean).join(' '), brandOf(d)) }
 }
 
 /**
@@ -244,7 +249,7 @@ export function guestRequested(d: CallDetails, ask: { answerBy: Date; price?: st
   const lines = [`You asked ${d.hostName} for this time. It isn’t confirmed yet, so wait for our next email before you count on it.`,
     `We’re holding the time until ${byText(ask.answerBy, d.timeZone)}, and we’ll email you whatever they decide.`]
   if (ask.price) lines.push(`You haven’t been charged. If they accept, we’ll send you a link to pay ${ask.price}.`)
-  return { subject: `Request sent: ${d.title} with ${d.businessName}`, ...render('Your request is sent', lines, requestRows(d), d.manageUrl ? { label: 'Take back this request', url: d.manageUrl, quiet: true } : undefined, REACH_HOST, brandOf(d)) }
+  return { subject: `Request sent: ${d.title} with ${d.businessName}`, ...render('Your request is sent', lines, guestRows(d, requestRows(d)), d.manageUrl ? { label: 'Take back this request', url: d.manageUrl, quiet: true } : undefined, REACH_HOST, brandOf(d)) }
 }
 
 /** `url` opens a page where they answer. Nothing is decided by opening it: mail software follows links by itself. */
@@ -258,7 +263,7 @@ export function hostRequest(d: CallDetails & { guestEmail: string | null; extras
 export function guestPayNow(d: CallDetails, ask: { payBy: Date; price: string; refundCutoffHours: number; url: string }): EmailMessage {
   const lines = [`${d.hostName} accepted your request for ${d.title}. Pay ${ask.price} by ${byText(ask.payBy, d.timeZone)} to confirm it. We’re holding the time until then.`,
     ask.refundCutoffHours > 0 ? `You’ll get a full refund if you cancel ${ask.refundCutoffHours} ${ask.refundCutoffHours === 1 ? 'hour' : 'hours'} or more before it starts.` : 'You’ll get a full refund if you cancel before it starts.']
-  return { subject: `Accepted: pay to confirm ${d.title} with ${d.businessName}`, ...render('Your request was accepted', lines, requestRows(d), { label: `Pay ${ask.price}`, url: ask.url }, REACH_HOST, brandOf(d)) }
+  return { subject: `Accepted: pay to confirm ${d.title} with ${d.businessName}`, ...render('Your request was accepted', lines, guestRows(d, requestRows(d)), { label: `Pay ${ask.price}`, url: ask.url }, REACH_HOST, brandOf(d)) }
 }
 
 /** `bookUrl` is where they can choose another time. */

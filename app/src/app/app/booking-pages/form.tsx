@@ -25,7 +25,7 @@ import { MAX_OTHERS } from '@/lib/booking/others'
 import type { AutoEmail } from '@/lib/booking/auto-emails'
 import type { ReminderSample, SenderLook } from '@/lib/booking/reminder-sample'
 import { MAX_REMINDERS, MAX_REMINDER_NOTE, REMINDER_TIMES, reminderLabel } from '@/lib/booking/reminders'
-import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
+import { LOCATION_TYPES, MAX_CANCEL_POLICY, pageSlugify } from '@/lib/booking/schemas'
 import { daysText, guestsSummary, priceSummary, questionsSummary, emailsSummary, remindersSummary, rulesSummary, type Rules } from '@/lib/booking/summaries'
 import { holdsPlaces, type TemplatePart } from '@/lib/booking/template-parts'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
@@ -73,7 +73,7 @@ type Part = 'hours' | 'rules' | 'guests' | 'price' | 'questions' | 'reminders' |
 const PART_OF: Record<string, Part> = {
   hours: 'hours',
   minNoticeMinutes: 'rules', windowDays: 'rules', bufferBeforeMinutes: 'rules', bufferAfterMinutes: 'rules', maxPerDay: 'rules', maxPerWeek: 'rules', maxPerMonth: 'rules',
-  places: 'guests',
+  places: 'guests', cancelPolicy: 'guests',
   priceCents: 'price', refundCutoffHours: 'price',
   questions: 'questions',
   reminders: 'reminders', reminderNote: 'reminders',
@@ -173,6 +173,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [others, setOthers] = useState(defaults.allowOthers)
   const [approval, setApproval] = useState(defaults.needsApproval)
   const [listed, setListed] = useState(defaults.listed)
+  const [policy, setPolicy] = useState(defaults.cancelPolicy)
   const [price, setPrice] = useState(defaults.price)
   const [refundHours, setRefundHours] = useState(String(defaults.refundCutoffHours))
   const [questions, setQuestions] = useState<BookingQuestion[]>(defaults.questions)
@@ -231,6 +232,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       needsApproval: approval && !group,
       price: (several ? lengths[0].price : price).slice(0, 20),
       note: reminderNote,
+      cancelPolicy: policy.trim(),
     }
   }
   // Weekly and monthly limits come with Pro and Team (D-160). Ones set before a downgrade can still be changed.
@@ -331,7 +333,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           </Rule>
         </Fold>
 
-        <Fold title={client ? 'Who comes' : 'Guests'} summary={guestsSummary({ places: group ? places : '', others, accepts: approval ? (mine ? 'you accept' : 'a host accepts') : null, listed, client: Boolean(client) })} {...fold('guests')}>
+        <Fold title={client ? 'Who comes' : 'Guests'} summary={guestsSummary({ places: group ? places : '', others, accepts: approval ? (mine ? 'you accept' : 'a host accepts') : null, listed, client: Boolean(client), policy: policy.trim() !== '' })} {...fold('guests')}>
           {!client && <Choice name="groupEvent" disabled={holdsPlaces(kept)} checked={group} onChange={(ev) => {
               setGroup(ev.target.checked)
               // One length for everyone who comes.
@@ -343,6 +345,11 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
             <Choice name="needsApproval" disabled={keeps('guests')} checked={approval} onChange={(ev) => setApproval(ev.target.checked)} hint={<>{Who} send a request, and it’s only booked once {mine ? 'you' : 'a host'} accept{mine ? '' : 's'}. We hold the time for up to {ANSWER_DAYS} days while {mine ? 'you' : 'they'} decide.</>}>Accept each booking {hostChoice || template ? 'first' : 'yourself'}</Choice>
           </>}
           {!client && <Choice name="listed" checked={listed} onChange={(ev) => setListed(ev.target.checked)} hint="Untick this to leave it off the page that lists your event types. Anyone with its own link can still book it.">Show on your booking page</Choice>}
+          {locked && !defaults.cancelPolicy ? <input type="hidden" name="cancelPolicy" value="" /> : (
+            <Field id="cancelPolicy" label="Cancellation policy" optional error={e.cancelPolicy} hint={`${Who} see it before they book, and in their confirmation and reminder emails.`}>
+              <Textarea id="cancelPolicy" name="cancelPolicy" value={policy} onChange={(ev) => setPolicy(ev.target.value)} rows={3} maxLength={MAX_CANCEL_POLICY} placeholder="Please give at least 24 hours’ notice if you can’t make it." disabled={keeps('guests')} aria-invalid={!!e.cancelPolicy || undefined} aria-describedby="cancelPolicy-note" />
+            </Field>
+          )}
         </Fold>
 
         <Fold title="Price" summary={client && !priced ? 'Nothing to pay when they book' : priceSummary(several ? lengths.map((l) => l.price) : [price], refundHours)} {...fold('price')} {...same('length')}>
@@ -416,7 +423,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       </Folds>
       {template?.choices}
 
-      {locked && <Hint className="px-1">Several lengths, weekly limits and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
+      {locked && <Hint className="px-1">Several lengths, weekly limits, a cancellation policy and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
 
       {/* Always in reach. It stops at the end of the form, above whatever comes next. */}
       <div className="from-background sticky bottom-14 z-10 -mb-3 md:bottom-0 bg-linear-to-t from-60% to-transparent pb-3">

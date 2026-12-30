@@ -765,6 +765,8 @@ export const bookingPages = pgTable(
     priceCents: integer('price_cents'),
     // Guests who cancel at least this long before the call get a full refund.
     refundCutoffHours: integer('refund_cutoff_hours').notNull().default(24),
+    /** The host's own words about cancelling (D-161). Guests see it before they book. */
+    cancelPolicy: text('cancel_policy'),
     questions: jsonb('questions').$type<BookingQuestion[]>().notNull().default([]),
     // Whether guests get the optional "anything else?" note (D-064).
     askNotes: boolean('ask_notes').notNull().default(true),
@@ -801,6 +803,7 @@ export const bookingPages = pgTable(
     check('booking_pages_archived_off', sql`${t.archivedAt} is null or not ${t.active}`),
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
+    check('booking_pages_cancel_policy', sql`char_length(${t.cancelPolicy}) between 1 and 600`),
     check('booking_pages_questions_array', sql`jsonb_typeof(${t.questions}) = 'array'`),
     check('booking_pages_reminders', sql`${t.reminders} is null or (cardinality(${t.reminders}) <= 3 and array_position(${t.reminders}, null) is null and 30 <= all (${t.reminders}) and 43200 >= all (${t.reminders}))`),
     // Members can write this without going through our form, and one the 15-minute job can't read would stop everyone's.
@@ -928,6 +931,8 @@ export const bookings = pgTable(
     stripeCheckoutSessionId: text('stripe_checkout_session_id'),
     stripePaymentIntentId: text('stripe_payment_intent_id'),
     refundCutoffHours: integer('refund_cutoff_hours').notNull().default(24),
+    /** What the guest was shown when they booked (D-161), whatever the event type says now. */
+    cancelPolicy: text('cancel_policy'),
     answers: jsonb('answers').$type<BookingAnswer[]>().notNull().default([]),
     reminderSentAt: timestamp('reminder_sent_at', { withTimezone: true }),
     /** Only reminders closer than this many minutes before it starts are still to come (D-104). Null: none has gone out. */

@@ -27,6 +27,7 @@ export interface PageDefaults {
   /** Dollars as typed, e.g. "45"; blank means free. */
   price: string
   refundCutoffHours: number
+  cancelPolicy: string
   /** What guests choose from, as typed; empty when there's one length (D-100). */
   lengths: { minutes: string; price: string }[]
   questions: BookingQuestion[]
@@ -62,6 +63,7 @@ export const NEW_PAGE: PageDefaults = {
   maxPerMonth: '',
   price: '',
   refundCutoffHours: 24,
+  cancelPolicy: '',
   lengths: [],
   questions: [],
   askNotes: true,
@@ -106,6 +108,7 @@ export type PageRow = {
   active: boolean
   price_cents: number | null
   refund_cutoff_hours: number
+  cancel_policy: string | null
   questions: unknown
   ask_notes: boolean
   allow_others: boolean
@@ -147,6 +150,7 @@ export const defaultsFrom = (p: PageRow): PageDefaults => ({
   price: dollars(p.price_cents),
   lengths: parseLengths(p.lengths).map((o) => ({ minutes: String(o.minutes), price: dollars(o.priceCents) })),
   refundCutoffHours: p.refund_cutoff_hours,
+  cancelPolicy: p.cancel_policy ?? '',
   questions: parseQuestions(p.questions),
   askNotes: p.ask_notes,
   allowOthers: p.allow_others,
@@ -169,7 +173,7 @@ export function fillIn(formData: FormData, d: PageDefaults, locked: readonly Tem
     where: () => put({ locationType: d.locationType, locationDetail: d.locationDetail }),
     hours: () => put({ hours: d.hours ? JSON.stringify(d.hours) : '' }),
     rules: () => put({ minNoticeMinutes: d.minNoticeMinutes, windowDays: d.windowDays, bufferBeforeMinutes: d.bufferBeforeMinutes, bufferAfterMinutes: d.bufferAfterMinutes, maxPerDay: d.maxPerDay, maxPerWeek: d.maxPerWeek, maxPerMonth: d.maxPerMonth }),
-    guests: () => { tick('allowOthers', d.allowOthers); tick('needsApproval', d.needsApproval) },
+    guests: () => { put({ cancelPolicy: d.cancelPolicy }); tick('allowOthers', d.allowOthers); tick('needsApproval', d.needsApproval) },
     questions: () => { put({ questions: JSON.stringify(d.questions) }); tick('askNotes', d.askNotes) },
     reminders: () => put({ reminders: JSON.stringify(d.reminders), reminderNote: d.reminderNote }),
     emails: () => put({ emails: JSON.stringify(d.emails) }),

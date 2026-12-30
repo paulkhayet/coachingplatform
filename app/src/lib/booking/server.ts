@@ -774,6 +774,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     needsApproval: approval,
     approvedAt: approval && !asks ? now : null,
     refundCutoffHours: page.refundCutoffHours,
+    cancelPolicy: page.cancelPolicy,
     locationType: page.locationType,
     locationDetail: page.locationDetail,
   }
@@ -1049,6 +1050,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     hostSendsLink: hostSendsLink(b),
     manageUrl: forGuest ? manageUrl(b.id) : undefined,
     cancelOnly: cancelOnlyFor(b),
+    cancelPolicy: forGuest ? b.cancelPolicy : undefined,
     paymentLine: b.paymentStatus === 'paid' && b.priceCents ? `${formatCents(b.priceCents)} paid` : undefined,
     // The only host on a personal account is its owner.
     ...senderMark({ ...c.business, photoPath: c.hostPhoto }),

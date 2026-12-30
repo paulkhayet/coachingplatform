@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { CalendarX2, CircleCheck, Clock, MessageSquareText, Users } from 'lucide-react'
 import { AddToCalendar } from '@/components/booking/add-to-calendar'
 import { RequestDetails } from '@/components/booking/booked-details'
+import { CancelPolicy } from '@/components/booking/cancel-policy'
 import { DetailRow, Details, GuestCard, StatusHeader } from '@/components/booking/guest-frame'
 import { MeetingDetail } from '@/components/booking/meeting-detail'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -118,6 +119,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
           {booking.status === 'confirmed' && <MeetingDetail booking={booking} hostName={view.hostName} />}
           {changeable && booking.guestInvite !== 'google' && <AddToCalendar booking={booking} hostName={view.hostName} location={guestMeetingDetail(booking, view.hostName)} fileUrl={`/m/${token}/calendar.ics`} />}
         </Details>
+        {changeable && booking.cancelPolicy && <CancelPolicy className="border-t pt-5">{booking.cancelPolicy}</CancelPolicy>}
         {!changeable && booking.status === 'confirmed' && <p className="text-muted-foreground text-center">This has started or finished, so it can’t be changed here.</p>}
         {cancelled && <Button asChild variant="outline" className="justify-self-center"><Link href={sessions ?? bookingPath(view.business.slug)}>Choose another time</Link></Button>}
         {changeable && (

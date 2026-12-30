@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Bar } from '@/components/ui/loading'
 import { CountVisit } from '@/components/booking/count-visit'
 import { GuestFrame } from '@/components/booking/guest-frame'
+import { CancelPolicy } from '@/components/booking/cancel-policy'
 import { SlotsLoading } from '@/components/booking/time-grid'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { availableStartsFor, bookingWindow, groupStarts, paymentAccount, type Host, type HostSlots, type PublicPage } from '@/lib/booking/server'
@@ -77,7 +78,10 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
       {client && <Badge variant="accent" className="justify-self-start">{client.left}</Badge>}
     </div>
   )
-  const description = pub.page.description && <p className="text-sm break-words whitespace-pre-line">{pub.page.description}</p>
+  const description = <>
+    {pub.page.description && <p className="text-sm break-words whitespace-pre-line">{pub.page.description}</p>}
+    {pub.page.cancelPolicy && <CancelPolicy>{pub.page.cancelPolicy}</CancelPolicy>}
+  </>
   /** What there is to know, which can depend on who they meet (D-150). */
   const facts = (who?: Host) => {
     const places = (who ? [who] : pub.hosts).map((h) => placeOf(pub.page, h))
@@ -156,6 +160,7 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
       info={info}
       facts={facts()}
       description={description}
+      policy={pub.page.cancelPolicy ?? undefined}
       people={people}
       person={person && personKey(person, pub.hosts)}
       embedded={embedded}

@@ -6,7 +6,7 @@ import { MAX_REMINDER_NOTE } from './reminders'
 import { SAMPLE_GUEST, sampleReminder, sampleSchema, sampleStart, type ReminderSample, type SenderLook } from './reminder-sample'
 
 const look: SenderLook = { businessName: 'Tess Goal', logoUrl: 'https://example.com/logo.png', photoUrl: null, color: '#aa3355', hideBranding: true, timeZone: 'America/Los_Angeles' }
-const sample: ReminderSample = { title: 'Pottery', hosts: 'Tess Goal', minutes: 45, severalLengths: false, locationType: 'in_person', locationDetail: '1 Kiln Street', makesLink: true, group: false, needsApproval: false, price: '', note: '' }
+const sample: ReminderSample = { title: 'Pottery', hosts: 'Tess Goal', minutes: 45, severalLengths: false, locationType: 'in_person', locationDetail: '1 Kiln Street', makesLink: true, group: false, needsApproval: false, price: '', note: '', cancelPolicy: '' }
 // A Thursday evening in Los Angeles, already Friday in UTC.
 const now = new Date('2027-01-08T02:00:00Z')
 const make = (change: Partial<ReminderSample> = {}, test = false) => sampleReminder(look, { ...sample, ...change }, { now, manageUrl: 'https://example.com/m', test })

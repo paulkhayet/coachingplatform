@@ -170,7 +170,7 @@ async function setActive(id: string, active: boolean): Promise<BookingPageState>
 
 // ── Duplicate and archive (D-082) ────────────────────────────────────────────────────────────────────
 
-const COPIED = ['group_id', 'host_membership_id', 'needs_everyone', 'guest_picks', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'max_per_week', 'max_per_month', 'price_cents', 'refund_cutoff_hours', 'questions', 'ask_notes', 'allow_others', 'needs_approval', 'unlisted', 'places', 'hours', 'reminders', 'reminder_note', 'emails'] as const
+const COPIED = ['group_id', 'host_membership_id', 'needs_everyone', 'guest_picks', 'title', 'slug', 'description', 'duration_minutes', 'lengths', 'location_type', 'location_detail', 'min_notice_minutes', 'window_days', 'buffer_before_minutes', 'buffer_after_minutes', 'max_per_day', 'max_per_week', 'max_per_month', 'price_cents', 'refund_cutoff_hours', 'cancel_policy', 'questions', 'ask_notes', 'allow_others', 'needs_approval', 'unlisted', 'places', 'hours', 'reminders', 'reminder_note', 'emails'] as const
 
 /** Makes a copy with its own link, turned off until its owner has looked it over. */
 export async function duplicateBookingPage(id: string): Promise<BookingPageState> {
@@ -179,14 +179,14 @@ export async function duplicateBookingPage(id: string): Promise<BookingPageState
   if (!z.uuid().safeParse(id).success) return notAllowed
   const supabase = await createClient()
   const [{ data: page }, { data: slugs }, people] = await Promise.all([
-    supabase.from('booking_pages').select(COPIED.join(', ')).eq('id', id).eq('business_id', business.id).eq('for_client_link', false).maybeSingle<Record<(typeof COPIED)[number], unknown> & { host_membership_id: string | null; needs_everyone: boolean; guest_picks: boolean; title: string; slug: string; price_cents: number | null; location_type: string; questions: unknown; lengths: unknown; max_per_week: number | null; max_per_month: number | null }>(),
+    supabase.from('booking_pages').select(COPIED.join(', ')).eq('id', id).eq('business_id', business.id).eq('for_client_link', false).maybeSingle<Record<(typeof COPIED)[number], unknown> & { host_membership_id: string | null; needs_everyone: boolean; guest_picks: boolean; title: string; slug: string; price_cents: number | null; location_type: string; questions: unknown; lengths: unknown; max_per_week: number | null; max_per_month: number | null; cancel_policy: string | null }>(),
     supabase.from('booking_pages').select('slug').eq('business_id', business.id).returns<{ slug: string }[]>(),
     hostSettings(business.id),
   ])
   if (!page || !slugs) return failed
   // A page set up before a downgrade keeps working, but can't be used to make more like it.
   const host: ChosenHosts = { id: page.host_membership_id, people: page.host_membership_id ? [] : people.get(id) ?? [], everyone: page.needs_everyone, guestPicks: page.guest_picks }
-  const limited = await planErrors(workspace, { locationType: page.location_type, active: false, lengths: parseLengths(page.lengths), maxPerWeek: page.max_per_week, maxPerMonth: page.max_per_month }, undefined, host)
+  const limited = await planErrors(workspace, { locationType: page.location_type, active: false, lengths: parseLengths(page.lengths), maxPerWeek: page.max_per_week, maxPerMonth: page.max_per_month, cancelPolicy: page.cancel_policy }, undefined, host)
   const reason = Object.values(limited.errors)[0]
   if (reason) return { message: reason }
 

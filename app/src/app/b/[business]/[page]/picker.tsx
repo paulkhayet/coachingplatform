@@ -11,6 +11,7 @@ import { Field, FieldError, Optional, TextField } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { CancelPolicy } from '@/components/booking/cancel-policy'
 import { BookedDetails, RequestDetails } from '@/components/booking/booked-details'
 import { bringIntoView } from '@/components/booking/bring-into-view'
 import { countVisit } from '@/components/booking/count-visit'
@@ -88,7 +89,7 @@ export interface PersonChoice {
   askPhone: boolean
 }
 
-export function BookingFlow({ info, facts, description, people, person, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, client, notice, embedded, visit, action }: {
+export function BookingFlow({ info, facts, description, people, person, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, client, policy, notice, embedded, visit, action }: {
   /** Who it's with and what it's called. */
   info: React.ReactNode
   /** The rest of what there is to know. Phones leave it and the description out once a time is chosen. */
@@ -114,6 +115,8 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
   prefill: Prefill
   /** Who it's for, when they came with a client link (D-137): they aren't asked, and can't change it. */
   client?: { name: string; phone?: string }
+  /** The host's cancellation policy (D-161). It's in the description too. */
+  policy?: string
   /** Shown above the calendar, e.g. "payment wasn't completed". */
   notice?: React.ReactNode
   embedded: boolean
@@ -222,6 +225,7 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
           prefill={prefill}
           client={client}
           priceLabel={priceLabel}
+          policy={policy}
           onBack={() => setChosen(null)}
         />
       )}
@@ -270,7 +274,7 @@ function LengthPicker({ lengths, value, onChange }: { lengths: LengthChoice[]; v
 /** Most people start by typing their name. Someone with a client link has nothing to type, so they start from the heading. */
 const focusOn = (el: HTMLElement | null) => el?.focus({ preventScroll: true })
 
-function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, questions, askNotes, askOthers, askPhone, asks, prefill, client, priceLabel, onBack }: {
+function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, questions, askNotes, askOthers, askPhone, asks, prefill, client, priceLabel, policy, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
@@ -289,6 +293,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
   prefill: Prefill
   client?: { name: string; phone?: string }
   priceLabel?: string
+  policy?: string
   onBack: () => void
 }) {
   const e = state.errors ?? {}
@@ -362,6 +367,8 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, 
         </Field>
       )}
       <div className="grid grid-cols-1 gap-3">
+        {/* On a phone, what's beside the calendar is out of sight by now. */}
+        {policy && <CancelPolicy className="md:hidden">{policy}</CancelPolicy>}
         {asks && <p className="text-muted-foreground text-sm">The host confirms each booking.{priceLabel ? ` You’ll only pay the ${priceLabel} if they accept.` : ''}</p>}
         <Button type="submit" size="lg" className="sm:justify-self-start" disabled={pending}>
           {asks ? (pending ? 'Sending…' : 'Send request') : pending ? (priceLabel ? 'Opening payment…' : 'Booking…') : priceLabel ? `Continue to pay ${priceLabel}` : 'Confirm booking'}

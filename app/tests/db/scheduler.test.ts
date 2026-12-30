@@ -392,6 +392,24 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
   })
 
+  it('tells guests the cancellation policy they booked under, whatever it says later (D-161)', async () => {
+    const pol = await person('Pol Icy')
+    const policy = 'Please give a day’s notice.\nLate cancellations count as a session.'
+    await sql`UPDATE public.booking_pages SET cancel_policy = ${policy}, min_notice_minutes = 0 WHERE id = ${pol.page}`
+    const pub = (await findPublicPage(pol.slug, pol.pageSlug))!
+    const result = await bookCall(pub, { start: '2031-06-04T10:00:00Z', name: 'Gus', email: 'gus-policy@example.com', phone: '', notes: '', timezone: 'UTC', website: '' }, { answers: [] }, now)
+    if (!result.ok) throw new Error(result.reason)
+    expect(emailTo('gus-policy@example.com')!.text).toContain(`Cancellation policy: ${policy}`)
+    expect(emailTo(pol.email)!.text).not.toContain('Cancellation policy')
+    await sql`UPDATE public.booking_pages SET cancel_policy = 'No changes at all.' WHERE id = ${pol.page}`
+    expect((await saved(result.bookingId)).cancel_policy).toBe(policy)
+    expect(await rescheduleBooking(result.bookingId, new Date('2031-06-05T10:00:00Z'), now)).toEqual({ ok: true })
+    expect(emailTo('gus-policy@example.com')!.text).toContain('Please give a day’s notice.')
+    await cancelBooking(result.bookingId, 'guest', now)
+    expect(emailTo('gus-policy@example.com')!.text).not.toContain('Cancellation policy')
+    await expect(sql`UPDATE public.booking_pages SET cancel_policy = ${'x'.repeat(601)} WHERE id = ${pol.page}`).rejects.toMatchObject({ code: '23514' })
+  })
+
   it('keeps a guest’s phone number, and puts it in the host’s email and calendar (D-091)', async () => {
     const iris = await person('Iris Bell')
     await sql`UPDATE public.booking_pages SET location_type = 'phone', location_detail = 'I’ll call you.' WHERE id = ${iris.page}`

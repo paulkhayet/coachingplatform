@@ -4,7 +4,7 @@ import { EMAIL_MOMENTS, MAX_BODY, MAX_SUBJECT } from './auto-emails'
 import { automaticEmail, guestReminder, type CallDetails, type EmailMessage } from './emails'
 import { cancelOnlyFor, guestMeetingDetail } from './meeting'
 import { MAX_REMINDER_NOTE } from './reminders'
-import { LOCATION_TYPES } from './schemas'
+import { LOCATION_TYPES, MAX_CANCEL_POLICY } from './schemas'
 
 // What a reminder looks like before anyone has booked (D-141), from what's typed in the event type form right now.
 // The preview and the test email are both made here, with the email guests really get, so neither can say something
@@ -35,6 +35,7 @@ export const sampleSchema = z.object({
   /** As typed. */
   price: z.string().max(20),
   note: z.string().max(MAX_REMINDER_NOTE),
+  cancelPolicy: z.string().max(MAX_CANCEL_POLICY),
 })
 export type ReminderSample = z.infer<typeof sampleSchema>
 
@@ -80,6 +81,7 @@ function sampleCall(look: SenderLook, s: ReminderSample, { now = new Date(), man
     manageUrl,
     cancelOnly: cancelOnlyFor({ sessionId: s.group ? 'sample' : null, needsApproval: s.needsApproval }),
     paymentLine: paidLine(s.price),
+    cancelPolicy: s.cancelPolicy,
   }
 }
 

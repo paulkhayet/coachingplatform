@@ -53,11 +53,11 @@ export function daysText(days: number[]) {
 }
 
 /** "One guest at a time, booked right away" */
-export function guestsSummary({ places, others, accepts, listed = true, client = false }: { /** One client's own link (D-138). */ client?: boolean; /** Blank unless it's a group event. */ places: string; others: boolean; /** Who has to say yes first, if anyone. */ accepts: string | null; /** Shown on their booking page (D-137). */ listed?: boolean }) {
-  const hidden = listed ? '' : 'hidden from your booking page'
-  if (places !== '') return sentence([`up to ${count(number(places), 'guest')} at a time`, hidden])
-  if (client) return sentence([others ? 'your client, who can bring others' : 'just your client', accepts ? `${accepts} each booking` : 'booked right away'])
-  return sentence([others ? 'one guest, who can bring others' : 'one guest at a time', accepts ? `${accepts} each booking` : 'booked right away', hidden])
+export function guestsSummary({ places, others, accepts, listed = true, client = false, policy = false }: { /** They have a cancellation policy (D-161). */ policy?: boolean; /** One client's own link (D-138). */ client?: boolean; /** Blank unless it's a group event. */ places: string; others: boolean; /** Who has to say yes first, if anyone. */ accepts: string | null; /** Shown on their booking page (D-137). */ listed?: boolean }) {
+  const [hidden, rule] = [listed ? '' : 'hidden from your booking page', policy ? 'with a cancellation policy' : '']
+  if (places !== '') return sentence([`up to ${count(number(places), 'guest')} at a time`, rule, hidden])
+  if (client) return sentence([others ? 'your client, who can bring others' : 'just your client', accepts ? `${accepts} each booking` : 'booked right away', rule])
+  return sentence([others ? 'one guest, who can bring others' : 'one guest at a time', accepts ? `${accepts} each booking` : 'booked right away', rule, hidden])
 }
 
 /** "$45, refunded up to 24 hours before". Prices are as typed; blank ones are free. */

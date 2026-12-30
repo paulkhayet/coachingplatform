@@ -18,6 +18,9 @@ const minutes = (min: number, max: number, label: string) => z.coerce.number().i
 
 const most = (max: number) => z.string().trim().transform((s) => (s === '' ? null : Number(s))).pipe(z.number('Use a whole number, or leave it blank').int('Use a whole number, or leave it blank').min(1, 'Use at least 1, or leave it blank for no limit').max(max, `Use at most ${max}, or leave it blank for no limit`).nullable())
 
+/** The longest a host's own cancellation policy can be (D-161). */
+export const MAX_CANCEL_POLICY = 600
+
 /** The most bookings in a day (D-090), a week or a month (D-160). Blank means no limit. */
 export const mostSchema = z.object({ maxPerDay: most(MOST_FIELDS[0].max), maxPerWeek: most(MOST_FIELDS[1].max), maxPerMonth: most(MOST_FIELDS[2].max) })
 

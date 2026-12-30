@@ -13,7 +13,7 @@ import { parseDollars } from '@/lib/booking/policy'
 import { questionsSchema } from '@/lib/booking/questions'
 import { autoEmailsSchema, withSince, type AutoEmail } from '@/lib/booking/auto-emails'
 import { MAX_REMINDER_NOTE, remindersSchema, remindersToSave } from '@/lib/booking/reminders'
-import { bookingPageSchema } from '@/lib/booking/schemas'
+import { MAX_CANCEL_POLICY, bookingPageSchema } from '@/lib/booking/schemas'
 import { isGoogleCalendarConfigured } from '@/lib/google/server'
 import { weeklyHoursSchema } from '@/lib/slots'
 import type { createClient } from '@/lib/supabase/server'
@@ -46,11 +46,12 @@ const extraSchema = z.object({
   hours: weeklyHoursSchema.min(1, 'Choose at least one day').nullable(),
   reminders: remindersSchema,
   emails: autoEmailsSchema,
+  cancelPolicy: z.string().trim().max(MAX_CANCEL_POLICY, `Use at most ${MAX_CANCEL_POLICY} characters`),
   reminderNote: z.string().trim().max(MAX_REMINDER_NOTE, `Use at most ${MAX_REMINDER_NOTE} characters`),
 })
 
 export function read(formData: FormData) {
-  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'maxPerWeek', 'maxPerMonth', 'places', 'hours', 'reminders', 'reminderNote', 'emails', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
+  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'maxPerWeek', 'maxPerMonth', 'places', 'hours', 'reminders', 'reminderNote', 'emails', 'price', 'refundCutoffHours', 'cancelPolicy', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
   // The button that was pressed says so: “Create event type”, or “Save and turn on” (D-129).
   const active = formData.get('active') === 'on'
   const askNotes = formData.get('askNotes') === 'on'
@@ -75,7 +76,7 @@ export function read(formData: FormData) {
   }
   const questions = json(raw.questions || '[]', null)
   const hours = raw.hours ? json(raw.hours, []) : null
-  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions, lengths, places: group ? Number(raw.places.trim() || Number.NaN) : null, hours, reminders: json(raw.reminders || '[]', null), reminderNote: raw.reminderNote, emails: json(raw.emails || '[]', null) })
+  const extra = extraSchema.safeParse({ priceCents: Number.isNaN(price) ? -1 : price, refundCutoffHours: raw.refundCutoffHours, questions, lengths, places: group ? Number(raw.places.trim() || Number.NaN) : null, hours, reminders: json(raw.reminders || '[]', null), reminderNote: raw.reminderNote, cancelPolicy: raw.cancelPolicy.replaceAll('\r\n', '\n'), emails: json(raw.emails || '[]', null) })
   const errors: FieldErrors = { ...(base.success ? {} : fieldErrors(base.error)), ...(extra.success ? {} : fieldErrors(extra.error)) }
   if (Number.isNaN(price)) errors.priceCents = 'Enter a price like 45 or 45.50'
   if (raw.locationType === 'zoom' && !isZoomConfigured) errors.locationType = 'Zoom isn’t available yet. Choose another option.'
@@ -105,6 +106,7 @@ export const settings = (d: Read, had: readonly AutoEmail[] = []) => ({
   unlisted: d.unlisted,
   priceCents: d.priceCents,
   refundCutoffHours: d.refundCutoffHours,
+  cancelPolicy: d.cancelPolicy || null,
   questions: d.questions,
   title: d.title,
   slug: d.slug,
@@ -207,11 +209,11 @@ export async function saveHosts(supabase: Awaited<ReturnType<typeof createClient
  * keeps working as it is. Turning on one that exists already can turn another off (`swap`, D-130); a new one
  * is made turned off instead.
  */
-export async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string; emails?: { id: string }[]; maxPerWeek?: number | null; maxPerMonth?: number | null }, pageId?: string, host?: ChosenHosts): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
+export async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string; emails?: { id: string }[]; maxPerWeek?: number | null; maxPerMonth?: number | null; cancelPolicy?: string | null }, pageId?: string, host?: ChosenHosts): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
   const { limits, personal } = await workspacePlan(businessId)
   if (limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
-    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, emails: bookingPagesTable.emails, maxPerWeek: bookingPagesTable.maxPerWeek, maxPerMonth: bookingPagesTable.maxPerMonth, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
+    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, emails: bookingPagesTable.emails, maxPerWeek: bookingPagesTable.maxPerWeek, maxPerMonth: bookingPagesTable.maxPerMonth, cancelPolicy: bookingPagesTable.cancelPolicy, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
       .from(bookingPagesTable).where(and(eq(bookingPagesTable.id, pageId), eq(bookingPagesTable.businessId, businessId)))
     : []
   const errors: FieldErrors = {}
@@ -227,6 +229,7 @@ export async function planErrors({ business: { id: businessId }, membership }: W
   if (!limits.reminders && d.reminders && (remindersToSave(d.reminders)?.join() !== before?.reminders?.join() || d.reminderNote !== (before?.reminderNote ?? ''))) errors.reminders = upgradeMessage('reminders', personal)
   if (!limits.reminders && d.emails?.some((e) => !before?.emails.some((had) => had.id === e.id))) errors.emails = upgradeMessage('emails', personal)
   if (!limits.bookingLimits) for (const key of ['maxPerWeek', 'maxPerMonth'] as const) if (d[key] && d[key] !== before?.[key]) errors[key] = upgradeMessage('bookingLimits', personal)
+  if (!limits.guestExtras && d.cancelPolicy && d.cancelPolicy !== before?.cancelPolicy) errors.cancelPolicy = upgradeMessage('cancelPolicy', personal)
   const inTheWay = d.active && !before?.active ? await pagesInTheWay(businessId, pageId) : null
   const swap = before ? swapsWith(inTheWay, membership) : null
   return { errors, message: inTheWay && !swap ? upgradeMessage('bookingPages', personal) : undefined, swap }
