@@ -15,7 +15,7 @@ async function headersFor(path: string) {
 
 describe('security headers', () => {
   it('keep every page out of other sites’ frames (D-084)', async () => {
-    const pages = ['/', '/app', '/app/bookings/1', '/sign-in', '/m/token', '/c/token', '/s/token', '/p/token', '/o/token', '/o/paid/token', '/ada', '/ada/intro', '/b/ada/intro', '/ada/intro/booked/1', '/api/stripe/webhook', '/onboarding',
+    const pages = ['/', '/app', '/app/bookings/1', '/sign-in', '/m/token', '/c/token', '/s/token', '/p/token', '/o/token', '/o/paid/token', '/o/invoice/token', '/ada', '/ada/intro', '/b/ada/intro', '/ada/intro/booked/1', '/api/stripe/webhook', '/onboarding',
       '/embed', '/embed/', '/embed/ada', '/embed/ada/intro/booked', '/embed/ada/intro/x/y', '/embedded/ada/intro', '/app/embed/ada/intro', '/api/measure/x', '/api/measured', '/app/api/measure']
     for (const page of pages) {
       const h = await headersFor(page)

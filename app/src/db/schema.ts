@@ -1000,6 +1000,43 @@ export const purchases = pgTable('purchases', {
   check('purchases_buyer_email_length', sql`char_length(${t.buyerEmail}) between 3 and 254`),
 ])
 
+/** One thing on an invoice: what it is, how many, and what each costs. */
+export interface InvoiceLine { what: string; quantity: number; cents: number }
+
+/**
+ * A bill for one person, made on the business's own Stripe account (D-174). Stripe has the invoice itself; this is what the
+ * business sees of it here. Server only.
+ */
+export const invoices = pgTable('invoices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  clientName: text('client_name').notNull(),
+  clientEmail: text('client_email').notNull(),
+  lines: jsonb('lines').$type<InvoiceLine[]>().notNull(),
+  totalCents: integer('total_cents').notNull(),
+  /** What the client reads with it. */
+  note: text('note'),
+  dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+  /** 'draft' only while it's being made. The rest are Stripe's own words. */
+  status: text('status').$type<'draft' | 'open' | 'paid' | 'void' | 'uncollectible'>().notNull().default('draft'),
+  stripeAccountId: text('stripe_account_id').notNull(),
+  stripeInvoiceId: text('stripe_invoice_id'),
+  /** Stripe's number for it, which the client sees too. */
+  number: text('number'),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  createdBy: uuid('created_by').references(() => profiles.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('invoices_business_idx').on(t.businessId, t.createdAt),
+  uniqueIndex('invoices_stripe_invoice_key').on(t.stripeInvoiceId),
+  index('invoices_created_by_idx').on(t.createdBy),
+  check('invoices_client_name_length', sql`char_length(${t.clientName}) between 1 and 120`),
+  check('invoices_client_email_length', sql`char_length(${t.clientEmail}) between 3 and 254`),
+  check('invoices_note_length', sql`char_length(${t.note}) <= 1000`),
+  check('invoices_total', sql`${t.totalCents} between 50 and 5000000`),
+  check('invoices_status', sql`${t.status} in ('draft', 'open', 'paid', 'void', 'uncollectible') and (${t.status} = 'draft' or ${t.stripeInvoiceId} is not null)`),
+])
+
 /**
  * Times offered to several people, who say which of them they can make (D-170). The host then books one. The meeting's own
  * settings are a row in `booking_pages`, as with a client link. Server only.

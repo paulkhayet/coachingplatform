@@ -6,6 +6,7 @@ import { stripeAccounts, stripeEvents } from '@/db/schema'
 import { accountFields } from '@/lib/payments'
 import { stripe } from '@/lib/stripe/server'
 import { afterPaidCheckout, confirmPaidCheckout, expireCheckout } from '@/lib/booking/server'
+import { afterInvoicePaid, applyInvoice } from '@/lib/booking/invoices'
 import { afterPurchase, confirmPaidPurchase, expirePurchase, refundPurchase } from '@/lib/booking/offers'
 import { LICENSE_METADATA_KIND, endRefundedLicense, recordLicensePurchase } from '@/lib/billing/license'
 import { report } from '@/lib/report'
@@ -76,6 +77,13 @@ async function applyEvent(tx: Tx, event: Stripe.Event): Promise<AfterCommit> {
       await expireCheckout(event.data.object.id, tx)
       await expirePurchase(event.data.object.id, tx)
       return
+    }
+    // An invoice a business sent was paid, cancelled or given up on, here or in its Stripe Dashboard (D-174).
+    case 'invoice.paid':
+    case 'invoice.voided':
+    case 'invoice.marked_uncollectible': {
+      const paid = event.account ? await applyInvoice(event.data.object, event.account, tx) : null
+      return paid ? () => afterInvoicePaid(paid) : undefined
     }
     case 'account.updated': {
       const account = event.data.object

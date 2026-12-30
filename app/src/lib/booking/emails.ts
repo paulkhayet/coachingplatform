@@ -213,6 +213,23 @@ export function hostSale(d: { guestName: string; guestEmail: string; title: stri
   }
 }
 
+/** A bill, with a link to pay it (D-174). */
+export function invoiceEmail(d: { guestName: string; hostName: string; number: string | null; /** What each thing is, and what it comes to. */ lines: [string, string][]; total: string; due: string; overdue: boolean; note: string | null; url: string } & Pick<CallDetails, 'businessName' | 'logoUrl' | 'photoUrl' | 'color' | 'hideBranding'>): EmailMessage {
+  return {
+    subject: `${d.overdue ? 'Overdue: invoice' : 'Invoice'}${d.number ? ` ${d.number}` : ''} from ${d.businessName}`,
+    ...render(`${d.total} ${d.overdue ? `was due ${d.due}` : `due ${d.due}`}`, [`Hi ${d.guestName}, here’s your invoice from ${d.businessName}.`, ...(d.note ? [d.note] : [])],
+      [...d.lines, ['Total', d.total], ['Due', d.due]], { label: 'See and pay the invoice', url: d.url }, `You pay on Stripe’s secure page. Reply to this email to reach ${d.hostName}.`, brandOf(d)),
+  }
+}
+
+/** Someone paid an invoice (D-174). */
+export function invoicePaidEmail(d: { guestName: string; guestEmail: string; number: string | null; total: string; url: string }): EmailMessage {
+  return {
+    subject: `${d.guestName} paid your invoice for ${d.total}`,
+    ...render(`${d.guestName} paid ${d.total}`, ['The money goes to your Stripe account.'], [['From', `${d.guestName} <${d.guestEmail}>`], ...(d.number ? [['Invoice', d.number] as Row] : []), ['Paid', d.total]], { label: 'See your invoices', url: d.url }, `Reply to this email to reach ${d.guestName}.`),
+  }
+}
+
 /** Someone answered a host's poll (D-170). */
 export function pollAnswerEmail(d: { guestName: string; guestEmail: string; title: string; /** What they can make, in the host's time zone. */ times: string[]; /** How it stands, like "4 answers". */ answers: string; /** The times that suit most people so far. */ best?: string; url: string }): EmailMessage {
   const rows: Row[] = [['From', `${d.guestName} <${d.guestEmail}>`], ['Can make', d.times.length ? d.times.join('\n') : 'None of the times'], ['So far', d.answers]]

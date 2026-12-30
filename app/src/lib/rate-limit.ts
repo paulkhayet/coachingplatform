@@ -38,6 +38,8 @@ export const LIMITS = {
   /** Packages and payments started (D-172), from one internet address and with one email address. */
   purchasesPerAddress: { max: 20, seconds: HOUR },
   purchasesPerEmail: { max: 10, seconds: DAY },
+  /** Invoices one person sends, or sends again (D-174). */
+  invoicesPerPerson: { max: 40, seconds: DAY },
   /** People that guests on one internet address add to their bookings (D-101). Each of them gets emails they didn't ask for. */
   othersPerAddress: { max: 20, seconds: DAY },
   /** The same for one page, however many addresses it comes from. */

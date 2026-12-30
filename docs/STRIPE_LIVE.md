@@ -93,13 +93,15 @@ In [Webhooks](https://dashboard.stripe.com/webhooks), click **Create an event de
   - `checkout.session.expired`
   - `charge.refunded`
   - `invoice.paid`
+  - `invoice.voided` (add this one for invoices, D-174)
+  - `invoice.marked_uncollectible` (add this one too)
   - `customer.subscription.created`
   - `customer.subscription.updated`
   - `customer.subscription.deleted`
 
 **Both were made on 2026-12-26** and are named “1 - Your account” and “2 - Connected accounts”. The app’s own version, `2026-10-28.endive`, is no longer in Stripe’s list. A later release with the same name is safe, because [Stripe only makes breaking changes when the name changes](https://docs.stripe.com/api/versioning).
 
-In the second list, `checkout.session.async_payment_succeeded` is for money that took days to clear (D-131), and `charge.refunded` is how a host on Free gets our 1% back when they refund a guest. The last four were only for coaching packages, which are gone (D-136). The app notes them and does nothing, so they can be unticked.
+In the second list, `checkout.session.async_payment_succeeded` is for money that took days to clear (D-131), and `charge.refunded` is how a host on Free gets our 1% back when they refund a guest. `invoice.paid` is how a business hears that an invoice was paid, and the two after it say when one was cancelled in Stripe (D-174). Without those two, the app still finds out when somebody opens the list. The last three were only for coaching packages, which are gone (D-136). The app notes them and does nothing, so they can be unticked.
 
 ### Make the live key
 

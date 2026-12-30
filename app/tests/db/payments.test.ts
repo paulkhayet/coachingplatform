@@ -9,6 +9,7 @@ import { bookWithClientLink } from '@/app/c/[token]/actions'
 import { clientLink, clientLinkUrl } from '@/lib/booking/client-links'
 import { justOne } from '@/lib/booking/hosting'
 import { afterPurchase, buy, buyersOf, canBeBooked, changePackage, confirmPaidPurchase, makePackage, offerById, offerUrl, offersFor, purchaseUrl, refundPurchase, stopBuying, syncPurchase } from '@/lib/booking/offers'
+import { checkOpenInvoices, closeInvoice, invoiceById, invoiceIdFromToken, invoicesFor, invoiceUrl, isOverdue, makeInvoice, sendInvoice } from '@/lib/booking/invoices'
 import { processStripeEvent } from '@/lib/stripe/events'
 import { acceptRequest, bookCall, cancelBooking, confirmPaidCheckout, findPublicPage, releaseHold, type BookResult } from '@/lib/booking/server'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
@@ -22,11 +23,22 @@ const outside = vi.hoisted(() => {
     checkout: vi.fn(async (...args: unknown[]) => { const id = `cs_${Math.random().toString(36).slice(2)}`; void args; return { id, url: `https://checkout.stripe.com/c/pay/${id}` } }),
     refund: vi.fn(async (..._args: unknown[]) => ({})), setCookie: vi.fn(),
     session: vi.fn(async (..._args: unknown[]) => ({ payment_status: 'paid', payment_intent: 'pi_synced' })),
+    /** What Stripe says about any invoice when asked. */
+    invoice: vi.fn(async (..._args: unknown[]): Promise<object> => ({ id: 'in_1', status: 'open' })),
+    finalize: vi.fn(async (id: string, ..._args: unknown[]): Promise<object> => ({ id, status: 'open', number: 'IDA-0001', due_date: null })),
+    /** Every other request about invoices: what it was, what was sent and for whom. */
+    billing: vi.fn((..._args: unknown[]) => {}),
   }
 })
 vi.mock('@/lib/google/calendar', async (original) => ({ ...(await original<object>()), busyTimes: vi.fn(async () => []), recentBusyTimes: vi.fn(async () => []), createBookingEvent: vi.fn(), updateBookingEvent: vi.fn(), deleteBookingEvent: vi.fn() }))
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: outside.sendEmail, deliverEmail: vi.fn(async () => 'sent') }))
-vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripeLivemode: false, stripe: () => ({ checkout: { sessions: { create: outside.checkout, retrieve: outside.session } }, refunds: { create: outside.refund } }) }))
+vi.mock('@/lib/stripe/server', async (original) => ({ ...(await original<object>()), stripeLivemode: false, stripe: () => ({ checkout: { sessions: { create: outside.checkout, retrieve: outside.session } }, refunds: { create: outside.refund },
+  customers: { list: async (q: { email: string }) => ({ data: q.email === 'known@example.com' ? [{ id: 'cus_known' }] : [] }), create: async (d: object, o: object) => { outside.billing('customer', d, o); return { id: 'cus_new' } } },
+  invoiceItems: { create: async (d: object, o: object) => outside.billing('item', d, o) },
+  invoices: {
+    create: async (d: object, o: object) => { outside.billing('invoice', d, o); return { id: `in_${outside.billing.mock.calls.length}` } }, finalizeInvoice: outside.finalize, retrieve: outside.invoice,
+    del: async (id: string) => outside.billing('del', id), voidInvoice: async (id: string, _d: object, o: object) => { outside.billing('void', id, o); return { id, status: 'void' } }, pay: async (id: string, d: object, o: object) => { outside.billing('pay', d, o); return { id, status: 'paid', status_transitions: { paid_at: 1_900_000_000 } } },
+  } }) }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ set: outside.setCookie, get: () => undefined }) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 
@@ -72,6 +84,7 @@ describe.skipIf(!DB_URL)('what businesses sell', () => {
     await sql`DELETE FROM public.client_links`
     await sql`DELETE FROM public.offers`
     await sql`DELETE FROM public.discount_codes`
+    await sql`DELETE FROM public.invoices`
     await sql`UPDATE public.booking_pages SET price_cents = 4500, places = NULL, needs_approval = false WHERE id = ${ida.page}`
   })
 
@@ -359,6 +372,85 @@ describe.skipIf(!DB_URL)('what businesses sell', () => {
       outside.checkout.mockRejectedValueOnce(new Error('Stripe is down'))
       await expect(buy(offer, bo, found)).rejects.toThrow('Stripe is down')
       expect(await sql`SELECT status FROM public.purchases ORDER BY created_at DESC, status LIMIT 2`).toEqual(expect.arrayContaining([{ status: 'expired' }]))
+    })
+  })
+
+  describe('invoices (D-174)', () => {
+    const lines = [{ what: 'Logo design', quantity: 1, cents: 40_000 }, { what: 'Changes', quantity: 1.5, cents: 8000 }]
+    const bill = async (email = 'client@example.com', note: string | null = 'Thanks!') => {
+      const made = await makeInvoice(ida.account, ida.id, { name: 'Cleo Client', email }, { lines, note, dueInDays: 14 })
+      if (!made.ok) throw new Error(made.reason)
+      return (await invoiceById(made.id))!
+    }
+    const asked = (what: string) => outside.billing.mock.calls.filter((c) => c[0] === what)
+    let n = 0
+    const event = (type: string, object: object, account = 'acct_ida') => processStripeEvent({ id: `evt_invoice_${++n}`, type, account, livemode: false, created: 1_900_000_000, data: { object } } as never)
+
+    it('is made on the business’s own account and emailed by us', async () => {
+      const invoice = await bill()
+      expect(invoice).toMatchObject({ status: 'open', totalCents: 52_000, number: 'IDA-0001', stripeAccountId: 'acct_ida' })
+      expect(asked('customer')).toHaveLength(1)
+      expect(asked('invoice')[0]).toEqual(['invoice', expect.objectContaining({ customer: 'cus_new', collection_method: 'send_invoice', days_until_due: 14, auto_advance: false, description: 'Thanks!', metadata: { invoice_id: invoice.id } }), expect.objectContaining({ stripeAccount: 'acct_ida' })])
+      expect(asked('item').map((c) => c[1])).toEqual([expect.objectContaining({ invoice: invoice.stripeInvoiceId, amount: 40_000, description: 'Logo design' }), expect.objectContaining({ amount: 12_000, description: 'Changes (1.5 × $80)' })])
+      expect(await sendInvoice(invoice, { fullName: 'Ida Host', email: 'ida@example.com' })).toBe(true)
+      const [email] = emailsTo('client@example.com')
+      expect(email.subject).toBe('Invoice IDA-0001 from Ida Host')
+      for (const t of ['Logo design: $400', 'Changes (1.5 × $80): $120', 'Total: $520', 'Thanks!', invoiceUrl(invoice.id)!]) expect(email.text).toContain(t)
+      expect(invoiceIdFromToken(invoiceUrl(invoice.id)!.split('/').pop()!)).toBe(invoice.id)
+      expect(invoiceIdFromToken(purchaseUrl(invoice.id)!.split('/').pop()!)).toBeNull()
+      // Somebody they've billed before stays one customer.
+      outside.billing.mockClear()
+      await bill('known@example.com', null)
+      expect(asked('customer')).toHaveLength(0)
+      expect(asked('invoice')[0][1]).toMatchObject({ customer: 'cus_known' })
+    })
+
+    it('leaves nothing behind when Stripe refuses it', async () => {
+      outside.finalize.mockRejectedValueOnce(new Error('No'))
+      await expect(bill()).rejects.toThrow('No')
+      expect(asked('del')).toHaveLength(1)
+      expect(await sql`SELECT 1 FROM public.invoices`).toHaveLength(0)
+      await sql`UPDATE public.stripe_accounts SET charges_enabled = false WHERE business_id = ${ida.account}`
+      expect(await makeInvoice(ida.account, ida.id, { name: 'C', email: 'c@example.com' }, { lines, note: null, dueInDays: 0 })).toEqual({ ok: false, reason: 'unready' })
+      await sql`UPDATE public.stripe_accounts SET charges_enabled = true WHERE business_id = ${ida.account}`
+    })
+
+    it('is paid once, whoever says so first, and only by its own account', async () => {
+      const invoice = await bill()
+      const paid = { id: invoice.stripeInvoiceId, status: 'paid', status_transitions: { paid_at: 1_900_000_000 } }
+      await event('invoice.paid', paid, 'acct_other')
+      expect((await invoiceById(invoice.id))!.status).toBe('open')
+      await event('invoice.paid', paid)
+      expect(await invoiceById(invoice.id)).toMatchObject({ status: 'paid', paidAt: new Date(1_900_000_000_000) })
+      expect(emailsTo('ida@example.com').map((e) => e.subject)).toEqual(['Cleo Client paid your invoice for $520'])
+      outside.invoice.mockResolvedValue(paid)
+      await event('invoice.paid', paid)
+      await checkOpenInvoices(ida.account)
+      expect(emailsTo('ida@example.com')).toHaveLength(1)
+      // Without a message from Stripe, looking at the list finds out.
+      const other = await bill()
+      outside.invoice.mockResolvedValue({ ...paid, id: other.stripeInvoiceId })
+      await checkOpenInvoices(ida.account)
+      expect((await invoicesFor(ida.account)).map((i) => i.status)).toEqual(['paid', 'paid'])
+      expect(emailsTo('ida@example.com')).toHaveLength(2)
+      outside.invoice.mockResolvedValue({ id: 'in_1', status: 'open' })
+    })
+
+    it('can be cancelled, marked paid or run late', async () => {
+      const [late, cash] = [await bill(), await bill()]
+      expect(isOverdue(late)).toBe(false)
+      expect(isOverdue(late, new Date(late.dueAt.getTime() + 1))).toBe(true)
+      await sendInvoice({ ...late, dueAt: new Date('2020-01-01T00:00:00Z') }, { fullName: 'Ida Host', email: 'ida@example.com' })
+      expect(emailsTo('client@example.com')[0].subject).toBe('Overdue: invoice IDA-0001 from Ida Host')
+      await closeInvoice(late, 'void')
+      await closeInvoice(cash, 'paid')
+      expect(asked('pay')[0][1]).toEqual({ paid_out_of_band: true })
+      expect((await invoiceById(late.id))!.status).toBe('void')
+      expect((await invoiceById(cash.id))!.status).toBe('paid')
+      // They marked it themselves, so there's nothing to tell them.
+      expect(emailsTo('ida@example.com')).toHaveLength(0)
+      expect(isOverdue({ ...late, status: 'void', dueAt: new Date(0) })).toBe(false)
+      await expect(as(sql, ida.id, (tx) => tx`SELECT * FROM public.invoices`)).rejects.toThrow('permission denied')
     })
   })
 })
