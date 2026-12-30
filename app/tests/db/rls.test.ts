@@ -16,7 +16,7 @@ import { swapsWith } from '@/app/app/booking-pages/hosts'
 import { refreshLicenses } from '@/lib/billing/license'
 import { processStripeEvent } from '@/lib/stripe/events'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { brandColorOf, afterBookingMoved, afterConfirmed, cancelBooking, expireOldHolds, findPublicPage, listPublicPages, rescheduleBooking, sendDueReminders, switchReadyMadeToMeet, turnedOffPage } from '@/lib/booking/server'
+import { brandColorOf, measuringOf, afterBookingMoved, afterConfirmed, cancelBooking, expireOldHolds, findPublicPage, listPublicPages, rescheduleBooking, sendDueReminders, switchReadyMadeToMeet, turnedOffPage } from '@/lib/booking/server'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
@@ -98,6 +98,12 @@ describe.skipIf(!DB_URL)('row-level security', () => {
     expect(await set(outsider, '#dc2626')).toEqual([])
     for (const bad of ['red', '#FFF', '#0f766e}body{display:none', '']) await expect(set(eleni, bad)).rejects.toThrow(/businesses_brand_color/)
     expect(await set(eleni, null)).toEqual([{ brand_color: null }])
+    // The same goes for Google Analytics and Meta Pixel (D-164), whose IDs end up in addresses that guests' browsers open.
+    const measure = (who: string, ga: string | null, pixel: string | null) => as(sql, who, (tx) => tx`UPDATE public.businesses SET google_analytics_id = ${ga}, meta_pixel_id = ${pixel} WHERE id = ${willow} RETURNING id`)
+    expect(await measure(eleni, 'G-ABC123DEF4', '123456789012345')).toHaveLength(1)
+    expect(await measure(admin, 'G-ABC123DEF5', null)).toEqual([])
+    for (const [ga, pixel] of [['GTM-ABC123', null], ['g-abc123def4', null], ["G-ABC123'", '123456789012345'], [null, '12345'], [null, '123456789012345&x=1'], ['', null]]) await expect(measure(eleni, ga, pixel)).rejects.toThrow(/businesses_measuring/)
+    expect(await measure(eleni, null, null)).toHaveLength(1)
     await sql`DELETE FROM public.memberships WHERE user_id = ${admin}` // later tests count Willow's team
   })
 
@@ -450,6 +456,16 @@ describe.skipIf(!DB_URL)('row-level security', () => {
       await sql`UPDATE public.licenses SET livemode = true WHERE business_id = ${account}`
       expect(await brandColorOf(account)).toBeNull()
       await sql`UPDATE public.licenses SET livemode = false WHERE business_id = ${account}`
+    })
+
+    it('only counts visits in the host’s own Google Analytics while the account has Pro (D-164)', async () => {
+      expect(await measuringOf(account)).toBeNull()
+      await as(sql, nora, (tx) => tx`UPDATE public.businesses SET google_analytics_id = 'G-ABC123DEF4' WHERE id = ${account}`)
+      expect(await measuringOf(account)).toEqual({ googleAnalyticsId: 'G-ABC123DEF4', metaPixelId: null })
+      await sql`UPDATE public.licenses SET livemode = true WHERE business_id = ${account}`
+      expect(await measuringOf(account)).toBeNull()
+      await sql`UPDATE public.licenses SET livemode = false WHERE business_id = ${account}`
+      await sql`UPDATE public.businesses SET google_analytics_id = NULL WHERE id = ${account}`
     })
 
     it('sends reminders, in the host’s color and without our name on them, only while the account has Pro', async () => {

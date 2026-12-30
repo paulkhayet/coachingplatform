@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { CalendarX2, ChevronRight, Clock, Globe, Mail } from 'lucide-react'
 import { CountVisit } from '@/components/booking/count-visit'
+import { Measure } from '@/components/booking/measure'
 import { GuestFrame } from '@/components/booking/guest-frame'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
@@ -29,6 +30,7 @@ export async function BookingListing({ found, query }: { found: Listed; query: R
   // The whole business's page: what isn't in a group, then each group's.
   const sections = group || person ? [{ group: null, pages }] : [{ group: null, pages: pages.filter((p) => !found.groups.some((g) => g.id === p.groupId)) }, ...found.groups.map((g) => ({ group: g, pages: pages.filter((p) => p.groupId === g.id) }))]
   return (
+    <>
     <GuestFrame side={
       <>
         <div className="flex items-center gap-4 md:grid md:gap-5">
@@ -103,6 +105,8 @@ export async function BookingListing({ found, query }: { found: Listed; query: R
         </div>
       )}
     </GuestFrame>
+    <Measure business={business} path={here} title={group ? `${group.name}, ${name}` : name} />
+    </>
   )
 }
 

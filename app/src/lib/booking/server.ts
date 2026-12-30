@@ -51,6 +51,7 @@ import { holding, lapsed } from './holds'
 import { bestFirst, fairestFirst, personKey, placeOf, splitHosts, teamsOf, whoHosts, type PageHost, type Person, type Place } from './hosting'
 import { parseLengths } from './lengths'
 import { bookingPath } from './links'
+import type { Measuring } from './measure'
 import { NO_MEET_LINK, NO_ZOOM_LINK, READY_MADE_NOTE, cancelOnlyFor, changeLabel, guestMeetingDetail, hostSendsLink, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
 import { answerBy, deriveKey, formatCents, guestCanChange, manageToken, payBy, refundOnCancel, verifyManageToken } from './policy'
@@ -214,6 +215,12 @@ export const brandColorOf = cache(async (businessId: string) => {
   if (!(await workspacePlan(businessId)).limits.brandColor) return null
   const [row] = await adminDb().select({ color: businesses.brandColor }).from(businesses).where(eq(businesses.id, businessId))
   return row?.color ?? null
+})
+
+/** A business's own Google Analytics and Meta Pixel (D-164), or null when it has neither or its plan doesn't include them. */
+export const measuringOf = cache(async (businessId: string): Promise<Measuring | null> => {
+  const [row] = await adminDb().select({ googleAnalyticsId: businesses.googleAnalyticsId, metaPixelId: businesses.metaPixelId }).from(businesses).where(eq(businesses.id, businessId))
+  return (row?.googleAnalyticsId || row?.metaPixelId) && (await workspacePlan(businessId)).limits.measuring ? row : null
 })
 
 export async function listPublicPages(businessSlug: string, groupSlug?: string) {

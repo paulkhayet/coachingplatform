@@ -44,13 +44,14 @@ export default function PrivacyPage() {
         <li><strong>If a host adds you:</strong> a host can book a time for you, or make you a private link to book with. To do that, they give us your name and email address, and your phone number if it’s a phone call.</li>
         <li><strong>People you bring:</strong> if you add someone else to a booking, their email address. We use it to send them the invitation and any changes, and the host can see it.</li>
         <li><strong>Visits to booking pages:</strong> when you open a host’s booking page, we count the visit: which page, when, the website or campaign that sent you (such as “Instagram”), and whether you chose a time or booked. To count you only once a day, we compare a scrambled form of your IP address and browser type, and delete it after about a day. We don’t save anything in your browser for this. Hosts see totals, not who visited. If you book, the visit is linked to your booking so those totals are right.</li>
+        <li><strong>A host’s own Google Analytics or Meta Pixel:</strong> a host can choose to measure visits to their booking pages with their own Google Analytics or Meta account. Google or Meta then receives which booking page you opened and when, the campaign or website that sent you, whether you booked, and what your browser always shares, such as your IP address and browser type. They never receive your name, email address, phone number, answers or private links from us. In most countries, including those in the European Union and the UK, nothing is shared unless you say yes on the page. Elsewhere, and any time you change your mind, use “Privacy choices” at the bottom of the page. If your browser sends a Global Privacy Control signal, we treat it as a no. The host decides to use these tools, and is responsible for what they do with the results.</li>
         <li><strong>Payments to a host:</strong> if a booking is paid, the payment is made to the host through Stripe. We receive the payment’s status, not your card details.</li>
       </ul>
 
       <h3>From everyone</h3>
       <ul>
         <li><strong>Messages you send us</strong>, for example through the contact form: your name, email address and message.</li>
-        <li><strong>Cookies:</strong> cookies that keep you signed in, remember which of your accounts is open, and let you see the booking you just made. If you choose light or dark mode, your browser remembers that too. We don’t use advertising or tracking cookies, and we don’t follow you across other websites, so “Do Not Track” signals change nothing here.</li>
+        <li><strong>Cookies:</strong> cookies that keep you signed in, remember which of your accounts is open, and let you see the booking you just made. If you choose light or dark mode, your browser remembers that too. We don’t use advertising or tracking cookies ourselves, and we don’t follow you across other websites, so “Do Not Track” signals change nothing here. If a host uses Google Analytics on their booking pages, your browser also remembers your answer about it and, if you agree, an ID for that host.</li>
         <li><strong>Visits to our own pages:</strong> when you open our home or sign-up page without being signed in, we count the visit the same way as one to a booking page: when, the website or campaign that sent you, and whether you opened the sign-up page. If you make an account that day, we link it to the visit, so we know how people find us.</li>
         <li><strong>Technical information:</strong> standard server logs (such as IP address, browser type and the time of a request) used to run and secure the service. To limit spam, we count recent bookings and messages against a scrambled form of the sender’s IP address or email address, and delete those counts within about a day.</li>
       </ul>
@@ -65,7 +66,7 @@ export default function PrivacyPage() {
         <li>To take payment for paid plans.</li>
         <li>To keep the service secure, respond when you contact us, and fix problems.</li>
       </ul>
-      <p>We do not sell personal information, we do not use it for advertising, and we do not use it to train AI models. We don’t make automated decisions about people that have legal or similarly serious effects.</p>
+      <p>We do not sell personal information, we do not use it for advertising, and we do not use it to train AI models. (A host’s own Google Analytics or Meta Pixel, described above, is the host’s choice, and Meta’s is mostly used for ads.) We don’t make automated decisions about people that have legal or similarly serious effects.</p>
 
       <h2>Google user data</h2>
       <p>

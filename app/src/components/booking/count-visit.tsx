@@ -16,7 +16,7 @@ function tell(what: Record<string, unknown>) {
 export const countVisit = (business: string, page: string | null, choseTime = false) => tell({ business, page, choseTime })
 
 /** Runs once the page is really looked at, so ones a browser loads ahead of time don't count. */
-function whenSeen(count: () => void) {
+export function whenSeen(count: () => void) {
   const check = () => {
     if (document.visibilityState !== 'visible') return
     document.removeEventListener('visibilitychange', check)

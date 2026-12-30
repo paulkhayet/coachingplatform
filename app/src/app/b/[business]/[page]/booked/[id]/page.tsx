@@ -9,6 +9,7 @@ import { LocalTime } from '@/components/booking/local-time'
 import { Button } from '@/components/ui/button'
 import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, movedLink, syncCheckout } from '@/lib/booking/server'
 import { parseAfterLinks } from '@/lib/booking/after-booking'
+import { Measure } from '@/components/booking/measure'
 import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
@@ -64,6 +65,11 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
     )
   }
 
+  // For the host's own Google Analytics and Meta Pixel (D-164): the event type's public link, never this page's address.
+  const measure = view.page && !view.page.forClientLink && !booking.clientLinkId && ['confirmed', 'requested'].includes(booking.status) && (
+    <Measure business={view.business} path={`${bookingPath(view.business.slug, view.page.slug)}/booked`} title={view.page.title} booked={{ id: booking.id, requested: booking.status === 'requested' }} />
+  )
+
   // The address alone can end up in a shared link or browser history, so it doesn't show who booked or let
   // anyone change it (D-079). The browser that booked can see it all; the email works anywhere.
   const token = (await cookies()).get(BOOKED_COOKIE)?.value
@@ -76,6 +82,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
           To keep bookings private, the details are only in the email we sent you. The link in it lets you {booking.sessionId ? 'cancel your place' : booking.needsApproval ? 'cancel' : 'reschedule or cancel'}. {CHECK_SPAM}
         </StatusHeader>
         {back}
+        {justPaid && measure}
       </GuestCard>
     )
   }
@@ -94,6 +101,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
             : <RequestDetails booking={booking} hostName={view.hostName} request={{ answerBy: booking.holdExpiresAt!, price }} manageUrl={manageUrl(booking.id)} />}
         </GuestCard>
         {back}
+        {measure}
       </div>
     )
   }
@@ -112,6 +120,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
           : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} cancelOnly={cancelOnlyFor(booking)} note={note} links={parseAfterLinks(view.page?.afterLinks)} />}
       </GuestCard>
       {back}
+      {measure}
     </div>
   )
 }

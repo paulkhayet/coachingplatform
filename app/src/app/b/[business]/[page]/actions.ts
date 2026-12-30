@@ -25,7 +25,7 @@ export interface GuestBookingState {
   /** What the guest typed, so the form can refill itself after an error (React resets forms on submit). */
   values?: Record<string, string | string[]>
   /** Set once they're booked on a page inside another website (D-096), which shows the confirmation itself. */
-  booked?: { booking: BookedInfo; email: string; hostName: string; token: string; manageUrl?: string; cancelOnly?: CancelOnly; /** The host's own links, or the page to go on to (D-162). */ links?: AfterLink[]; next?: string; /** Only a request so far (D-105). */ request?: RequestInfo }
+  booked?: { id: string; booking: BookedInfo; email: string; hostName: string; token: string; manageUrl?: string; cancelOnly?: CancelOnly; /** The host's own links, or the page to go on to (D-162). */ links?: AfterLink[]; next?: string; /** Only a request so far (D-105). */ request?: RequestInfo }
   /** The same, when they still have to pay: Stripe's page only opens on its own. */
   payUrl?: string
 }
@@ -92,7 +92,7 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
     if (view && token) {
       const { title, startsAt, endsAt, guestTimezone, locationType, locationDetail, guestInvite, status, holdExpiresAt, priceCents } = view.booking
       const request = status === 'requested' && holdExpiresAt ? { answerBy: holdExpiresAt, price: priceCents ? formatCents(priceCents) : undefined } : undefined
-      return { booked: { booking: { title, startsAt, endsAt, guestTimezone, locationType, locationDetail: request ? null : locationDetail, guestInvite }, request, email: guest.email, hostName: view.hostName, token, manageUrl: manageUrl(result.bookingId), cancelOnly: cancelOnlyFor(view.booking), links: parseAfterLinks(pub.page.afterLinks), next: request ? undefined : pub.page.afterUrl ?? undefined } }
+      return { booked: { id: result.bookingId, booking: { title, startsAt, endsAt, guestTimezone, locationType, locationDetail: request ? null : locationDetail, guestInvite }, request, email: guest.email, hostName: view.hostName, token, manageUrl: manageUrl(result.bookingId), cancelOnly: cancelOnlyFor(view.booking), links: parseAfterLinks(pub.page.afterLinks), next: request ? undefined : pub.page.afterUrl ?? undefined } }
     }
   }
   if (token) (await cookies()).set(BOOKED_COOKIE, token, { path: confirmation, httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 24 * 3600 })

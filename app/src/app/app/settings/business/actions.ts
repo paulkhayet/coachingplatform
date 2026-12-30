@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { upgradeMessage } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
+import { googleAnalyticsId, metaPixelId } from '@/lib/booking/measure'
 import { parseColor } from '@/lib/brand-color'
 import { linkProblem } from '@/lib/booking/link-check'
 import { BUSINESS_LOGOS, MAX_LOGO_BYTES } from '@/lib/business-logo'
@@ -119,6 +120,31 @@ export async function saveBrandColor(businessId: string, _state: OpeningHoursSta
   if (error || !data?.length) return { message: 'We couldn’t save the color. Try again.' }
   revalidatePath('/', 'layout')
   return { ok: true, message: color ? 'Color saved.' : 'You’re using our color again.' }
+}
+
+export interface MeasuringState { ok?: boolean; message?: string; errors?: { ga?: string; pixel?: string } }
+
+/** The host's own Google Analytics and Meta Pixel on their booking pages (D-164). Blank turns either off. */
+export async function saveMeasuring(businessId: string, _state: MeasuringState, form: FormData): Promise<MeasuringState> {
+  const { membership, business } = await requireWorkspace()
+  if (business.id !== businessId) return { message: 'You switched accounts. Reopen these settings.' }
+  if (!canManageTeam(membership.role)) return { message: 'Only the owner can change this.' }
+  const typed = { ga: String(form.get('ga') ?? '').trim(), pixel: String(form.get('pixel') ?? '').trim() }
+  const saved = { google_analytics_id: googleAnalyticsId(typed.ga), meta_pixel_id: metaPixelId(typed.pixel) }
+  const errors = {
+    ...(typed.ga && !saved.google_analytics_id && { ga: /^(UA|GTM|AW)-/i.test(typed.ga) ? 'That’s a different kind of ID. Use the measurement ID, which starts with G-' : 'Enter a measurement ID, like G-ABC123DEF4' }),
+    ...(typed.pixel && !saved.meta_pixel_id && { pixel: 'Enter just the number, like 123456789012345' }),
+  }
+  if (Object.keys(errors).length) return { errors }
+  if (typed.ga || typed.pixel) {
+    const { limits, personal } = await workspacePlan(businessId)
+    if (!limits.measuring) return { message: upgradeMessage('measuring', personal) }
+  }
+  const supabase = await createClient()
+  const { data, error } = await supabase.from('businesses').update(saved).eq('id', businessId).select('id')
+  if (error || !data?.length) return { message: 'We couldn’t save this. Try again.' }
+  revalidatePath('/app/settings', 'layout')
+  return { ok: true, message: typed.ga || typed.pixel ? 'Saved. New visits will show up in your account.' : 'Turned off.' }
 }
 
 /** Upload or remove the logo. Mirrors saveProfilePhoto: new file first, then the row, then the old file. */

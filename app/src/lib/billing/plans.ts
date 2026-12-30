@@ -69,6 +69,8 @@ export interface PlanLimits {
   analytics: boolean
   /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
   hideBranding: boolean
+  /** Their own Google Analytics and Meta Pixel on their booking pages (D-164). */
+  measuring: boolean
   /** The host's own color on booking pages, embeds and guest emails (D-108). */
   brandColor: boolean
 }
@@ -81,8 +83,8 @@ export const CLIENT_LINKS: boolean = false
 
 /** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
 export function planLimits(plan: PlanId, seats = 1): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, bookingLimits: false, guestExtras: false, anyHours: false, severalLengths: false, clientLinks: false, analytics: false, hideBranding: false, brandColor: false }
-  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, bookingLimits: true, guestExtras: true, anyHours: true, severalLengths: true, clientLinks: CLIENT_LINKS, analytics: true, hideBranding: true, brandColor: true }
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, bookingLimits: false, guestExtras: false, anyHours: false, severalLengths: false, clientLinks: false, analytics: false, measuring: false, hideBranding: false, brandColor: false }
+  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, bookingLimits: true, guestExtras: true, anyHours: true, severalLengths: true, clientLinks: CLIENT_LINKS, analytics: true, measuring: true, hideBranding: true, brandColor: true }
 }
 
 /** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
@@ -101,6 +103,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     ...(CLIENT_LINKS ? [{ feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' }] : []),
     { feature: 'Analytics', free: 'No', paid: `Yes: visitors, how many book, and your most popular times${personal ? '' : ', for the team and each person'}` },
+    { feature: 'Your own Google Analytics and Meta Pixel on booking pages', free: 'No', paid: 'Yes, and guests are asked first where they have to be' },
     { feature: 'Your own color on booking pages and emails', free: 'No', paid: 'Yes' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
   ]
@@ -118,6 +121,7 @@ const BLOCKED = {
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
   clientLinks: ['Client links are part of {plan}.', ''],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],
+  measuring: ['Google Analytics and Meta Pixel are part of {plan}.', ''],
   brandColor: ['Your own color is part of {plan}.', ''],
   people: ['Adding people is part of {plan}.', ''],
   groups: ['Groups are part of {plan}.', ''],

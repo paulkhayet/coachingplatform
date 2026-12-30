@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { siteOf } from '@/lib/booking/after-booking'
 import { CancelPolicy } from '@/components/booking/cancel-policy'
 import { BookedDetails, RequestDetails } from '@/components/booking/booked-details'
+import { measureBooking } from '@/components/booking/measure-visit'
 import { bringIntoView } from '@/components/booking/bring-into-view'
 import { countVisit } from '@/components/booking/count-visit'
 import { GuestFrame, StatusHeader } from '@/components/booking/guest-frame'
@@ -145,6 +146,12 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
   useEffect(() => {
     if (chosen) bringIntoView(panel.current)
   }, [chosen, state.booked, state.payUrl])
+
+  // The host's own Google Analytics and Meta Pixel (D-164). When it isn't embedded, the next page counts it.
+  const booked = state.booked
+  useEffect(() => {
+    if (booked && visit) measureBooking(booked.id, Boolean(booked.request))
+  }, [booked, visit])
 
   // The host's own page takes over the whole window (D-162). Browsers can refuse that from inside another website, so
   // the confirmation is there meanwhile, with a button that goes to the same place.

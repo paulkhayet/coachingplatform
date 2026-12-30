@@ -38,6 +38,7 @@ export default function TermsPage() {
       <h2>You and the people who book with you</h2>
       <ul>
         <li>You are responsible for the information you ask your guests for and how you use it. Ask only for what you need, and don’t ask for passwords, card numbers or similar details.</li>
+        <li>If you add your own Google Analytics or Meta Pixel, you decide to share visits to your booking pages with Google or Meta. You are responsible for following the laws and their terms that apply to you, including telling your guests. We ask guests for permission where we believe it’s required, but we can’t promise that covers every law that applies to you.</li>
         <li>Your services, prices, cancellation and refund rules, and your agreements with guests are between you and them. schedulefa.st provides the tools; it is not a party to those agreements.</li>
         <li>Check important bookings yourself. Calendars, emails and other services we depend on can be late or fail.</li>
         <li>If you keep records about clients, you must have the right to collect and use them, including any consent required from a parent or guardian for a child’s information.</li>

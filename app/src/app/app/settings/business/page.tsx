@@ -13,8 +13,9 @@ import { BusinessMark } from '@/components/business-mark'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
-import { saveBookingLink, saveBrandColor, saveBusinessLogo, saveBusinessName, saveBusinessProfile } from './actions'
+import { saveBookingLink, saveBrandColor, saveBusinessLogo, saveBusinessName, saveBusinessProfile, saveMeasuring } from './actions'
 import { BrandColorForm } from './color-form'
+import { MeasuringForm } from './measuring-form'
 import { BookingLinkForm, BusinessLogoForm, BusinessNameForm, BusinessProfileForm, OpeningHoursForm } from './form'
 
 export const metadata: Metadata = { title: 'Business settings' }
@@ -23,8 +24,8 @@ export default async function BusinessSettingsPage() {
   const { business, membership } = await requireWorkspace()
   const supabase = await createClient()
   const { data, error } = await supabase.from('businesses')
-    .select('opening_hours, logo_path, about, website_url, contact_email, brand_color').eq('id', business.id)
-    .maybeSingle<{ opening_hours: unknown; logo_path: string | null; about: string | null; website_url: string | null; contact_email: string | null; brand_color: string | null }>()
+    .select('opening_hours, logo_path, about, website_url, contact_email, brand_color, google_analytics_id, meta_pixel_id').eq('id', business.id)
+    .maybeSingle<{ opening_hours: unknown; logo_path: string | null; about: string | null; website_url: string | null; contact_email: string | null; brand_color: string | null; google_analytics_id: string | null; meta_pixel_id: string | null }>()
   const logoUrl = businessLogoUrl(data?.logo_path)
   const hours = data?.opening_hours ? parseWeeklyHours(data.opening_hours) : null
   const zone = timeZoneLabel(business.timezone)
@@ -53,6 +54,25 @@ export default async function BusinessSettingsPage() {
       </CardContent>
     </Card>
   )
+  const measuringCard = owner && (
+    <Card>
+      <CardHeader>
+        <CardTitle>Google Analytics and Meta Pixel</CardTitle>
+        <CardDescription>See visits to your booking pages in your own accounts, next to the rest of your website or your ads.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {error ? <p className="text-sm">Couldn’t load this. Refresh the page to try again.</p>
+          // Someone whose plan ended can still take theirs out.
+          : limits.measuring || data?.google_analytics_id || data?.meta_pixel_id ? <MeasuringForm initial={{ ga: data?.google_analytics_id ?? '', pixel: data?.meta_pixel_id ?? '' }} save={saveMeasuring.bind(null, business.id)} />
+            : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-sm">
+                <p className="font-medium">These come with {business.kind === 'personal' ? PRO.name : TEAM.name}.</p>
+                <Button asChild variant="outline" size="sm"><Link href={PLAN_PATH}>{business.kind === 'personal' ? 'See Pro' : 'See Team'}</Link></Button>
+              </div>
+            )}
+      </CardContent>
+    </Card>
+  )
   if (business.kind === 'personal') {
     // D-077: a personal account has no business settings, just the page guests see.
     return (
@@ -65,6 +85,7 @@ export default async function BusinessSettingsPage() {
           <CardContent className="w-full sm:max-w-lg">{link}</CardContent>
         </Card>
         {colorCard}
+        {measuringCard}
       </div>
     )
   }
@@ -105,6 +126,7 @@ export default async function BusinessSettingsPage() {
         </Card>
       )}
       {colorCard}
+      {measuringCard}
       <Card>
         <CardHeader>
           <CardTitle>Opening hours</CardTitle>

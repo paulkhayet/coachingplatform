@@ -40,6 +40,9 @@ export const businesses = pgTable(
     contactEmail: text('contact_email'),
     // Their own color on booking pages, embeds and emails to guests, as #rrggbb (D-108). Null = ours. Pro and Team.
     brandColor: text('brand_color'),
+    /** The host's own Google Analytics and Meta Pixel, for their booking pages only (D-164). Pro and Team. */
+    googleAnalyticsId: text('google_analytics_id'),
+    metaPixelId: text('meta_pixel_id'),
     /** Members can set up event types their colleagues host too (D-155). Up to the owner. */
     membersShare: boolean('members_share').notNull().default(true),
     createdBy: uuid('created_by').references(() => authUsers.id, { onDelete: 'set null' }),
@@ -59,6 +62,7 @@ export const businesses = pgTable(
     check('businesses_logo_path_owner', sql`${t.logoPath} is null or split_part(${t.logoPath}, '/', 1) = ${t.id}::text`),
     check('businesses_profile_lengths', sql`char_length(${t.about}) <= 600 and char_length(${t.contactEmail}) <= 254`),
     check('businesses_brand_color', sql`${t.brandColor} ~ '^#[0-9a-f]{6}$'`),
+    check('businesses_measuring', sql`${t.googleAnalyticsId} ~ '^G-[A-Z0-9]{6,16}$' and ${t.metaPixelId} ~ '^[0-9]{10,20}$'`),
     check('businesses_website_url', sql`${t.websiteUrl} is null or (char_length(${t.websiteUrl}) <= 200 and ${t.websiteUrl} ~ '^https?://')`),
   ],
 )

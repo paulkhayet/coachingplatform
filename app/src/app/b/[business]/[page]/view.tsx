@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Bar } from '@/components/ui/loading'
 import { CountVisit } from '@/components/booking/count-visit'
+import { Measure } from '@/components/booking/measure'
 import { GuestFrame } from '@/components/booking/guest-frame'
 import { CancelPolicy } from '@/components/booking/cancel-policy'
 import { SlotsLoading } from '@/components/booking/time-grid'
@@ -106,6 +107,7 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
     <>
     {/* Client links are for one person, so there's nothing to learn from counting them. */}
     {!client && <CountVisit business={pub.business.slug} page={pub.page.slug} />}
+    {!client && <Measure business={pub.business} path={bookingPath(pub.business.slug, pub.page.slug)} title={pub.page.title} />}
     <Suspense fallback={
       <GuestFrame boxed={embedded} side={<>{info}{facts(person)}{description}</>}>
         <div className="grid grid-cols-1 gap-5">

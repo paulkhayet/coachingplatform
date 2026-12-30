@@ -20,12 +20,16 @@ const notInFrames = [
 // at all, because even "*" turns away the sandboxed frames that some website builders put embeds in.
 const inFrames = [{ key: 'Content-Security-Policy', value: "base-uri 'self'; object-src 'none'" }]
 
+// The sealed frame a host's Google Analytics runs in (D-164) sends its own, much stricter, rules. It's part of the page
+// above too, so it can't refuse other sites' frames either. There's nothing in it to trick anyone into clicking.
+const sealed = 'api/measure/?$'
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   headers: async () => [
     { source: '/:path*', headers: everywhere },
     // Everything but the exception, so a new page is protected without anyone remembering to do it.
-    { source: '/:path((?!embed/[^/]+/[^/]+/?$).*)', headers: notInFrames },
+    { source: `/:path((?!embed/[^/]+/[^/]+/?$|${sealed}).*)`, headers: notInFrames },
     { source: '/embed/:business/:page', headers: inFrames },
   ],
 }
