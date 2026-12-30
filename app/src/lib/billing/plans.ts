@@ -144,6 +144,7 @@ const BLOCKED = {
   oneOffs: ['One-off meetings are part of {plan}.', ''],
   polls: ['Meeting polls are part of {plan}.', ''],
   webhooks: ['Webhooks are part of {plan}.', ''],
+  zapier: ['Zapier is part of {plan}.', ''],
   selling: ['Packages, payment links, invoices and discount codes are part of {plan}.', ''],
   contacts: ['Contacts are part of {plan}.', ''],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],

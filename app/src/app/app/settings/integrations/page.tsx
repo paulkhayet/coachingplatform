@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { zapierFor } from '@/lib/api/keys'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { canConnectSoftware } from '@/lib/roles'
@@ -7,6 +8,7 @@ import { zoomForHost } from '@/lib/zoom/server'
 import { CalendarCard } from './calendar-card'
 import { StripeCard } from './stripe-card'
 import { WebhooksCard } from './webhooks-card'
+import { ZapierCard } from './zapier-card'
 import { ZoomCard } from './zoom-card'
 
 export const metadata: Metadata = { title: 'Integrations' }
@@ -23,6 +25,7 @@ export default async function IntegrationsPage({ searchParams }: {
       <CalendarCard userId={user.id} email={user.email} outcome={calendar} personal={personal} />
       {(zoomAccess.available || zoom) && <ZoomCard userId={user.id} outcome={zoom} available={zoomAccess.available} upgradeTo={upgradeTo} />}
       <StripeCard returned={returned} error={error} />
+      {canConnectSoftware(membership.role) && zapierFor(user.email) && <ZapierCard businessId={business.id} timezone={business.timezone} upgradeTo={upgradeTo} />}
       {canConnectSoftware(membership.role) && <WebhooksCard businessId={business.id} upgradeTo={upgradeTo} />}
     </div>
   )

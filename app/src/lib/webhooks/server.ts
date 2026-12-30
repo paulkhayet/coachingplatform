@@ -9,6 +9,7 @@ import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { sendEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
 import { inBackground, report } from '@/lib/report'
+import { INTEGRATIONS_PATH, WEBHOOKS_PATH } from '@/lib/settings-paths'
 import { bookingRecord, sampleRecord, type EventBody } from './payload'
 import { post, type Answer } from './post'
 import { newSecret, signature } from './sign'
@@ -21,6 +22,8 @@ export type Webhook = typeof webhooks.$inferSelect
 type Delivery = typeof webhookDeliveries.$inferSelect
 
 export const MAX_WEBHOOKS = 20
+/** Zaps listening at once, for one account. */
+export const MAX_ZAPS = 100
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
@@ -37,18 +40,31 @@ export const secretOf = (hook: Pick<Webhook, 'secret'>) => decryptSecret(hook.se
 
 // ── Setting them up ──────────────────────────────────────────────────────────────────────────────────
 
-export const webhooksFor = (businessId: string) => adminDb().select().from(webhooks).where(eq(webhooks.businessId, businessId)).orderBy(asc(webhooks.createdAt))
+/** The ones people set up themselves. Zapier's belong to its key (D-176), and are turned on and off over there. */
+const byHand = isNull(webhooks.apiKeyId)
+
+export const webhooksFor = (businessId: string) => adminDb().select().from(webhooks).where(and(eq(webhooks.businessId, businessId), byHand)).orderBy(asc(webhooks.createdAt))
 
 export async function webhookById(id: string): Promise<Webhook | null> {
-  return (await adminDb().select().from(webhooks).where(eq(webhooks.id, id)).limit(1))[0] ?? null
+  return (await adminDb().select().from(webhooks).where(and(eq(webhooks.id, id), byHand)).limit(1))[0] ?? null
 }
 
 export async function addWebhook(businessId: string, createdBy: string, url: string, events: WebhookEvent[]): Promise<Webhook | 'full'> {
   const db = adminDb()
-  const [{ n }] = await db.select({ n: count() }).from(webhooks).where(eq(webhooks.businessId, businessId))
+  const [{ n }] = await db.select({ n: count() }).from(webhooks).where(and(eq(webhooks.businessId, businessId), byHand))
   if (n >= MAX_WEBHOOKS) return 'full'
   return (await db.insert(webhooks).values({ businessId, createdBy, url, events, secret: encryptSecret(newSecret(), master()) }).returning())[0]
 }
+
+/** One that Zapier asks for with a key: each Zap has its own (D-176). */
+export async function addKeyWebhook(who: { keyId: string; userId: string; businessId: string }, url: string, event: WebhookEvent): Promise<Webhook | 'full'> {
+  const db = adminDb()
+  const [{ n }] = await db.select({ n: count() }).from(webhooks).where(and(eq(webhooks.businessId, who.businessId), isNotNull(webhooks.apiKeyId)))
+  if (n >= MAX_ZAPS) return 'full'
+  return (await db.insert(webhooks).values({ businessId: who.businessId, createdBy: who.userId, apiKeyId: who.keyId, url, events: [event], secret: encryptSecret(newSecret(), master()) }).returning())[0]
+}
+
+export const removeKeyWebhook = (keyId: string, id: string) => adminDb().delete(webhooks).where(and(eq(webhooks.id, id), eq(webhooks.apiKeyId, keyId)))
 
 /** Turns one on again with a clean slate, or off. What was waiting to be sent is dropped when it's turned off. */
 export async function setWebhookOn(id: string, on: boolean) {
@@ -117,12 +133,15 @@ async function turnOff(id: string, why: NonNullable<Webhook['offReason']>, now =
   if (!hook) return
   await db.update(webhookDeliveries).set({ nextTryAt: null, body: null }).where(and(eq(webhookDeliveries.webhookId, id), isNotNull(webhookDeliveries.nextTryAt)))
   if (why === 'asked') return
+  if (hook.apiKeyId) await db.delete(webhooks).where(eq(webhooks.id, id))
+  // Zapier says this when a Zap is turned off, so there's nothing to tell anyone.
+  if (hook.apiKeyId && why === 'gone') return
   // Whoever set it up may have left since, and then it's the owner's.
   const people = await db.select({ id: profiles.id, name: profiles.fullName, email: profiles.email, role: memberships.role, business: businesses.name }).from(memberships)
     .innerJoin(profiles, eq(profiles.id, memberships.userId)).innerJoin(businesses, eq(businesses.id, memberships.businessId))
     .where(and(eq(memberships.businessId, hook.businessId), eq(memberships.status, 'active'), inArray(memberships.role, ['owner', 'admin'])))
   const to = people.find((p) => p.id === hook.createdBy) ?? people.find((p) => p.role === 'owner')
-  if (to?.email) await sendEmail(to.email, webhookOffEmail({ name: to.name, businessName: to.business, address: new URL(hook.url).host, gone: why === 'gone', url: `${siteUrl}/app/settings/integrations/webhooks/${hook.id}` }), { idempotencyKey: `webhook-off:${hook.id}:${now.getTime()}` })
+  if (to?.email) await sendEmail(to.email, webhookOffEmail({ name: to.name, businessName: to.business, address: new URL(hook.url).host, gone: why === 'gone', zap: Boolean(hook.apiKeyId), url: `${siteUrl}${hook.apiKeyId ? `${INTEGRATIONS_PATH}#zapier` : `${WEBHOOKS_PATH}/${hook.id}`}` }), { idempotencyKey: `webhook-off:${hook.id}:${now.getTime()}` })
 }
 
 const PER_RUN = 300

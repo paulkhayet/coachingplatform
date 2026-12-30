@@ -1040,6 +1040,27 @@ export const invoices = pgTable('invoices', {
 /** What a business's own software can be told about (D-175). */
 export type WebhookEvent = 'booking.created' | 'booking.moved' | 'booking.cancelled'
 
+/**
+ * What Zapier uses to hear about a business's bookings (D-176). Shown to whoever makes it once; we keep only a fingerprint of
+ * it. The database deletes someone's keys when they stop being an owner or administrator there. Server only.
+ */
+export const apiKeys = pgTable('api_keys', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  createdBy: uuid('created_by').notNull().references(() => profiles.id, { onDelete: 'cascade' }),
+  /** SHA-256 of the key. */
+  hash: text('hash').notNull(),
+  /** Its last four characters, to tell one from another. */
+  ending: text('ending').notNull(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('api_keys_hash_unique').on(t.hash),
+  index('api_keys_business_idx').on(t.businessId),
+  index('api_keys_created_by_idx').on(t.createdBy),
+  check('api_keys_shape', sql`char_length(${t.hash}) = 64 and char_length(${t.ending}) = 4`),
+])
+
 /** An address of a business's own that we tell about its bookings (D-175). Server only. */
 export const webhooks = pgTable('webhooks', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1053,11 +1074,14 @@ export const webhooks = pgTable('webhooks', {
   offAt: timestamp('off_at', { withTimezone: true }),
   /** 'failing' and 'gone' (it said so itself) are ours to say, and 'asked' is someone's choice. */
   offReason: text('off_reason').$type<'asked' | 'failing' | 'gone'>(),
+  /** Set when other software asked for it with a key (D-176). Those go when the key does, and people don't see them listed. */
+  apiKeyId: uuid('api_key_id').references(() => apiKeys.id, { onDelete: 'cascade' }),
   createdBy: uuid('created_by').references(() => profiles.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index('webhooks_business_idx').on(t.businessId),
   index('webhooks_created_by_idx').on(t.createdBy),
+  index('webhooks_api_key_idx').on(t.apiKeyId).where(sql`${t.apiKeyId} is not null`),
   check('webhooks_url_length', sql`char_length(${t.url}) between 9 and 2000`),
   check('webhooks_events', sql`cardinality(${t.events}) > 0 and ${t.events} <@ array['booking.created', 'booking.moved', 'booking.cancelled']`),
   check('webhooks_off', sql`(${t.offAt} is null) = (${t.offReason} is null) and ${t.offReason} in ('asked', 'failing', 'gone')`),

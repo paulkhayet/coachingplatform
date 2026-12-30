@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
 import { bookingPages, bookings, businesses, type WebhookEvent } from '@/db/schema'
 import { siteUrl } from '@/lib/env'
@@ -66,9 +66,11 @@ export async function bookingRecord(id: string, status: BookingRecord['status'])
   return row ? { businessId: row.b.businessId, record: record(row) } : null
 }
 
-/** An account's latest bookings, to set things up with. */
-export async function latestRecords(businessId: string, statuses: BookingRecord['status'][], limit: number) {
-  return (await rows().where(and(eq(bookings.businessId, businessId), inArray(bookings.status, statuses), oneGuests)).orderBy(desc(bookings.createdAt)).limit(limit)).map(record)
+/** An account's latest bookings, each as it would arrive for this kind of event, or a made-up one if there aren't any. */
+export async function latestEvents(businessId: string, event: WebhookEvent, limit: number, now = new Date()): Promise<EventBody[]> {
+  const cancelled = event === 'booking.cancelled'
+  const found = (await rows().where(and(eq(bookings.businessId, businessId), eq(bookings.status, cancelled ? 'cancelled' : 'confirmed'), oneGuests)).orderBy(desc(bookings.createdAt)).limit(limit)).map(record)
+  return (found.length ? found : [await sampleRecord(businessId, cancelled, now)]).map((booking) => ({ id: booking.id, type: event, created_at: booking.cancelled_at ?? booking.created_at, booking }))
 }
 
 /** A made-up one, for trying things out before anyone has booked. */

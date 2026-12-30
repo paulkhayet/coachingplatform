@@ -42,6 +42,10 @@ export const LIMITS = {
   invoicesPerPerson: { max: 40, seconds: DAY },
   /** Webhooks one person adds, turns on or tries out (D-175). Each try sends something to an address they typed. */
   webhooksPerPerson: { max: 60, seconds: HOUR },
+  /** What Zapier asks with one key (D-176): a few requests each time someone sets up a Zap or turns one on or off. */
+  requestsPerKey: { max: 300, seconds: 5 * 60 },
+  /** Keys one person makes (D-176). */
+  keysPerPerson: { max: 20, seconds: HOUR },
   /** People that guests on one internet address add to their bookings (D-101). Each of them gets emails they didn't ask for. */
   othersPerAddress: { max: 20, seconds: DAY },
   /** The same for one page, however many addresses it comes from. */

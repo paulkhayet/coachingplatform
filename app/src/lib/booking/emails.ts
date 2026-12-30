@@ -231,13 +231,14 @@ export function invoicePaidEmail(d: { guestName: string; guestEmail: string; num
 }
 
 /** An address a business's software used stopped answering, so we've stopped sending to it (D-175). */
-export function webhookOffEmail(d: { name: string | null; businessName: string; address: string; gone: boolean; url: string }): EmailMessage {
+export function webhookOffEmail(d: { name: string | null; businessName: string; address: string; gone: boolean; /** One of Zapier's, which is turned on over there (D-176). */ zap?: boolean; url: string }): EmailMessage {
+  const what = d.zap ? 'a Zap' : d.address
   return {
-    subject: `We’ve stopped sending bookings to ${d.address}`,
-    ...render(`We’ve stopped sending bookings to ${d.address}`, [
-      `Hi ${d.name ?? 'there'}, ${d.gone ? `${d.address} told us it doesn’t want to hear about ${d.businessName}’s bookings any more, so we’ve turned its webhook off.` : `${d.address} hasn’t answered for three days, so we’ve turned off the webhook that tells it about ${d.businessName}’s bookings.`}`,
-      'Your bookings themselves are fine. Once that software works again, you can turn the webhook back on. It won’t hear about bookings it missed.',
-    ], [], { label: 'See the webhook', url: d.url }),
+    subject: `We’ve stopped sending bookings to ${what}`,
+    ...render(`We’ve stopped sending bookings to ${what}`, [
+      `Hi ${d.name ?? 'there'}, ${d.zap ? `Zapier hasn’t answered for three days about one of ${d.businessName}’s Zaps, so we’ve stopped telling it about bookings.` : d.gone ? `${d.address} told us it doesn’t want to hear about ${d.businessName}’s bookings any more, so we’ve turned its webhook off.` : `${d.address} hasn’t answered for three days, so we’ve turned off the webhook that tells it about ${d.businessName}’s bookings.`}`,
+      `Your bookings themselves are fine. ${d.zap ? 'To start it again, turn the Zap off and on in Zapier.' : 'Once that software works again, you can turn the webhook back on.'} It won’t hear about bookings it missed.`,
+    ], [], { label: d.zap ? 'See Zapier in Settings' : 'See the webhook', url: d.url }),
   }
 }
 
