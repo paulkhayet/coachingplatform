@@ -11,6 +11,10 @@
     "width": 900,
     "height": 664
   },
+  "client-links": {
+    "width": 720,
+    "height": 359
+  },
   "contact": {
     "width": 696,
     "height": 624
@@ -47,9 +51,17 @@
     "width": 1016,
     "height": 650
   },
+  "one-off": {
+    "width": 680,
+    "height": 315
+  },
   "poll-answer": {
     "width": 712,
     "height": 817
+  },
+  "poll-results": {
+    "width": 680,
+    "height": 419
   },
   "questions": {
     "width": 678,
@@ -66,6 +78,10 @@
   "scheduling-rules": {
     "width": 678,
     "height": 449
+  },
+  "times-in-an-email": {
+    "width": 720,
+    "height": 318
   },
   "today": {
     "width": 656,

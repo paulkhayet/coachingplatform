@@ -7,6 +7,7 @@ import { emails } from './emails'
 import { eventTypes } from './event-types'
 import { gettingStarted } from './getting-started'
 import { guests } from './guests'
+import { otherWays } from './other-ways'
 
 // The help center (D-186). This one list makes its home page, side menu, search, previous and next, and the sitemap.
 
@@ -31,7 +32,7 @@ export type Guide = {
 
 export type Section = { id: string; title: string; about: string; /** For guests rather than the people who use the app. */ guests?: boolean; /** About the product as a whole, so naming a plan would only confuse. */ general?: boolean; guides: Guide[] }
 
-export const SECTIONS: Section[] = [gettingStarted, guests, eventTypes, availability, bookings, emails, account]
+export const SECTIONS: Section[] = [gettingStarted, guests, eventTypes, availability, bookings, emails, otherWays, account]
 
 export { HELP_PATH }
 export const guidePath = (name: string) => `${HELP_PATH}/${name}`
