@@ -1,6 +1,7 @@
 import 'server-only'
 import { after } from 'next/server'
 import { alertEmail, failure, isNoise, sameProblem, type Failure } from './alerts'
+import { connectionProblem } from './connection'
 import { deliverEmail } from './email/server'
 import { LIMITS, uses } from './rate-limit'
 import { CONTACT_EMAIL } from './site'
@@ -49,7 +50,8 @@ export async function reportUncaught(error: unknown, { routePath, routeType }: {
 /** For a page that crashed in someone's browser. */
 export async function reportFromBrowser(message: string, page: string) {
   console.error('A page crashed in a browser', page, message)
-  if (alertsOn() && !isNoise({ message })) await tell(failure('A page crashed in someone’s browser', message, page))
+  // One dropped connection is nobody's fault. When it keeps happening, it may be ours (D-185).
+  if (alertsOn() && !isNoise({ message })) await tell(failure('A page crashed in someone’s browser', message, page), connectionProblem(message) ? KEEPS_FAILING.times : 1)
 }
 
 /** Problems this server has told us about without the database's help. */
