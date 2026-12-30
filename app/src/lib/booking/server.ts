@@ -31,7 +31,7 @@ import { onPaidPlan, workspacePlan } from '@/lib/billing/server'
 import { senderMark } from '@/lib/sender-mark'
 import { isTimeZone } from '@/lib/time-zones'
 import { SLUG_PATTERN } from '@/lib/validation'
-import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, intersect, localDay, parseDateHours, parseWeeklyHours, subtract, type Interval } from '@/lib/slots'
+import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, intersect, localDay, merge, parseDateHours, parseWeeklyHours, subtract, type Interval } from '@/lib/slots'
 import { bookingEventId, busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
 import { getConnection } from '@/lib/google/server'
 import { getStripeAccount } from '@/lib/stripe/connect'
@@ -42,13 +42,14 @@ import { KEEPS_FAILING, report } from '@/lib/report'
 import { createZoomMeeting, deleteZoomMeeting, getZoomConnection, updateZoomMeeting } from '@/lib/zoom/server'
 import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
 import { holding, lapsed } from './holds'
+import { bestFirst, fairestFirst, personKey, placeOf, splitHosts, teamsOf, whoHosts, type PageHost, type Person, type Place } from './hosting'
 import { parseLengths } from './lengths'
 import { bookingPath } from './links'
 import { NO_MEET_LINK, NO_ZOOM_LINK, READY_MADE_NOTE, cancelOnlyFor, changeLabel, guestMeetingDetail, hostSendsLink, makesOwnLink } from './meeting'
 import { formatAnswer } from './questions'
-import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, payBy, refundOnCancel, verifyManageToken } from './policy'
+import { answerBy, deriveKey, formatCents, guestCanChange, manageToken, payBy, refundOnCancel, verifyManageToken } from './policy'
 import { DEFAULT_REMINDERS } from './reminders'
-import { type CallDetails, type EmailMessage, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail } from './emails'
+import { type CallDetails, type EmailMessage, guestCancelled, guestConfirmation, guestMeetingLink, guestNewHost, guestPayNow, guestReminder, guestRequestClosed, guestRequested, guestRescheduled, hostGaveAway, hostGuestChange, hostHandedOver, hostLeftBooking, hostMeetingLink, hostNewBooking, hostRequest, hostRequestClosed, invitedEmail } from './emails'
 import { NoSessionsLeft, clientLink, clientLinkUrl, isOver, takeSession } from './client-links'
 import type { GuestBookingInput } from './schemas'
 import { MAX_LOOKAHEAD_DAYS } from './when'
@@ -114,6 +115,8 @@ export interface PublicPage {
   hostEmail: string | null
   /** A group takes the call: whoever's free (D-061), or all of them (D-095). */
   shared: boolean
+  /** Everyone who might host it. */
+  hosts: Host[]
 }
 
 /** An event type, not a client link's own settings, which only that link opens (D-138). */
@@ -136,14 +139,16 @@ async function bookablePage(which: SQL | undefined): Promise<PublicPage | null> 
     .limit(1)
   const r = rows[0]
   if (!r) return null
-  if (r.page.needsEveryone) {
-    const names = await memberNames(await pageHosts(r.page))
-    return names.length ? { page: r.page, business: r.business, photoPath: null, hostName: listNames(names), hostEmail: null, shared: true } : null
+  const hosts = await hostsOf(r.page)
+  if (!r.page.hostMembershipId) {
+    const { always, pools } = splitHosts(r.page, hosts)
+    // Nobody's left to host it together.
+    if (r.page.needsEveryone && !hosts.length) return null
+    return { page: r.page, business: r.business, photoPath: null, hostName: whoHosts({ always: always.map((h) => h.name), pools: r.page.needsEveryone ? pools.length : 1 }, r.business.name), hostEmail: null, shared: true, hosts }
   }
-  if (!r.page.hostMembershipId) return { page: r.page, business: r.business, photoPath: null, hostName: `someone from ${r.business.name}`, hostEmail: null, shared: true }
   // A single-host page whose host has left isn't bookable.
   if (!r.hostActive) return null
-  return { page: r.page, business: r.business, photoPath: r.business.kind === 'personal' ? r.hostPhoto : null, hostName: r.hostName ?? r.business.name, hostEmail: r.hostEmail, shared: false }
+  return { page: r.page, business: r.business, photoPath: r.business.kind === 'personal' ? r.hostPhoto : null, hostName: r.hostName ?? r.business.name, hostEmail: r.hostEmail, shared: false, hosts }
 }
 
 /**
@@ -203,14 +208,35 @@ export async function listPublicPages(businessSlug: string) {
   // Any one-word address on the site lands here (D-077), so don't ask the database about impossible ones.
   if (!SLUG_PATTERN.test(businessSlug)) return null
   const rows = await adminDb()
-    .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents, lengths: bookingPages.lengths, places: bookingPages.places } })
+    .select({ business: { id: businesses.id, name: businesses.name, slug: businesses.slug, logoPath: businesses.logoPath, about: businesses.about, websiteUrl: businesses.websiteUrl, contactEmail: businesses.contactEmail, kind: businesses.kind }, photoPath: profiles.avatarPath, page: { id: bookingPages.id, hostMembershipId: bookingPages.hostMembershipId, guestPicks: bookingPages.guestPicks, slug: bookingPages.slug, title: bookingPages.title, description: bookingPages.description, durationMinutes: bookingPages.durationMinutes, priceCents: bookingPages.priceCents, lengths: bookingPages.lengths, places: bookingPages.places } })
     .from(businesses)
     .leftJoin(bookingPages, and(eq(bookingPages.businessId, businesses.id), eq(bookingPages.active, true), eq(bookingPages.unlisted, false)))
     .leftJoin(profiles, and(eq(businesses.kind, 'personal'), eq(profiles.id, businesses.createdBy)))
     .where(eq(businesses.slug, businessSlug))
     .orderBy(bookingPages.title)
   if (rows.length === 0) return null
-  return { business: rows[0].business, photoPath: rows[0].photoPath, pages: rows.flatMap((r) => (r.page?.slug ? [r.page] : [])) }
+  const pages = rows.flatMap((r) => (r.page?.slug ? [r.page] : []))
+  return { business: rows[0].business, photoPath: rows[0].photoPath, pages, people: await peopleToChoose(pages) }
+}
+
+/** Who guests can choose from (D-150), and the event types each can be chosen for. */
+async function peopleToChoose(pages: { id: string; guestPicks: boolean }[]): Promise<(Person & { photoPath: string | null; pages: string[] })[]> {
+  const ids = pages.filter((p) => p.guestPicks).map((p) => p.id)
+  if (!ids.length) return []
+  const rows = await adminDb()
+    .select({ id: memberships.id, name: profiles.fullName, photoPath: profiles.avatarPath, page: bookingPageHosts.bookingPageId })
+    .from(bookingPageHosts)
+    .innerJoin(memberships, and(eq(memberships.id, bookingPageHosts.membershipId), eq(memberships.status, 'active')))
+    .innerJoin(profiles, eq(profiles.id, memberships.userId))
+    .where(inArray(bookingPageHosts.bookingPageId, ids))
+    .orderBy(memberships.createdAt, memberships.id)
+  const people = new Map<string, Person & { photoPath: string | null; pages: string[] }>()
+  for (const { id, name, photoPath, page } of rows) {
+    const known = people.get(id)
+    if (known) known.pages.push(page)
+    else people.set(id, { id, name: name ?? 'One of our hosts', photoPath, pages: [page] })
+  }
+  return [...people.values()]
 }
 
 /** The business's connected Stripe account, if it can take card payments right now. */
@@ -316,16 +342,23 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
 /** Leaves out a booking, and its rows for any other hosts (D-095). */
 const notPartOf = (bookingId?: string) => (bookingId ? and(ne(bookings.id, bookingId), or(isNull(bookings.mainBookingId), ne(bookings.mainBookingId, bookingId))) : undefined)
 
-/** The coaches who take a page's calls: its host, or for a shared page every active coach on it (D-061). */
-export async function pageHosts(page: Pick<BookingPage, 'id' | 'hostMembershipId'>): Promise<string[]> {
-  if (page.hostMembershipId) return [page.hostMembershipId]
+/** Someone who hosts an event type, with what they have of their own there (D-150). */
+export type Host = PageHost & Person & { photoPath: string | null }
+
+/** Who takes an event type's bookings: its one host, or everyone active in its group (D-061). */
+export async function hostsOf(page: Pick<BookingPage, 'id' | 'hostMembershipId'>): Promise<Host[]> {
+  // One host has nothing of their own: the event type's settings are theirs.
+  if (page.hostMembershipId) return [{ id: page.hostMembershipId, name: '', photoPath: null, pool: null, priority: 0, hours: null, locationType: null, locationDetail: null }]
   const rows = await adminDb()
-    .select({ id: bookingPageHosts.membershipId })
+    .select({ id: bookingPageHosts.membershipId, name: profiles.fullName, photoPath: profiles.avatarPath, pool: bookingPageHosts.pool, priority: bookingPageHosts.priority, hours: bookingPageHosts.hours, locationType: bookingPageHosts.locationType, locationDetail: bookingPageHosts.locationDetail })
     .from(bookingPageHosts)
     .innerJoin(memberships, and(eq(memberships.id, bookingPageHosts.membershipId), eq(memberships.status, 'active')))
+    .leftJoin(profiles, eq(profiles.id, memberships.userId))
     .where(eq(bookingPageHosts.bookingPageId, page.id))
-    .orderBy(bookingPageHosts.createdAt, bookingPageHosts.membershipId)
-  return rows.map((r) => r.id)
+    // As the form lists them. Saving puts them all in at once, so when that was says nothing.
+    .orderBy(memberships.createdAt, memberships.id)
+  // Hours that can't be read are no hours: unknown isn't free.
+  return rows.map((r) => ({ ...r, name: r.name ?? 'One of our hosts', hours: r.hours && parseWeeklyHours(r.hours) }))
 }
 
 /** Everyone hosting a booking, its main host first. Usually that's one person (D-095). */
@@ -336,16 +369,18 @@ export async function bookingHosts(b: Pick<Booking, 'id' | 'hostMembershipId'>):
 /** The rows for a booking's other hosts (D-095). */
 const extraHosts = (bookingId: string, db: Exec = adminDb()) => db.select().from(bookings).where(eq(bookings.mainBookingId, bookingId)).orderBy(bookings.id)
 
-export type HostSlots = SlotsResult & { byHost: Map<string, Date[]> }
+/** `teams` is who could host, one entry for each group of people a booking could be with (see hosting.ts), and when. */
+export type HostSlots = SlotsResult & { teams: TeamSlots[] }
+type TeamSlots = { hosts: string[]; starts: Date[] }
 
 /**
  * Bookable start times for a page between `from` and `to`. One host: their time for this business (see
  * memberTime) with the page's length, buffers and notice. A shared page (D-061): every time at least one
- * of its coaches is free. A coach whose calendar can't be read offers nothing (an unknown time isn't a
- * free one); `calendarUnavailable` says so when that leaves no times at all. A page that needs everyone
- * (D-095): only times all of them are free. `hosts` is who already has the booking, when a guest moves one:
- * it stays with them, so they all have to be free. `recent` is for showing times, never for accepting one
- * (see memberTime).
+ * of its hosts is free. People who host together (D-095, D-150): times everyone who's always there is free, and
+ * someone from each pool. A host whose calendar can't be read offers nothing (an unknown time isn't a
+ * free one); `calendarUnavailable` says so when that leaves no times at all. `hosts` is who has to be there: who
+ * already has the booking, when a guest moves one, or who the guest chose. `recent` is for showing times, never for
+ * accepting one (see memberTime).
  */
 export async function availableStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots> {
   return (await availableStartsFor(page, [page.durationMinutes], from, to, now, opts))[0]
@@ -355,27 +390,29 @@ type PageStartOptions = { ignoreBookingId?: string; hosts?: string[]; recent?: b
 
 /** The same for several lengths (D-100), in the order given. Calendars are only read once. */
 export async function availableStartsFor(page: BookingPage, lengths: number[], from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots[]> {
-  const hosts = opts.hosts ?? await pageHosts(page)
-  const look = (who: string | string[]) => hostStartsFor(page, lengths, who, from, to, now, { ...opts, limit: page, hours: ownHours(page) })
-  if (opts.hosts || page.needsEveryone) return (await look(hosts)).map((result) => ({ ...result, byHost: new Map(hosts.map((h) => [h, result.starts])) }))
-  const found = await Promise.all(hosts.map(async (h) => [h, await look(h)] as const))
-  return lengths.map((_, i) => {
-    const results = found.map(([h, all]) => [h, all[i]] as const)
-    const byHost = new Map(results.map(([h, r]) => [h, r.starts]))
-    const seen = new Map<number, Date>()
-    for (const [, r] of results) for (const d of r.starts) seen.set(d.getTime(), d)
-    const starts = [...seen.values()].sort((a, b) => a.getTime() - b.getTime())
-    return { starts, calendarUnavailable: starts.length === 0 && results.some(([, r]) => r.calendarUnavailable), byHost }
+  const hosts = await hostsOf(page)
+  const teams = opts.hosts ? [opts.hosts] : teamsOf(page, hosts)
+  const found = await teamStarts(page, lengths, teams, from, to, now, { ...opts, limit: page, hours: hoursOf(page, hosts) })
+  return found.map((results) => {
+    const starts = [...new Set(results.flatMap((r) => r.starts.map(Number)))].sort((a, b) => a - b).map((t) => new Date(t))
+    return { starts, calendarUnavailable: starts.length === 0 && results.some((r) => r.calendarUnavailable), teams: results }
   })
 }
+
+/** The teams who can start then. */
+const freeTeams = ({ teams }: HostSlots, start: Date) => teams.filter((t) => t.starts.some((s) => s.getTime() === start.getTime())).map((t) => t.hosts)
 
 type SlotRules = Pick<BookingPage, 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>
 
 /** `limit` is the event type whose daily limit applies (D-090), if one does. */
-type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: Pick<BookingPage, 'id' | 'maxPerDay'>; hours?: WeeklyWindow[] | null }
+type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: Pick<BookingPage, 'id' | 'maxPerDay'>; hours?: HoursOf }
 
 /** An event type's own hours, or null when it uses its hosts' usual ones (D-103). Hours that can't be read are no hours: unknown isn't free. */
 const ownHours = (page: Pick<BookingPage, 'hours'> | undefined) => (page?.hours ? parseWeeklyHours(page.hours) : null)
+
+/** When each host takes an event type: at their own times for it (D-150), or its own, or null for their usual ones. */
+type HoursOf = (membershipId: string) => WeeklyWindow[] | null
+const hoursOf = (page: Pick<BookingPage, 'hours'> | undefined, hosts: PageHost[]): HoursOf => (id) => hosts.find((h) => h.id === id)?.hours ?? ownHours(page)
 
 /** The host's days between two times that already have this event type's most bookings (D-090). */
 async function fullDays(limit: StartOptions['limit'], hostMembershipId: string, timezone: string, from: Date, to: Date, now: Date, ignoreBookingId?: string, db: Exec = adminDb()) {
@@ -407,40 +444,52 @@ async function withinDailyLimit<T>(limit: StartOptions['limit'], hosts: { member
 }
 
 /** When one person can start, or several people together (D-095). */
-async function hostStarts(page: SlotRules & { durationMinutes: number }, hostMembershipIds: string | string[], from: Date, to: Date, now: Date, opts: StartOptions = {}): Promise<SlotsResult> {
-  return (await hostStartsFor(page, [page.durationMinutes], hostMembershipIds, from, to, now, opts))[0]
+async function hostStarts(page: SlotRules & { durationMinutes: number }, hosts: string[], from: Date, to: Date, now: Date, opts: StartOptions = {}): Promise<SlotsResult> {
+  return (await teamStarts(page, [page.durationMinutes], [hosts], from, to, now, opts))[0][0]
 }
 
-/** The same for several lengths, in the order given. */
-async function hostStartsFor(page: SlotRules, lengths: number[], hostMembershipIds: string | string[], from: Date, to: Date, now: Date, opts: StartOptions): Promise<SlotsResult[]> {
+/** When each team can start: an entry for each length, with one for each team, in the order given. Nobody's calendar is read twice. */
+async function teamStarts(page: SlotRules, lengths: number[], teams: string[][], from: Date, to: Date, now: Date, opts: StartOptions): Promise<(TeamSlots & SlotsResult)[][]> {
   // A day either side: open hours start from the coach's day (so starts line up 9:00, 9:30 … not
   // 11:02, 11:32 …), and slots near the edges still get their full length, buffers and time off checked.
-  const pad = (page.bufferBeforeMinutes + page.bufferAfterMinutes + Math.max(...lengths)) * 60_000
-  const hosts = [hostMembershipIds].flat()
-  const times = await Promise.all(hosts.map(async (id) => {
+  const before = page.bufferBeforeMinutes * 60_000
+  const after = page.bufferAfterMinutes * 60_000
+  const pad = before + after + Math.max(...lengths) * 60_000
+  const times = new Map(await Promise.all([...new Set(teams.flat())].map(async (id) => {
     const time = await memberTime(
       id,
       { from: new Date(from.getTime() - DAY_MS), to: new Date(to.getTime() + DAY_MS) },
       { from: new Date(from.getTime() - pad), to: new Date(to.getTime() + pad) },
       now,
-      opts,
+      { ...opts, hours: opts.hours?.(id) },
     )
-    return time && (time === 'unknown' ? time : { ...time, full: await fullDays(opts.limit, id, time.timezone, from, to, now, opts.ignoreBookingId) })
-  }))
-  const known = times.filter((t) => t !== null && t !== 'unknown')
-  if (!known.length || known.length < times.length) return lengths.map(() => ({ starts: [], calendarUnavailable: times.includes('unknown') }))
-  const open = known.map((t) => t.open).reduce((a, b) => intersect(a, b))
-  const busy = known.flatMap((t) => t.busy)
+    return [id, time && (time === 'unknown' ? time : { ...time, busy: merge(time.busy), full: await fullDays(opts.limit, id, time.timezone, from, to, now, opts.ignoreBookingId) })] as const
+  })))
+  // When everyone in each team has open hours, or whether a calendar kept us from knowing.
+  const together = teams.map((hosts) => {
+    const known = hosts.map((id) => times.get(id)).filter((t) => t !== null && t !== undefined && t !== 'unknown')
+    if (!known.length || known.length < hosts.length) return { hosts, open: [], calendarUnavailable: hosts.some((id) => times.get(id) === 'unknown') }
+    return { hosts, open: known.map((t) => t.open).reduce((a, b) => intersect(a, b)), calendarUnavailable: false }
+  })
   return lengths.map((durationMinutes) => {
-    const all = bookableStarts(open, {
-      durationMinutes,
-      bufferBeforeMinutes: page.bufferBeforeMinutes,
-      bufferAfterMinutes: page.bufferAfterMinutes,
-      minNoticeMinutes: page.minNoticeMinutes,
-      now,
-      busy,
-    })
-    return { starts: all.filter((s) => s >= from && s <= to && !known.some((t) => t.full.size && t.full.has(localDay(s, t.timezone)))), calendarUnavailable: false }
+    // Someone can be in many teams, so what's worked out about their day is kept for the next one.
+    const free = new Map<string, Map<number, boolean>>()
+    const isFree = (id: string, start: Date) => {
+      const at = start.getTime()
+      const mine = free.get(id) ?? new Map<number, boolean>()
+      const known = mine.get(at)
+      if (known !== undefined) return known
+      const time = times.get(id)
+      if (!time || time === 'unknown') return false
+      const result = !time.busy.some((b) => b.start.getTime() < at + durationMinutes * 60_000 + after && b.end.getTime() > at - before)
+        && !(time.full.size && time.full.has(localDay(start, time.timezone)))
+      free.set(id, mine.set(at, result))
+      return result
+    }
+    return together.map(({ hosts, open, calendarUnavailable }) => ({
+      hosts, calendarUnavailable,
+      starts: bookableStarts(open, { durationMinutes, minNoticeMinutes: page.minNoticeMinutes, now }).filter((s) => s >= from && s <= to && hosts.every((id) => isFree(id, s))),
+    }))
   })
 }
 
@@ -511,6 +560,8 @@ export interface GuestExtras {
   others?: string[]
   /** Someone on the host's side is booking it for the guest (D-106). `host` is who has to take it, on an event type people take in turn. */
   addedBy?: { userId: string; host?: string }
+  /** Who the guest chose to meet (D-150), where they can choose. */
+  host?: string
   /** The client link they're booking with (D-137), whose page this is. */
   clientLinkId?: string
 }
@@ -524,20 +575,23 @@ const isOverlap = (error: unknown) => ['23P01', '40P01'].includes((error as { ca
 type HostToBook = { membershipId: string; userId: string; timezone: string }
 
 /**
- * Offers a time to a page's free hosts until `save` books one of them (D-061), or all of them together on a page
- * that needs everyone (D-095). A shared page starts with whoever has the fewest recent bookings from it. If the
- * database says that person was just booked by someone else, the next one gets it. Returns the main host, if anyone got it.
+ * Offers a time to the teams who are free until `save` books one of them (D-061). The people with the highest priority
+ * come first, and then whoever has the fewest recent bookings from it (see bestFirst). If the database says that
+ * someone was just booked by someone else, the next team gets it. `place` is where they meet (D-150). Returns the
+ * main host, if anyone got it.
  */
-async function giveToHosts(page: BookingPage, free: string[], start: Date, now: Date, save: (tx: Exec, hosts: HostToBook[], lead: number) => Promise<unknown>): Promise<string | null> {
-  const order = page.needsEveryone ? [free] : (free.length > 1 ? fairestFirst(free, await pageLoad(page.id, free, now)) : free).map((h) => [h])
-  for (const group of order) {
-    const hosts = (await Promise.all(group.map(async (membershipId) => ({ membershipId, ...(await hostContext(membershipId))! })))).filter((h) => h.userId)
-    if (hosts.length < group.length) continue
+async function giveToHosts(page: BookingPage, free: string[][], start: Date, now: Date, save: (tx: Exec, hosts: HostToBook[], lead: number, place: Place) => Promise<unknown>): Promise<string | null> {
+  const people = await hostsOf(page)
+  const order = free.length > 1 ? bestFirst(free, page, people, await pageLoad(page.id, [...new Set(free.flat())], now)) : free
+  for (const team of order) {
+    const hosts = (await Promise.all(team.map(async (membershipId) => ({ membershipId, ...(await hostContext(membershipId))! })))).filter((h) => h.userId)
+    if (hosts.length < team.length) continue
     // Free up times whose hold ran out, so they don't block this booking.
     await adminDb().update(bookings).set({ status: 'expired' }).where(and(inArray(bookings.hostUserId, hosts.map((h) => h.userId)), lapsed(now)))
-    const lead = hosts.length > 1 ? await leadHost(hosts, page.locationType) : 0
+    const place = placeOf(page, people.find((p) => p.id === team[0]))
+    const lead = hosts.length > 1 ? await leadHost(hosts, place.locationType) : 0
     try {
-      if (await withinDailyLimit(page, hosts, start, now, (tx) => save(tx, hosts, lead)) === 'full') continue
+      if (await withinDailyLimit(page, hosts, start, now, (tx) => save(tx, hosts, lead, place)) === 'full') continue
       return hosts[lead].membershipId
     } catch (error) {
       if (isOverlap(error)) continue
@@ -613,13 +667,13 @@ async function takePlace(page: BookingPage & { places: number }, start: Date, no
       }
     }
     const check = await availableStarts(page, start, start, now, { hosts: only })
-    const free = [...check.byHost].filter(([, starts]) => starts.some((s) => s.getTime() === start.getTime())).map(([h]) => h)
+    const free = freeTeams(check, start)
     problem = check.calendarUnavailable ? 'calendar' : 'taken'
     // Someone may have started a session here since we looked for one.
     if (!free.length) continue
     const sessionId = randomUUID()
-    const host = await giveToHosts(page, free, start, now, (tx, hosts, lead) => tx.transaction(async (own) => {
-      await own.insert(bookings).values(rowsFor(hosts, lead, sessionId).map((row) => ({ ...meeting, ...row, guestName: A_GROUP, guestInvite: 'file' as const, places: row.mainBookingId ? null : page.places })))
+    const host = await giveToHosts(page, free, start, now, (tx, hosts, lead, where) => tx.transaction(async (own) => {
+      await own.insert(bookings).values(rowsFor(hosts, lead, sessionId).map((row) => ({ ...meeting, ...where, ...row, guestName: A_GROUP, guestInvite: 'file' as const, places: row.mainBookingId ? null : page.places })))
       await own.insert(bookings).values(place(sessionId, hosts[lead]))
     }))
     if (host) return { host }
@@ -635,7 +689,11 @@ async function takePlace(page: BookingPage & { places: number }, start: Date, no
 export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras: GuestExtras, now = new Date()): Promise<BookResult> {
   const { addedBy, clientLinkId } = extras
   const page = addedBy ? hostRules(pub.page) : pub.page
-  const only = addedBy?.host ? [addedBy.host] : undefined
+  const chosen = addedBy ? addedBy.host : extras.host
+  // Guests can only ask for someone the event type lets them choose.
+  const person = page.guestPicks ? pub.hosts.find((h) => h.id === extras.host) : undefined
+  if (extras.host && !addedBy && !person) return { ok: false, reason: 'taken' }
+  const only = chosen ? [chosen] : undefined
   const start = new Date(input.start)
   const end = new Date(start.getTime() + page.durationMinutes * 60_000)
   const window = bookingWindow(page, now)
@@ -654,7 +712,8 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
   const [{ count }] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(bookings)
-    .where(and(eq(bookings.bookingPageId, page.id), eq(bookings.guestEmail, input.email), holding(now), gt(bookings.startsAt, now)))
+    // One booking counts once, however many people host it.
+    .where(and(eq(bookings.bookingPageId, page.id), eq(bookings.guestEmail, input.email), isNull(bookings.mainBookingId), holding(now), gt(bookings.startsAt, now)))
   if (count >= MAX_UPCOMING_PER_GUEST && !addedBy && !clientLinkId) return { ok: false, reason: 'limit' }
 
   const meeting = {
@@ -690,10 +749,11 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     hostMembershipId = place.host
   } else {
     const check = await availableStarts(page, start, start, now, { hosts: only })
-    const free = [...check.byHost].filter(([, starts]) => starts.some((s) => s.getTime() === start.getTime())).map(([h]) => h)
+    const free = freeTeams(check, start)
     if (free.length === 0) return { ok: false, reason: check.calendarUnavailable ? 'calendar' : 'taken' }
-    const save = (db: Exec, hosts: HostToBook[], lead: number) => db.insert(bookings).values(rowsFor(hosts, lead, bookingId).map((row) => ({
+    const save = (db: Exec, hosts: HostToBook[], lead: number, place: Place) => db.insert(bookings).values(rowsFor(hosts, lead, bookingId).map((row) => ({
       ...meeting,
+      ...place,
       ...guest,
       ...row,
       // The guest pays, and is invited, once. The other hosts get a calendar file unless Google has it.
@@ -701,7 +761,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     })))
     let host: string | null
     try {
-      host = await giveToHosts(page, free, start, now, (tx, hosts, lead) => (clientLinkId ? takeSession(clientLinkId, tx, (own) => save(own, hosts, lead)) : save(tx, hosts, lead)))
+      host = await giveToHosts(page, free, start, now, (tx, hosts, lead, place) => (clientLinkId ? takeSession(clientLinkId, tx, (own) => save(own, hosts, lead, place)) : save(tx, hosts, lead, place)))
     } catch (error) {
       if (error instanceof NoSessionsLeft) return { ok: false, reason: 'sessions' }
       throw error
@@ -724,8 +784,8 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     const linkUrl = clientLinkId && clientLinkUrl(clientLinkId)
     const session = await createCheckout(
       { id: bookingId, businessId: pub.business.id, account: account!, email: input.email, priceCents: page.priceCents!, minutes: page.durationMinutes, businessName: pub.business.name,
-        name: `${page.title} with ${pub.shared && !page.needsEveryone ? (await memberNames([hostMembershipId]))[0] ?? pub.business.name : pub.hostName}` },
-      { success: `${linkUrl ? `${linkUrl}?booked=${bookingId}&` : `${pageUrl}/booked/${bookingId}?`}session_id={CHECKOUT_SESSION_ID}`, cancel: `${linkUrl ?? pageUrl}?payment=cancelled&hold=${bookingId}` },
+        name: `${page.title} with ${await namesOn(pub, bookingId, hostMembershipId)}` },
+      { success: `${linkUrl ? `${linkUrl}?booked=${bookingId}&` : `${pageUrl}/booked/${bookingId}?`}session_id={CHECKOUT_SESSION_ID}`, cancel: `${linkUrl ?? pageUrl}?payment=cancelled&hold=${bookingId}${person ? `&with=${personKey(person, pub.hosts)}` : ''}` },
       new Date(now.getTime() + CHECKOUT_MINUTES * 60_000),
       `checkout:${bookingId}`,
     )
@@ -735,6 +795,13 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     await db.update(bookings).set({ status: 'expired' }).where(eq(bookings.id, bookingId))
     throw error
   }
+}
+
+/** Who's hosting, once it's known which of the people taking turns it is. */
+async function namesOn(pub: PublicPage, bookingId: string, hostMembershipId: string) {
+  // They're all named already, unless someone from a pool is among them.
+  if (!pub.shared || (pub.page.needsEveryone && (pub.page.places || pub.hosts.every((h) => h.pool === null)))) return pub.hostName
+  return listNames(await memberNames(await bookingHosts({ id: bookingId, hostMembershipId }))) || pub.business.name
 }
 
 /**
@@ -1664,33 +1731,74 @@ const minutesOf = (b: Pick<Booking, 'startsAt' | 'endsAt'>) => Math.round((b.end
 /** A page's rules for moving a booking made on it, which keeps the length it was booked for. */
 export const pageForMoving = (page: BookingPage, b: Pick<Booking, 'startsAt' | 'endsAt'>): BookingPage => ({ ...page, durationMinutes: minutesOf(b) })
 
+/** Whoever else is free, when a booking changes hosts (D-151). */
+export const ANYONE_ELSE = 'anyone'
+
+/**
+ * Who could host a booking instead (D-151): anyone at the business who takes bookings, by name. `inTurn` are the ones who
+ * share its event type, or everyone when nobody does. Nobody when several people host it, because they all have to be there.
+ */
+export async function otherHosts(b: Pick<Booking, 'id' | 'businessId' | 'bookingPageId' | 'hostMembershipId'>): Promise<(Person & { inTurn: boolean })[]> {
+  if ((await extraHosts(b.id)).length) return []
+  const db = adminDb()
+  const [people, [page]] = await Promise.all([
+    db.select({ id: memberships.id, name: profiles.fullName }).from(memberships).innerJoin(profiles, eq(profiles.id, memberships.userId))
+      .where(and(eq(memberships.businessId, b.businessId), eq(memberships.status, 'active'), eq(memberships.coaches, true), ne(memberships.id, b.hostMembershipId))).orderBy(profiles.fullName, memberships.id),
+    b.bookingPageId ? db.select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : [],
+  ])
+  const sharing = page && !page.hostMembershipId && !page.needsEveryone ? (await hostsOf(page)).map((h) => h.id) : []
+  const some = people.some((p) => sharing.includes(p.id))
+  return people.map((p) => ({ id: p.id, name: p.name ?? 'Someone on your team', inTurn: !some || sharing.includes(p.id) }))
+}
+
+type Moving = Pick<Booking, 'id' | 'businessId' | 'startsAt' | 'endsAt' | 'bookingPageId' | 'hostMembershipId'>
+
+/** When each of the people who'd host a moved booking can start: whoever has it now together, or each of the ones `to` asks for. */
+async function timesPerHost(b: Moving, now: Date, only?: Date, to?: string) {
+  const [page] = b.bookingPageId ? await adminDb().select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
+  const sharing = page ? await hostsOf(page) : []
+  const last = new Date(now.getTime() + MAX_LOOKAHEAD_DAYS * DAY_MS)
+  const rules = { durationMinutes: minutesOf(b), bufferBeforeMinutes: page?.bufferBeforeMinutes ?? 0, bufferAfterMinutes: page?.bufferAfterMinutes ?? 0, minNoticeMinutes: 0 }
+  const teams = !to || to === b.hostMembershipId ? [await bookingHosts(b)] : (await otherHosts(b)).filter((p) => (to === ANYONE_ELSE ? p.inTurn : p.id === to)).map((p) => [p.id])
+  const times = only && (only <= now || only > last) ? [] : await Promise.all(teams.map(async (hosts) => {
+    // It's in the way of nobody but whoever has it.
+    const theirs = hosts[0] === b.hostMembershipId
+    const result = await hostStarts(rules, hosts, only ?? now, only ?? last, now, { ignoreBookingId: theirs ? b.id : undefined, recent: !only, hours: hoursOf(page, sharing) })
+    return { hosts, ...result, starts: result.starts.filter((s) => s > now && !(theirs && s.getTime() === b.startsAt.getTime())) }
+  }))
+  return { page, sharing, times }
+}
+
 /**
  * Times a host can move a booking to (D-088): when they're free in the event type's hours, with its
- * buffers. Its notice and booking window are for guests, so they don't apply.
+ * buffers. Its notice and booking window are for guests, so they don't apply. `to` is who should host it from now
+ * on (D-151): someone's membership, or ANYONE_ELSE. Then the time it has now counts too, if they're free.
  */
-export async function timesToMoveTo(b: Pick<Booking, 'id' | 'startsAt' | 'endsAt' | 'bookingPageId' | 'hostMembershipId'>, now = new Date(), only?: Date): Promise<SlotsResult> {
-  const [page] = b.bookingPageId ? await adminDb().select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
-  const last = new Date(now.getTime() + MAX_LOOKAHEAD_DAYS * DAY_MS)
-  if (only && (only <= now || only > last)) return { starts: [], calendarUnavailable: false }
-  const result = await hostStarts({ durationMinutes: minutesOf(b), bufferBeforeMinutes: page?.bufferBeforeMinutes ?? 0, bufferAfterMinutes: page?.bufferAfterMinutes ?? 0, minNoticeMinutes: 0 },
-    await bookingHosts(b), only ?? now, only ?? last, now, { ignoreBookingId: b.id, recent: !only, hours: ownHours(page) })
-  return { ...result, starts: result.starts.filter((s) => s > now && s.getTime() !== b.startsAt.getTime()) }
+export async function timesToMoveTo(b: Moving, now = new Date(), only?: Date, to?: string): Promise<SlotsResult> {
+  const { times } = await timesPerHost(b, now, only, to)
+  const starts = [...new Set(times.flatMap((t) => t.starts.map(Number)))].sort((x, y) => x - y).map((t) => new Date(t))
+  return { starts, calendarUnavailable: starts.length === 0 && times.some((t) => t.calendarUnavailable) }
 }
 
 /** Someone on the host's side is making a change: who they are, and their message to the guest. */
 export interface HostMove {
   userId: string
   note?: string
+  /** Who should host it from now on, if not whoever does (see timesToMoveTo). */
+  to?: string
 }
+
+export type MoveResult = { ok: true } | { ok: false; reason: 'taken' | 'calendar' | 'closed' }
 
 /**
  * Moves a confirmed call to a new open time (no new charge), and updates the calendar and people. Guests
  * follow the page's rules; `host` is for the host's side (D-088).
  */
-export async function rescheduleBooking(bookingId: string, newStart: Date, now = new Date(), host?: HostMove): Promise<{ ok: true } | { ok: false; reason: 'taken' | 'calendar' | 'closed' }> {
+export async function rescheduleBooking(bookingId: string, newStart: Date, now = new Date(), host?: HostMove): Promise<MoveResult> {
   const db = adminDb()
   const [b] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1)
   if (!b || b.coachingClientId || b.mainBookingId || b.sessionId || !b.guestEmail || b.status !== 'confirmed' || !guestCanChange(b.startsAt, now)) return { ok: false, reason: 'closed' }
+  if (host?.to && host.to !== b.hostMembershipId) return moveToNewHost(b, newStart, now, host)
 
   const hosts = await bookingHosts(b)
   let check: SlotsResult
@@ -1770,10 +1878,11 @@ export async function afterBookingMoved(moved: Booking, host?: HostMove) {
 }
 
 /** What changes when someone else becomes a booking's host. */
-const underNewHost = (b: Booking, membershipId: string, userId: string) => ({
+const underNewHost = (b: Booking, membershipId: string, userId: string, { locationType, locationDetail }: Place = b) => ({
   hostMembershipId: membershipId,
   hostUserId: userId,
-  locationDetail: makesOwnLink(b.locationType) ? null : b.locationDetail,
+  locationType,
+  locationDetail: makesOwnLink(locationType) ? null : locationDetail,
   zoomMeetingId: null,
   ...ZOOM_SETTLED,
   googleCalendarId: null,
@@ -1786,24 +1895,39 @@ const underNewHost = (b: Booking, membershipId: string, userId: string) => ({
 })
 
 /**
- * Gives a booking to the first of `candidates` who's free at that time, in the hours it can be booked (D-094). It keeps its
- * time, price and answers, but gets a new meeting link and calendar event. Returns who took it, if anyone could.
+ * Where a booking is once `to` hosts it (D-150): their own place if they have one there. Otherwise it stays where it is,
+ * unless that was only the old host's place (`theirs`): then it's where the event type says.
  */
-async function handOver(b: Booking, candidates: string[], now: Date): Promise<string | null> {
+function placeWith(b: Booking, page: BookingPage | undefined, to: PageHost | undefined, theirs: boolean): Place {
+  const usual = page && placeOf(page)
+  const wanted = page && to?.locationType ? placeOf(page, to) : theirs && usual ? usual : b
+  // Nobody has asked this guest for a number to call.
+  const works = (p: Place | undefined): p is Place => Boolean(p) && (p!.locationType !== 'phone' || b.guestPhone !== null)
+  return [wanted, usual, b].find(works) ?? wanted
+}
+
+/**
+ * Gives a booking to the first of `candidates` who's free at that time, in the hours it can be booked (D-094). It keeps its
+ * time, price and answers, but gets a new meeting link and calendar event. `theirs` when it was at the old host's own
+ * place. Returns who took it, if anyone could.
+ */
+async function handOver(b: Booking, candidates: string[], now: Date, theirs: boolean): Promise<string | null> {
   const db = adminDb()
   const before = await context(b.id)
   if (!before) return null
-  const [page] = b.bookingPageId ? await db.select({ hours: bookingPages.hours }).from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
+  const [page] = b.bookingPageId ? await db.select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
+  const sharing = page ? await hostsOf(page) : []
   for (const membershipId of candidates) {
-    const free = await freeTimes(membershipId, b.startsAt, b.endsAt, now, ownHours(page))
+    const free = await freeTimes(membershipId, b.startsAt, b.endsAt, now, hoursOf(page, sharing)(membershipId))
     if (!Array.isArray(free) || !free.some((f) => f.start <= b.startsAt && f.end >= b.endsAt)) continue
     const host = await hostContext(membershipId)
     if (!host) continue
+    const place = placeWith(b, page, sharing.find((h) => h.id === membershipId), theirs)
     let taken: Booking | undefined
     try {
       [taken] = await db.transaction(async (tx) => {
         await lockPlaces(tx, b.id)
-        return tx.update(bookings).set(underNewHost(b, membershipId, host.userId)).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.hostMembershipId, b.hostMembershipId))).returning()
+        return tx.update(bookings).set(underNewHost(b, membershipId, host.userId, place)).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.hostMembershipId, b.hostMembershipId))).returning()
       })
     } catch (error) {
       if (isOverlap(error)) continue
@@ -1816,6 +1940,45 @@ async function handOver(b: Booking, candidates: string[], now: Date): Promise<st
     return membershipId
   }
   return null
+}
+
+/**
+ * Moves a booking to someone else (D-151), at a new time or the one it has. With several to choose from, it's offered to
+ * them in the same order as a new booking would be.
+ */
+async function moveToNewHost(b: Booking, newStart: Date, now: Date, host: HostMove): Promise<MoveResult> {
+  const before = await context(b.id)
+  const { page, sharing, times } = await timesPerHost(b, now, newStart, host.to)
+  if (!before) return { ok: false, reason: 'closed' }
+  const free = times.filter((t) => t.starts.some((s) => s.getTime() === newStart.getTime())).map((t) => t.hosts)
+  if (!free.length) return { ok: false, reason: times.some((t) => t.calendarUnavailable) ? 'calendar' : 'taken' }
+  const ids = free.flat()
+  const order = page && ids.every((id) => sharing.some((h) => h.id === id))
+    ? bestFirst(free, page, sharing, await pageLoad(page.id, ids, now)).flat()
+    : fairestFirst(ids, await upcomingByMember(b.businessId, now))
+  const theirs = Boolean(sharing.find((h) => h.id === b.hostMembershipId)?.locationType)
+  const sameTime = newStart.getTime() === b.startsAt.getTime()
+  for (const membershipId of order) {
+    const taker = await hostContext(membershipId)
+    if (!taker) continue
+    // A time someone never paid for is free again.
+    await adminDb().update(bookings).set({ status: 'expired' }).where(and(eq(bookings.hostUserId, taker.userId), lapsed(now)))
+    try {
+      const [moved] = await adminDb().update(bookings).set({
+        ...underNewHost(b, membershipId, taker.userId, placeWith(b, page, sharing.find((h) => h.id === membershipId), theirs)),
+        ...(sameTime ? {} : { startsAt: newStart, endsAt: new Date(newStart.getTime() + minutesOf(b) * 60_000), moves: sql`${bookings.moves} + 1`, ...remindersFrom(newStart, now) }),
+        // If someone else changed it a moment ago, this person was looking at the old booking.
+      }).where(and(eq(bookings.id, b.id), eq(bookings.status, 'confirmed'), eq(bookings.startsAt, b.startsAt), eq(bookings.hostMembershipId, b.hostMembershipId))).returning({ id: bookings.id })
+      if (!moved) return { ok: false, reason: 'closed' }
+    } catch (error) {
+      if (isOverlap(error)) continue
+      throw error
+    }
+    // It's saved, so what's left can't be allowed to look like it wasn't.
+    await afterHandedOver(before, host).catch((error) => report(`Finishing the change of host for booking ${b.id} failed`, error))
+    return { ok: true }
+  }
+  return { ok: false, reason: 'taken' }
 }
 
 /** Clears up after a host whose place in a booking someone else has taken: their calendar event and Zoom meeting. */
@@ -1838,8 +2001,11 @@ async function clearOldMeeting(old: Booking) {
   }
 }
 
-/** Moves the meeting and calendar event to the new host, and tells them and the guest. `before` is how it was. */
-async function afterHandedOver(before: Ctx) {
+/**
+ * Moves the meeting and calendar event to the new host, and tells them and the guest. `before` is how it was. `by` is
+ * who chose the new host (D-151); without it, the old one has left.
+ */
+async function afterHandedOver(before: Ctx, by?: HostMove) {
   const old = before.booking
   await clearOldMeeting(old)
   const now = await context(old.id)
@@ -1848,12 +2014,18 @@ async function afterHandedOver(before: Ctx) {
   const b = c.booking
   const host = before.hostName ?? 'Your host'
   const at = new Date()
-  const key = `${b.id}:${b.hostMembershipId}`
+  // It can go to someone, and back, and to them again.
+  const key = `${b.hostMembershipId}${by ? `:${at.getTime()}` : ''}`
+  const change = by && { moved: b.startsAt.getTime() !== old.startsAt.getTime(), note: by.note }
+  // A new link comes with every new host. Somewhere else to go, or being called instead, is worth saying.
+  const elsewhere = b.locationType !== old.locationType || (!makesOwnLink(b.locationType) && b.locationType !== 'phone' && b.locationDetail !== old.locationDetail)
   await eachGuest(c, async (g, email) => {
-    await sendEmail(email, attach(guestNewHost(details(g, true), { host, paid: g.booking.paymentStatus === 'paid', googleInvited: old.guestInvite === 'google' }), guestFile(g, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `new-host:${g.booking.id}:${b.hostMembershipId}`, booking: g.booking })
-    await emailOthers(g, 'host', `new-host:${g.booking.id}:${b.hostMembershipId}`, at)
+    await sendEmail(email, attach(guestNewHost(details(g, true), { host, elsewhere, paid: g.booking.paymentStatus === 'paid', googleInvited: old.guestInvite === 'google', change }), guestFile(g, 'request', at)), { replyTo: c.hostEmail, idempotencyKey: `new-host:${g.booking.id}:${key}`, booking: g.booking })
+    await emailOthers(g, change?.moved ? 'moved' : 'host', `new-host:${g.booking.id}:${key}`, at)
   })
-  if (c.hostEmail) await sendEmail(c.hostEmail, attach(hostHandedOver({ ...details(c, false), guestEmail: b.guestEmail, extras: isWholeGroup(c) ? [['Coming', c.group!.guests.map(contact).join(', ')]] : guestAnswers(b) }, { host, checkLocation: !makesOwnLink(b.locationType) && b.locationType !== 'phone' }), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `handed-over:${key}`, booking: b })
+  // Whoever made the change only needs an email when it brings their calendar up to date.
+  if (c.hostEmail && (by?.userId !== b.hostUserId || hostGetsFile(b))) await sendEmail(c.hostEmail, attach(hostHandedOver({ ...details(c, false), guestEmail: b.guestEmail, extras: isWholeGroup(c) ? [['Coming', c.group!.guests.map(contact).join(', ')]] : guestAnswers(b) }, { host, checkLocation: !makesOwnLink(b.locationType) && b.locationType !== 'phone' && b.locationDetail === old.locationDetail, change }), hostFile(c, 'publish', at)), { replyTo: b.guestEmail, idempotencyKey: `handed-over:${b.id}:${key}`, booking: b })
+  if (by && before.hostEmail && (by.userId !== old.hostUserId || hostGetsFile(old))) await sendEmail(before.hostEmail, attach(hostGaveAway({ ...details(before, false), guestEmail: b.guestEmail }, { to: c.hostName ?? 'Someone else' }), hostFile(before, 'cancel', at)), { replyTo: c.hostEmail, idempotencyKey: `gave-away:${b.id}:${key}`, booking: b })
 }
 
 /**
@@ -1936,6 +2108,8 @@ export async function upcomingByMember(businessId: string, now = new Date()) {
 export async function releaseMember(membershipId: string, now = new Date(), takers: string[] = []) {
   const db = adminDb()
   await db.update(bookingPages).set({ active: false, updatedAt: sql`now()` }).where(eq(bookingPages.hostMembershipId, membershipId))
+  // Bookings at a place of their own (D-150) go back to the event type's.
+  const ownPlace = new Set((await db.select({ id: bookingPageHosts.bookingPageId }).from(bookingPageHosts).where(and(eq(bookingPageHosts.membershipId, membershipId), isNotNull(bookingPageHosts.locationType)))).map((p) => p.id))
   // Shared pages carry on with the other coaches (D-061).
   await db.delete(bookingPageHosts).where(eq(bookingPageHosts.membershipId, membershipId))
   // Requests are off too, whether nobody has answered or the guest hasn't paid yet: they asked for this person (D-105).
@@ -1973,9 +2147,9 @@ export async function releaseMember(membershipId: string, now = new Date(), take
         continue
       }
       if (takers.length && b.startsAt > now) {
-        const group = b.bookingPageId ? await pageHosts({ id: b.bookingPageId, hostMembershipId: null }) : []
+        const group = b.bookingPageId ? (await hostsOf({ id: b.bookingPageId, hostMembershipId: null })).map((h) => h.id) : []
         const order = fairestFirst(takers, load).sort((x, y) => Number(group.includes(y)) - Number(group.includes(x)))
-        const taker = await handOver(b, order, now).catch((error) => {
+        const taker = await handOver(b, order, now, ownPlace.has(b.bookingPageId ?? '')).catch((error) => {
           report(`Handing over booking ${id} failed`, error)
           return null
         })

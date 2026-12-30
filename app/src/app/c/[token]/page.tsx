@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { clientLink, clientLinkIdFromToken, comingUpOn, isOver, lastDayOf, lastPhone } from '@/lib/booking/client-links'
+import { mayCall } from '@/lib/booking/hosting'
 import { clientLinkPage, manageUrl, releaseHold, syncCheckout } from '@/lib/booking/server'
 import { leftText } from '@/lib/booking/sessions-left'
 import { KEEPS_FAILING, report } from '@/lib/report'
@@ -75,7 +76,7 @@ export default async function ClientLinkPage({ params, searchParams }: { params:
         <BookingPageView
           pub={pub}
           paymentCancelled={unpaid}
-          client={{ name: link.guestName, left: leftText(link), lastDay: lastDayOf(link), phone: pub.page.locationType === 'phone' ? await lastPhone(link.id) : undefined, key: String(link.used), action: bookWithClientLink.bind(null, token) }}
+          client={{ name: link.guestName, left: leftText(link), lastDay: lastDayOf(link), phone: mayCall(pub.page, pub.hosts) ? await lastPhone(link.id) : undefined, key: String(link.used), action: bookWithClientLink.bind(null, token) }}
         />
       ) : (
         <GuestCard>

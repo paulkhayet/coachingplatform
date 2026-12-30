@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
+import { mayCall } from '@/lib/booking/hosting'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { formatCents } from '@/lib/booking/policy'
 import { guestBookingSchema } from '@/lib/booking/schemas'
@@ -36,13 +37,13 @@ const wantedSchema = z.object({ type: z.string().optional(), minutes: z.number()
 
 export async function loadBookingChoices(wanted: Wanted): Promise<BookingChoices> {
   const { business, membership } = await requireWorkspace()
-  const { types, type, lengths, length, host, page, times, tz } = await bookingChoices(business, membership, wantedSchema.parse(wanted), { startWithFirst: true })
+  const { types, type, lengths, length, host, page, askPhone, times, tz } = await bookingChoices(business, membership, wantedSchema.parse(wanted), { startWithFirst: true })
   return {
     types: types.map(({ id, title }) => ({ id, title })),
     type: type && { id: type.id, title: type.title },
     offer: type && page && times ? {
       minutes: length.minutes, lengths: lengths.map((o) => o.minutes), hosts: type.choose, host, starts: times.starts.map((s) => s.toISOString()), calendarUnavailable: times.calendarUnavailable,
-      tz: tz!, askPhone: page.locationType === 'phone', price: length.priceCents === null ? undefined : formatCents(length.priceCents),
+      tz: tz!, askPhone, price: length.priceCents === null ? undefined : formatCents(length.priceCents),
     } : undefined,
   }
 }
@@ -64,7 +65,7 @@ export async function addBooking(chosen: { type: string; minutes: number; host?:
   const host = type.host ?? type.choose.find((p) => p.id === chosen.host)?.id
   if (chosen.host && !host) return { message: 'That person doesn’t host this any more. Choose someone else.', values }
 
-  const byPhone = pub.page.locationType === 'phone'
+  const byPhone = mayCall(pub.page, pub.hosts.filter((h) => !host || h.id === host))
   const parsed = guestSchema.safeParse({ start: text('start'), ...values, phone: byPhone ? values.phone : '' })
   const errors = parsed.success ? {} : fieldErrors(parsed.error)
   if (byPhone && !values.phone.trim()) errors.phone = 'Enter the number to call'

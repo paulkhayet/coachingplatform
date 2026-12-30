@@ -6,12 +6,13 @@ import { CountVisit } from '@/components/booking/count-visit'
 import { GuestFrame } from '@/components/booking/guest-frame'
 import { BusinessMark } from '@/components/business-mark'
 import { Avatar } from '@/components/ui/avatar'
-import { LinkIcon } from '@/components/ui/link-pending'
+import { LinkIcon, LinkLine } from '@/components/ui/link-pending'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { forwardOldLink } from '@/lib/booking/forward'
+import { personFrom, personKey } from '@/lib/booking/hosting'
 import { lengthOptions, lengthText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
-import { prefillFrom, prefillQuery } from '@/lib/booking/prefill'
+import { only, prefillFrom, prefillQuery } from '@/lib/booking/prefill'
 import { hostPreview } from '@/lib/booking/preview'
 import { listPublicPages } from '@/lib/booking/server'
 import { profilePhotoUrl } from '@/lib/profile-photo'
@@ -30,6 +31,11 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
     notFound()
   }
   const { name, about, websiteUrl, contactEmail } = found.business
+  // Where guests can choose who they meet, they can start with the person (D-150).
+  const person = personFrom(only(query.with), found.people)
+  const pages = person ? found.pages.filter((p) => person.pages.includes(p.id) || p.hostMembershipId === person.id) : found.pages
+  const details = prefillFrom(query)
+  const here = bookingPath(found.business.slug)
   return (
     <GuestFrame side={
       <>
@@ -57,14 +63,38 @@ export default async function BusinessBookingIndex({ params, searchParams }: { p
       <CountVisit business={found.business.slug} page={null} />
       {found.pages.length > 0 ? (
         <>
-          <h2 className="mb-4 text-lg font-semibold tracking-tight">Choose what you’d like to book</h2>
+          {person ? (
+            <div className="mb-4 flex items-center gap-3">
+              <Avatar name={person.name} src={await profilePhotoUrl(person.photoPath)} className="size-11 text-sm" />
+              <div className="min-w-0">
+                <h2 className="text-lg leading-snug font-semibold tracking-tight break-words">Book with {person.name}</h2>
+                <Link href={`${here}${prefillQuery(details)}`} className="text-primary text-sm hover:underline">See everything<LinkLine /></Link>
+              </div>
+            </div>
+          ) : <h2 className="mb-4 text-lg font-semibold tracking-tight">Choose what you’d like to book</h2>}
           <ul className="-mx-3">
-            {found.pages.map((p) => (
-              <Row key={p.slug} href={`${bookingPath(found.business.slug, p.slug)}${prefillQuery(prefillFrom(query))}`} title={p.title} text={p.description}>
+            {pages.map((p) => (
+              <Row key={p.slug} href={`${bookingPath(found.business.slug, p.slug)}${prefillQuery(details, person && p.guestPicks ? personKey(person, found.people) : undefined)}`} title={p.title} text={p.description}>
                 {lengthText(lengthOptions(p))}{p.places ? ` · Group event for up to ${p.places} guests` : ''}
               </Row>
             ))}
           </ul>
+          {!person && found.people.length > 1 && (
+            <section aria-labelledby="people" className="mt-4 border-t pt-6">
+              <h2 id="people" className="mb-3 text-lg font-semibold tracking-tight">Or choose who you’d like to meet</h2>
+              <ul className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                {await Promise.all(found.people.map(async (p) => (
+                  <li key={p.id} className="min-w-0">
+                    <Link href={`${here}${prefillQuery(details, personKey(p, found.people))}`} className="focus-ring hover:bg-muted border-input relative flex h-full min-h-12 items-center gap-2.5 rounded-md border py-1.5 pr-3.5 pl-2 text-sm font-medium transition-colors">
+                      <Avatar name={p.name} src={await profilePhotoUrl(p.photoPath)} />
+                      <span className="min-w-0 leading-snug break-words">{p.name}</span>
+                      <LinkLine />
+                    </Link>
+                  </li>
+                )))}
+              </ul>
+            </section>
+          )}
         </>
       ) : (
         <div className="text-muted-foreground grid h-full min-h-40 content-center justify-items-center gap-3 text-center text-sm">

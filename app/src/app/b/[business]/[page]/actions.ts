@@ -6,6 +6,7 @@ import type { FieldErrors } from '@/lib/validation'
 import { REASONS, readGuestForm } from '@/lib/booking/guest-form'
 import { BOOKED_COOKIE, bookCall, bookingView, findPublicPage, guestToken, manageUrl, movedLink } from '@/lib/booking/server'
 import type { BookedInfo, RequestInfo } from '@/components/booking/booked-details'
+import { personFrom } from '@/lib/booking/hosting'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor, type CancelOnly } from '@/lib/booking/meeting'
@@ -54,7 +55,11 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   const moved = await movedLink(businessSlug, pageSlug)
   const pub = await findPublicPage(moved?.business ?? businessSlug, moved?.page ?? pageSlug)
   if (!pub) return { message: 'This booking page isn’t available any more.' }
-  const { values, errors, guest, answers, others } = readGuestForm(pub, formData)
+  // Who they chose to meet, where they can (D-150). Nobody means whoever's free.
+  const wanted = String(formData.get('with') ?? '')
+  const person = pub.page.guestPicks ? personFrom(wanted, pub.hosts) : undefined
+  const { values, errors, guest, answers, others } = readGuestForm(pub, formData, { person })
+  if (wanted && !person) return { message: 'You can’t choose that person any more. Please choose again.', taken: true, values }
 
   // Where guests choose how long, they get one of the host's choices and nothing else (D-100).
   const lengths = lengthOptions(pub.page)
@@ -67,7 +72,7 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   try {
     const over = await overLimit(guest.email, pub.page.id, others)
     if (over) return { message: tooMany[over], values }
-    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers, others })
+    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers, others, host: person?.id })
   } catch (error) {
     report('Booking failed', error)
     return { message: 'Something went wrong with your booking. Please try again.', values }

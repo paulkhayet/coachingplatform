@@ -9,6 +9,7 @@ import { siteUrl } from '@/lib/env'
 import { senderMark } from '@/lib/sender-mark'
 import { clientLinkEmail } from './emails'
 import { holding } from './holds'
+import type { ChosenHosts } from './hosting'
 import { lengthOptions, lengthText, priceText } from './lengths'
 import { deriveKey, manageToken, verifyManageToken } from './policy'
 import { lastDayText, type SessionsLeft } from './sessions-left'
@@ -99,13 +100,12 @@ export interface ClientLinkDetails {
   /** Null for no limit. */
   sessions: number | null
   /** What an event type has too. */
-  settings: Omit<typeof bookingPages.$inferInsert, 'id' | 'businessId' | 'slug' | 'hostMembershipId' | 'needsEveryone' | 'active' | 'unlisted' | 'forClientLink' | 'places' | 'archivedAt' | 'createdAt' | 'updatedAt'>
-  /** One person (`id`), or a group who take turns or all come. */
-  host: { id: string | null; pool: string[]; everyone: boolean }
+  settings: Omit<typeof bookingPages.$inferInsert, 'id' | 'businessId' | 'slug' | 'hostMembershipId' | 'needsEveryone' | 'guestPicks' | 'active' | 'unlisted' | 'forClientLink' | 'places' | 'archivedAt' | 'createdAt' | 'updatedAt'>
+  host: Omit<ChosenHosts, 'guestPicks'>
 }
 
-const saveHosts = (db: Exec, bookingPageId: string, businessId: string, pool: string[]) =>
-  pool.length ? db.insert(bookingPageHosts).values(pool.map((membershipId) => ({ bookingPageId, membershipId, businessId }))) : undefined
+const saveHosts = (db: Exec, bookingPageId: string, businessId: string, people: ChosenHosts['people']) =>
+  people.length ? db.insert(bookingPageHosts).values(people.map(({ id: membershipId, ...own }) => ({ ...own, bookingPageId, membershipId, businessId }))) : undefined
 
 /** Makes a link and its settings together. The caller checks who's asking, here and in changeClientLink. */
 export async function makeClientLink(businessId: string, createdBy: string, { settings, host, ...who }: ClientLinkDetails): Promise<string> {
@@ -115,7 +115,7 @@ export async function makeClientLink(businessId: string, createdBy: string, { se
       // Never seen: only the link itself opens it.
       slug: `client-${randomUUID().replaceAll('-', '')}`,
     }).returning({ id: bookingPages.id })
-    await saveHosts(tx, page.id, businessId, host.pool)
+    await saveHosts(tx, page.id, businessId, host.people)
     const [link] = await tx.insert(clientLinks).values({ ...who, businessId, bookingPageId: page.id, createdBy }).returning({ id: clientLinks.id })
     return link.id
   })
@@ -131,7 +131,7 @@ export async function changeClientLink(link: Pick<ClientLink, 'id' | 'businessId
     }).where(and(eq(bookingPages.id, link.page.id), bookingPages.forClientLink))
     if (host) {
       await tx.delete(bookingPageHosts).where(eq(bookingPageHosts.bookingPageId, link.page.id))
-      await saveHosts(tx, link.page.id, link.businessId, host.pool)
+      await saveHosts(tx, link.page.id, link.businessId, host.people)
     }
     await tx.update(clientLinks).set(who).where(eq(clientLinks.id, link.id))
   })

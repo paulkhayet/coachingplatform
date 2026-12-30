@@ -6,7 +6,7 @@ import { workspacePlan } from '@/lib/billing/server'
 import { forwardOldLink } from '@/lib/booking/forward'
 import { prefillFrom } from '@/lib/booking/prefill'
 import { findPublicPage } from '@/lib/booking/server'
-import { BookingPageView } from '../../../b/[business]/[page]/view'
+import { BookingPageView, chosenPerson } from '../../../b/[business]/[page]/view'
 
 // An event type's booking page for other people's websites (D-096). It's the only page of ours that other sites
 // may show inside theirs (see next.config.ts), so nothing here may depend on who is signed in, and every link
@@ -31,7 +31,7 @@ export default async function EmbeddedBookingPage({ params, searchParams }: { pa
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-3 p-1">
       <BrandStyle businessId={pub.business.id} />
-      <BookingPageView pub={pub} prefill={prefillFrom(query)} embedded />
+      <BookingPageView pub={pub} prefill={prefillFrom(query)} person={chosenPerson(pub, query)} embedded />
       <footer className="text-muted-foreground flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pb-1 text-xs">
         {!hideBranding && <a href="/?ref=embed" target="_blank" className="flex items-center gap-1.5">Powered by <Logo className="text-xs [&_svg]:size-4" /></a>}
         <a href="/privacy" target="_blank" className="hover:text-foreground hover:underline">Privacy Policy</a>

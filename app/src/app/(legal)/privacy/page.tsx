@@ -30,7 +30,7 @@ export default function PrivacyPage() {
       <h3>About hosts</h3>
       <ul>
         <li><strong>Account information:</strong> your name, email address and, if you choose one, a password. Passwords are stored only as secure hashes by our authentication provider; we never see them.</li>
-        <li><strong>Your booking page:</strong> your name, link, time zone and event types, and anything else you choose to show on it, such as a photo, logo or description. Your booking page is public by design.</li>
+        <li><strong>Your booking page:</strong> your name, link, time zone and event types, and anything else you choose to show on it, such as a photo, logo or description. Your booking page is public by design. If you’re on a team, its owner or administrators can let guests choose who they meet, which shows them your name and photo.</li>
         <li><strong>Your availability:</strong> your weekly hours and days off, so guests can only book when you are free.</li>
         <li><strong>Information from Google, if you choose “Continue with Google”:</strong> your name, email address and profile picture from your Google account’s basic profile. Signing in with Google does not give us access to your Gmail, Google Drive, Google Calendar or contacts.</li>
         <li><strong>Google Calendar, only if you connect it:</strong> the times your selected calendars are busy (not what your events are), the names of your calendars so you can choose which to use, and the events schedulefa.st itself adds for your bookings. See “Google user data” below.</li>
@@ -120,7 +120,7 @@ export default function PrivacyPage() {
       <h2>Where information is stored and how it is protected</h2>
       <p>
         Information is stored in the United States. It is encrypted in transit (HTTPS), and our database is encrypted at rest. Connection
-        tokens for Google and Zoom are encrypted again before we save them. Each account can see only its own data, and only the photos and logos hosts choose to publish are public. No service can promise
+        tokens for Google and Zoom are encrypted again before we save them. Each account can see only its own data, and only the photos and logos shown on booking pages are public. No service can promise
         perfect security. If a breach affects your information, we will tell you as the law requires.
       </p>
 

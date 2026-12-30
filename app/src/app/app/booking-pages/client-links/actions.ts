@@ -9,6 +9,7 @@ import { clientLinks } from '@/db/schema'
 import { upgradeMessage } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { changeClientLink, clientLink, isOver, makeClientLink, sendClientLink, type ClientLink } from '@/lib/booking/client-links'
+import { justOne } from '@/lib/booking/hosting'
 import { clientLinkPage } from '@/lib/booking/server'
 import { MAX_SESSIONS } from '@/lib/booking/sessions-left'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
@@ -51,7 +52,7 @@ async function readForm(workspace: Workspace, formData: FormData, before?: Clien
   formData.set('slug', 'client-link')
   for (const name of ['groupEvent', 'listed', 'active']) formData.delete(name)
   const page = read(formData)
-  const hosts = await readHosts(formData, canAssignHosts(membership.role), business.id)
+  const hosts = await readHosts(formData, canAssignHosts(membership.role), business.id, { guestsChoose: false })
   const text = (name: string) => String(formData.get(name) ?? '')
   const who = linkSchema.safeParse({ clientName: text('clientName'), clientEmail: text('clientEmail'), sessions: formData.get('noLimit') === 'on' ? null : text('sessions'), until: text('until') })
 
@@ -61,7 +62,7 @@ async function readForm(workspace: Workspace, formData: FormData, before?: Clien
   const until = who.data?.until ? endOf(who.data.until, business.timezone) : null
   // A day that has passed since is only a problem if they've just chosen it.
   if (until && until <= new Date() && until.getTime() !== before?.page.bookableUntil?.getTime()) errors.until = 'Choose today or a later day'
-  if (page.data) Object.assign(errors, (await planErrors(workspace, page.data, before?.page.id)).errors)
+  if (page.data) Object.assign(errors, (await planErrors(workspace, page.data, before?.page.id, hosts.host)).errors)
   if (!who.success || !page.data || Object.keys(errors).length) return { wrong: { errors, values: { ...page.values, ...hosts.values } } }
 
   const { slug: _slug, places: _places, unlisted: _unlisted, ...rest } = settings(page.data)
@@ -79,7 +80,7 @@ export async function createClientLink(_prev: BookingPageState, formData: FormDa
   if (wrong) return wrong
   if (!(await allow('clientLinksPerPerson', user.id))) return { message: busy }
 
-  const id = await makeClientLink(business.id, user.id, { ...details, host: host ?? { id: membership.id, pool: [], everyone: false } })
+  const id = await makeClientLink(business.id, user.id, { ...details, host: host ?? justOne(membership.id) })
   const link = formData.get('send') === 'on' ? await clientLink(id) : null
   const sent = link && await sendClientLink(link, user)
   revalidatePath(PATH)
@@ -101,7 +102,7 @@ export async function updateClientLink(id: string, _prev: BookingPageState, form
   if (!found) return gone
   const { wrong, details, host } = await readForm(found, formData, found.link)
   if (wrong) return wrong
-  const own = found.link.page.hostMembershipId === found.membership.id ? { id: found.membership.id, pool: [], everyone: false } : undefined
+  const own = found.link.page.hostMembershipId === found.membership.id ? justOne(found.membership.id) : undefined
   await changeClientLink(found.link, { ...details, host: host ?? own })
   revalidatePath(PATH, 'layout')
   redirect(`${PATH}/${id}?saved=1`)

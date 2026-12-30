@@ -1,9 +1,10 @@
 import 'server-only'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
+import { mayCall } from './hosting'
 import { hasWebAddress, readOthers } from './others'
 import { parseQuestions, readAnswers } from './questions'
 import { guestBookingSchema } from './schemas'
-import type { PublicPage } from './server'
+import type { Host, PublicPage } from './server'
 
 // Reads the form guests book with, on an event type's own page and on a client link (D-137).
 
@@ -16,10 +17,13 @@ export const REASONS = {
   sessions: 'There are no sessions left to book with this link.',
 }
 
-/** `known` is who it's for when the link already says so: then nothing the form says about that counts. */
-export function readGuestForm(pub: PublicPage, formData: FormData, known?: { name: string; email: string }) {
+/**
+ * `known` is who it's for when the link already says so: then nothing the form says about that counts. `person` is who
+ * they chose to meet, if they did (D-150).
+ */
+export function readGuestForm(pub: PublicPage, formData: FormData, { known, person }: { known?: { name: string; email: string }; person?: Host } = {}) {
   // Phone calls need a number to call (D-091).
-  const byPhone = pub.page.locationType === 'phone'
+  const byPhone = mayCall(pub.page, person ? [person] : pub.hosts)
   const values: Record<string, string | string[]> = {}
   for (const key of new Set(formData.keys())) {
     if (key === 'name' || key === 'email' || key === 'phone' || key === 'notes' || key === 'others') values[key] = String(formData.get(key) ?? '')

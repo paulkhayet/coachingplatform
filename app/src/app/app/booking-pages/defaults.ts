@@ -108,6 +108,7 @@ export type PageRow = {
   reminder_note: string | null
   host_membership_id: string | null
   needs_everyone: boolean
+  guest_picks: boolean
   archived_at: string | null
   updated_at: string
 }

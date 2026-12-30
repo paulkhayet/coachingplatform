@@ -1,6 +1,7 @@
 import 'server-only'
 import { coachOptions, sharedHosts, type CoachOption } from '@/app/app/booking-pages/hosts'
 import type { MemberRole } from '@/db/schema'
+import { mayCall } from '@/lib/booking/hosting'
 import { bookingOnBehalf } from '@/lib/booking/on-behalf'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { findPublicPage, timesToBook } from '@/lib/booking/server'
@@ -45,5 +46,6 @@ export async function bookingChoices(business: { id: string; slug: string }, me:
   const length = lengths.find((o) => o.minutes === wanted.minutes) ?? lengths[0]
   const host = type?.host ?? type?.choose.find((p) => p.id === wanted.host)?.id
   const page = pub && pageForLength(pub.page, length)
-  return { types, type, lengths, length, host, page, times: page && await timesToBook(page, host), tz: pub?.business.timezone }
+  const askPhone = pub !== null && mayCall(pub.page, pub.hosts.filter((h) => !host || h.id === host))
+  return { types, type, lengths, length, host, page, askPhone, times: page && await timesToBook(page, host), tz: pub?.business.timezone }
 }

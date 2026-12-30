@@ -19,7 +19,7 @@ export async function bookWithClientLink(token: string, _prev: GuestBookingState
   const pub = await clientLinkPage(link)
   if (!pub) return { message: 'This can’t be booked right now.', taken: true }
 
-  const { values, errors, guest, answers, others } = readGuestForm(pub, formData, { name: link.guestName, email: link.guestEmail })
+  const { values, errors, guest, answers, others } = readGuestForm(pub, formData, { known: { name: link.guestName, email: link.guestEmail } })
   const lengths = lengthOptions(pub.page)
   const length = lengths.length === 1 ? lengths[0] : lengths.find((o) => String(o.minutes) === formData.get('minutes'))
   if (!length) return { message: 'That length isn’t offered any more. Please choose again.', taken: true, values }

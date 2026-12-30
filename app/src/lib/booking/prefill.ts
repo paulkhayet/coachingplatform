@@ -11,7 +11,7 @@ export interface Prefill {
   email: string
 }
 
-const only = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? ''
+export const only = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? ''
 
 /** The guest's details from a link's query. Anything the form wouldn't take is left blank. */
 export function prefillFrom(query: Query): Prefill {
@@ -21,8 +21,8 @@ export function prefillFrom(query: Query): Prefill {
   return { name: name.length <= 120 ? name : '', email: z.email().max(254).safeParse(email).success ? email : '' }
 }
 
-/** The same details for the next link, or nothing. */
-export function prefillQuery({ name, email }: Prefill) {
-  const params = new URLSearchParams({ ...(name && { name }), ...(email && { email }) })
+/** The same details for the next link, or nothing. `person` is who they want to meet (D-150). */
+export function prefillQuery({ name, email }: Prefill, person?: string) {
+  const params = new URLSearchParams({ ...(person && { with: person }), ...(name && { name }), ...(email && { email }) })
   return params.size ? `?${params}` : ''
 }

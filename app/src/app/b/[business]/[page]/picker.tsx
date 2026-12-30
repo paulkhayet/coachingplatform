@@ -1,9 +1,10 @@
 'use client'
 
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { useActionState, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, CalendarDays, CircleCheck, Clock, CreditCard, ExternalLink, Globe, Plus } from 'lucide-react'
+import { ArrowLeft, CalendarDays, CircleCheck, Clock, CreditCard, ExternalLink, Globe, Plus, Users } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Choice } from '@/components/ui/choice'
 import { Field, FieldError, Optional, TextField } from '@/components/ui/field'
@@ -72,13 +73,31 @@ export interface LengthChoice {
   minutes: number
   priceLabel?: string
   starts: string[]
+  /** Where guests choose who they meet (D-150): for each person, a 1 or a 0 for each start, for whether they're free. */
+  free?: string[]
 }
 
-export function BookingFlow({ info, details, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, client, notice, embedded, visit, action }: {
+/** Someone guests can choose to meet (D-150). */
+export interface PersonChoice {
+  /** What stands for them in a link. */
+  key: string
+  name: string
+  photo: string | null
+  /** The facts, when it's with them. */
+  facts: React.ReactNode
+  askPhone: boolean
+}
+
+export function BookingFlow({ info, facts, description, people, person, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, client, notice, embedded, visit, action }: {
   /** Who it's with and what it's called. */
   info: React.ReactNode
-  /** The rest of what there is to know. Phones leave it out once a time is chosen. */
-  details: React.ReactNode
+  /** The rest of what there is to know. Phones leave it and the description out once a time is chosen. */
+  facts: React.ReactNode
+  description: React.ReactNode
+  /** Who guests can choose from. Without it, it's with whoever's free. */
+  people?: PersonChoice[]
+  /** Who the link asked for. */
+  person?: string
   /** Usually one. With several, the guest chooses first (D-100). */
   lengths: LengthChoice[]
   /** For a group event (D-102), how many places each start time has left. */
@@ -87,7 +106,8 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
   askNotes: boolean
   /** Guests can bring other people (D-101). */
   askOthers: boolean
-  askPhone: boolean
+  /** Maybe, when only some of the people they could meet would call them. */
+  askPhone: false | 'yes' | 'maybe'
   /** The host says yes first (D-105), so guests send a request and pay nothing yet. */
   asks?: boolean
   /** The guest's details, if the link had them (D-107). */
@@ -107,7 +127,12 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
   const [chosenZone, setChosenZone] = useState<string | null>(null)
   const tz = chosenZone ?? detected
   const [minutes, setMinutes] = useState(lengths[0].minutes)
-  const { starts, priceLabel, minutes: durationMinutes } = lengths.find((l) => l.minutes === minutes) ?? lengths[0]
+  const { starts: all, free, priceLabel, minutes: durationMinutes } = lengths.find((l) => l.minutes === minutes) ?? lengths[0]
+  const [who, setWho] = useState(person)
+  // Someone who can't be chosen any more isn't there after a refresh.
+  const chosenPerson = people?.find((p) => p.key === who)
+  const theirs = chosenPerson && free?.[people!.indexOf(chosenPerson)]
+  const starts = useMemo(() => (theirs ? all.filter((_, i) => theirs[i] === '1') : all), [all, theirs])
   const [day, setDay] = useState<string | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -132,7 +157,8 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
     <GuestFrame boxed={embedded} innerRef={panel} side={
       <>
         {info}
-        <div className={cn('grid grid-cols-1 gap-4', start && 'max-md:hidden')}>{details}</div>
+        <div className={cn('grid grid-cols-1 gap-4', start && 'max-md:hidden')}>{chosenPerson?.facts ?? facts}{description}</div>
+        {chosenPerson && start && <p className="text-muted-foreground flex items-center gap-2.5 text-sm md:hidden"><Avatar name={chosenPerson.name} src={chosenPerson.photo} className="-ml-1 size-6 text-[10px]" /> With {chosenPerson.name}</p>}
         {start && end && tz && !state.booked && (
           <div className="text-muted-foreground animate-in fade-in grid gap-1.5 text-sm duration-150 md:border-t md:pt-4">
             <span className="text-foreground flex items-start gap-2.5 font-medium">
@@ -164,6 +190,7 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
           <h2 className="text-lg font-semibold tracking-tight">Select a date & time</h2>
           {notice}
           {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
+          {people && <PersonPicker people={people} value={chosenPerson?.key} onChange={setWho} />}
           {lengths.length > 1 && <LengthPicker lengths={lengths} value={durationMinutes} onChange={setMinutes} />}
           {tz ? (
             <SlotPicker
@@ -173,7 +200,7 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
               onDay={setDay}
               onPick={(start) => { setChosen(start); if (visit) countVisit(visit.business, visit.page, true) }}
               left={left}
-              empty={lengths.length > 1 ? 'No open times for this length. Try another.' : undefined}
+              empty={chosenPerson ? `${chosenPerson.name} has no open times${lengths.length > 1 ? ' for this length' : ' right now'}. Try someone else.` : lengths.length > 1 ? 'No open times for this length. Try another.' : undefined}
               under={<TimeZonePicker value={tz} onChange={setChosenZone} detected={detected ?? tz} />}
             />
           ) : <SlotsLoading />}
@@ -189,7 +216,8 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
           questions={questions}
           askNotes={askNotes}
           askOthers={askOthers}
-          askPhone={askPhone}
+          askPhone={chosenPerson ? chosenPerson.askPhone && 'yes' : askPhone}
+          person={chosenPerson?.key}
           asks={asks}
           prefill={prefill}
           client={client}
@@ -198,6 +226,26 @@ export function BookingFlow({ info, details, lengths, left, questions, askNotes,
         />
       )}
     </GuestFrame>
+  )
+}
+
+/** Everyone they could meet (D-150). Whoever's free comes first, because it has the most times. */
+function PersonPicker({ people, value, onChange }: { people: PersonChoice[]; value: string | undefined; onChange: (key: string | undefined) => void }) {
+  const card = (key: string | undefined, name: string, picture: React.ReactNode) => (
+    <label key={key ?? ''} className="has-checked:border-primary has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:outline-ring has-focus-visible:outline-2 has-focus-visible:outline-offset-2 hover:not-has-checked:bg-muted border-input flex min-h-12 min-w-0 cursor-pointer items-center gap-2.5 rounded-md border py-1.5 pr-3.5 pl-2 text-sm transition-colors">
+      <input type="radio" name="person-choice" value={key ?? ''} checked={value === key} onChange={() => onChange(key)} className="sr-only" />
+      {picture}
+      <span className="min-w-0 leading-snug font-medium break-words">{name}</span>
+    </label>
+  )
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-2 text-sm font-medium">Who would you like to meet?</legend>
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        {card(undefined, 'Anyone free', <span aria-hidden="true" className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-full"><Users className="size-4" /></span>)}
+        {people.map((p) => card(p.key, p.name, <Avatar name={p.name} src={p.photo} />))}
+      </div>
+    </fieldset>
   )
 }
 
@@ -222,19 +270,21 @@ function LengthPicker({ lengths, value, onChange }: { lengths: LengthChoice[]; v
 /** Most people start by typing their name. Someone with a client link has nothing to type, so they start from the heading. */
 const focusOn = (el: HTMLElement | null) => el?.focus({ preventScroll: true })
 
-function DetailsForm({ state, formAction, pending, chosen, minutes, tz, questions, askNotes, askOthers, askPhone, asks, prefill, client, priceLabel, onBack }: {
+function DetailsForm({ state, formAction, pending, chosen, minutes, person, tz, questions, askNotes, askOthers, askPhone, asks, prefill, client, priceLabel, onBack }: {
   state: GuestBookingState
   formAction: (fd: FormData) => void
   pending: boolean
   chosen: string
   /** The length they chose, when there was a choice. */
   minutes?: number
+  /** Who they chose to meet, if they did. */
+  person?: string
   tz: string
   questions: BookingQuestion[]
   askNotes: boolean
   /** Guests can bring other people (D-101). */
   askOthers: boolean
-  askPhone: boolean
+  askPhone: false | 'yes' | 'maybe'
   asks: boolean
   prefill: Prefill
   client?: { name: string; phone?: string }
@@ -265,6 +315,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       <input type="hidden" name="start" value={chosen} />
       {minutes !== undefined && <input type="hidden" name="minutes" value={minutes} />}
+      {person && <input type="hidden" name="with" value={person} />}
       <input type="hidden" name="timezone" value={tz} />
       {/* Hidden from people; bots that fill every field are rejected. */}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
@@ -279,7 +330,7 @@ function DetailsForm({ state, formAction, pending, chosen, minutes, tz, question
       ) : (
         <Button type="button" variant="ghost" size="sm" className="text-primary -mt-2 -ml-2.5 justify-self-start" onClick={() => setBringing(true)}><Plus aria-hidden="true" /> Bring others</Button>
       ))}
-      {askPhone && <TextField id="phone" label="Phone number" type="tel" autoComplete="tel" maxLength={40} defaultValue={state.values ? val('phone') : client?.phone} error={e.phone} hint="For the call. Add your country code if you’re in another country." />}
+      {askPhone && <TextField id="phone" label="Phone number" type="tel" autoComplete="tel" maxLength={40} defaultValue={state.values ? val('phone') : client?.phone} error={e.phone} hint={`${askPhone === 'maybe' ? 'Whoever you meet may call you.' : 'For the call.'} Add your country code if you’re in another country.`} />}
       {questions.map((q) => {
         const field = `q_${q.id}`
         const wrong = { 'aria-invalid': e[field] ? true : undefined, 'aria-describedby': e[field] ? `${field}-note` : undefined }

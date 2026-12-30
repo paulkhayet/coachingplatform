@@ -34,7 +34,7 @@ import type { FieldErrors } from '@/lib/validation'
 import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { DayRows, useDays } from '../availability/forms'
 import type { PageDefaults } from './defaults'
-import { HostPicker, firstPick, pickedNames, type HostChoice } from './host-picker'
+import { HostPicker, firstPick, pickedHosts, type HostChoice } from './host-picker'
 import { QuestionsEditor } from './questions-editor'
 import type { BookingPageState } from './save'
 
@@ -206,15 +206,17 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const turnsOn = status !== 'on' && !full && !state.full
   /** What a reminder would say as the form is now. Anything missing or half-typed gets a stand-in. */
   const sample = (): ReminderSample => {
+    const picked = hostChoice && pick && pickedHosts(hostChoice, pick)
+    const place = picked?.place?.locationType ? { type: picked.place.locationType, detail: picked.place.locationDetail ?? '' } : { type: locationType, detail: locationDetail }
     const length = Number(several ? lengths[0].minutes : minutes)
     return {
       title: title.trim().slice(0, 80) || (client ? 'Coaching session' : '30-minute meeting'),
-      hosts: (hostChoice && pick && pickedNames(hostChoice, pick)) || hostName,
+      hosts: picked?.names || hostName,
       minutes: Number.isInteger(length) && length >= 5 && length <= 480 ? length : 30,
       severalLengths: several,
-      locationType: locationType as ReminderSample['locationType'],
-      locationDetail: locationDetail.slice(0, 500),
-      makesLink: locationType === 'zoom' ? !connectZoom : !connectGoogle,
+      locationType: place.type as ReminderSample['locationType'],
+      locationDetail: place.detail.slice(0, 500),
+      makesLink: place.type === 'zoom' ? !connectZoom : !connectGoogle,
       group,
       needsApproval: approval && !group,
       price: (several ? lengths[0].price : price).slice(0, 20),
@@ -276,7 +278,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           <Field id="description" label="Description" optional error={e.description}>
             <Textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder={`What it’s for, and anything ${who} should bring.`} aria-invalid={!!e.description || undefined} />
           </Field>
-          {hostChoice && pick && <HostPicker choice={hostChoice} pick={pick} onPick={(change) => setPick({ ...pick, ...change })} error={e.host} />}
+          {hostChoice && pick && <HostPicker choice={hostChoice} pick={pick} onPick={(change) => setPick((now) => now && { ...now, ...change })} usualHours={usualHours} offered={offered} guestsChoose={!client && !group} error={e.host} />}
         </CardContent>
       </Card>
 

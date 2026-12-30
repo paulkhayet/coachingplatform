@@ -13,7 +13,8 @@ import { defaultsFrom, type PageRow } from '../defaults'
 import { BookingPageForm } from '../form'
 import { updateBookingPage } from '../actions'
 import { PageMenu, RestoreButton } from '../page-actions'
-import { paymentAccount } from '@/lib/booking/server'
+import { personKey } from '@/lib/booking/hosting'
+import { hostsOf, paymentAccount } from '@/lib/booking/server'
 import { meetForHost } from '@/lib/google/server'
 import { zoomForHost } from '@/lib/zoom/server'
 import { bookingPath, embedCode } from '@/lib/booking/links'
@@ -21,7 +22,7 @@ import { EmbedCode } from './embed-code'
 import { canAssignHosts } from '@/lib/roles'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { pagesInTheWay, workspacePlan } from '@/lib/billing/server'
-import { coachOptions, sharedHosts, swapsWith, usualHours } from '../hosts'
+import { coachOptions, hostSettings, swapsWith, usualHours } from '../hosts'
 import { LimitText, SwappedOff } from '../limit-text'
 import { senderLook } from '../look'
 import { MissingConnections } from '../missing-connections'
@@ -54,7 +55,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
   // A personal account has one host: its owner.
   const manager = canAssignHosts(membership.role) && business.kind !== 'personal'
   const hostChoice = manager
-    ? { options: await coachOptions(business.id), mode: p.host_membership_id ? ('one' as const) : p.needs_everyone ? ('everyone' as const) : ('shared' as const), hostId: p.host_membership_id ?? '', pool: (await sharedHosts(business.id)).get(p.id) ?? [], businessName: business.name }
+    ? { options: await coachOptions(business.id), mode: p.host_membership_id ? ('one' as const) : p.needs_everyone ? ('everyone' as const) : ('shared' as const), hostId: p.host_membership_id ?? '', people: p.host_membership_id ? [] : (await hostSettings(business.id)).get(p.id) ?? [], guestPicks: p.guest_picks, businessName: business.name }
     : undefined
   const [meet, zoom, plan, inTheWay] = await Promise.all([
     meetForHost(user),
@@ -68,6 +69,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
     : { data: null }
   const publicPath = bookingPath(business.slug, p.slug)
   const personal = business.kind === 'personal'
+  const people = p.active && p.guest_picks ? await hostsOf({ id: p.id, hostMembershipId: null }) : []
 
   return (
     <div className="grid max-w-2xl grid-cols-1 gap-6">
@@ -99,7 +101,7 @@ export default async function EditBookingPage({ params, searchParams }: { params
       <MissingConnections page={p} personal={personal} />
       {/* Starts again after each save, with nothing left over from a mistake before it. */}
       <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaultsFrom(p)} usualHours={await usualHours(user.id, membership.id)} look={await senderLook({ business, user })} hostName={user.fullName} businessSlug={business.slug} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!hostChoice && !meet.connected} connectZoom={!hostChoice && !zoom.connected} status={p.active ? 'on' : 'off'} full={!canTurnOn} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
-      {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} />}
+      {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} people={people.length > 1 ? people.map((h) => ({ query: `?with=${personKey(h, people)}`, name: h.name })) : []} />}
     </div>
   )
 }

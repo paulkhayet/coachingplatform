@@ -1536,8 +1536,15 @@ describe.skipIf(!DB_URL)('row-level security', () => {
         const [{ id: theirs }] = await sql`INSERT INTO public.memberships (business_id, user_id, role, coaches) VALUES (${elsewhere}, ${outsider}, 'coach', true) RETURNING id`
         await expect(sql`INSERT INTO public.booking_page_hosts (booking_page_id, membership_id, business_id) VALUES (${shared}, ${theirs}, ${willow})`).rejects.toThrow(/booking_page_hosts_membership_business_fk/)
         await expect(sql`INSERT INTO public.booking_page_hosts (booking_page_id, membership_id, business_id) VALUES (${shared}, ${theirs}, ${elsewhere})`).rejects.toThrow(/booking_page_hosts_page_business_fk/)
+        // What each has of their own there, and whether guests choose, are for the same people to set (D-150).
+        expect(await as(sql, eleni, (tx) => tx`DELETE FROM public.booking_page_hosts WHERE booking_page_id = ${shared} RETURNING 1`)).toHaveLength(2)
+        await as(sql, eleni, (tx) => tx`INSERT INTO public.booking_page_hosts (booking_page_id, membership_id, business_id, priority, hours, location_type, location_detail) VALUES (${shared}, ${coachs}, ${willow}, 1, ${tx.json([{ day: 1, start: 540, end: 600 }])}, 'phone', 'I’ll call you.')`)
+        await expect(as(sql, coach, (tx) => tx`UPDATE public.booking_page_hosts SET priority = -1 WHERE booking_page_id = ${shared}`)).rejects.toThrow(/permission denied/)
+        expect(await as(sql, coach, (tx) => tx`UPDATE public.booking_pages SET guest_picks = true WHERE id = ${shared} RETURNING 1`)).toHaveLength(0)
+        expect(await as(sql, eleni, (tx) => tx`UPDATE public.booking_pages SET guest_picks = true WHERE id = ${shared} RETURNING 1`)).toHaveLength(1)
+        for (const wrong of [{ priority: 2 }, { pool: 0 }, { pool: 4 }]) await expect(sql`UPDATE public.booking_page_hosts SET ${sql(wrong)} WHERE booking_page_id = ${shared}`).rejects.toThrow(/violates check constraint/)
         // Owners can turn it back into a one-coach page.
-        expect(await as(sql, eleni, (tx) => tx`UPDATE public.booking_pages SET host_membership_id = ${coachs} WHERE id = ${shared} RETURNING 1`)).toHaveLength(1)
+        expect(await as(sql, eleni, (tx) => tx`UPDATE public.booking_pages SET host_membership_id = ${coachs}, guest_picks = false WHERE id = ${shared} RETURNING 1`)).toHaveLength(1)
         await sql`DELETE FROM public.booking_pages WHERE id = ${shared}`
       })
 

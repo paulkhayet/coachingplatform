@@ -744,7 +744,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
 
     it('counts once on a client link, however many people host (D-137)', async () => {
-      const id = await makeClientLink(biz, team[0].user, { guestName: 'Gus', guestEmail: 'gus@example.com', sessions: 3, settings: { title: 'Panel', durationMinutes: 30, locationType: 'phone', minNoticeMinutes: 0 }, host: { id: null, pool: team.map((t) => t.id), everyone: true } })
+      const id = await makeClientLink(biz, team[0].user, { guestName: 'Gus', guestEmail: 'gus@example.com', sessions: 3, settings: { title: 'Panel', durationMinutes: 30, locationType: 'phone', minNoticeMinutes: 0 }, host: { id: null, people: team.map((t) => ({ id: t.id })), everyone: true } })
       const r = await bookCall((await clientLinkPage((await clientLink(id))!))!, input('2031-06-03T10:00:00Z'), { answers: [], clientLinkId: id }, now)
       expect((await rows((r as { bookingId: string }).bookingId)).map((b) => b.client_link_id)).toEqual([id, null, null])
       expect((await clientLink(id))!.left).toBe(2)
@@ -1141,7 +1141,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       // The guest and the host both move it inside those hours.
       expect(await rescheduleBooking(made.bookingId, new Date('2031-06-11T10:00:00Z'), now)).toEqual({ ok: false, reason: 'taken' })
       const b = await saved(made.bookingId)
-      const choices = await timesToMoveTo({ id: b.id, startsAt: b.starts_at, endsAt: b.ends_at, bookingPageId: b.booking_page_id, hostMembershipId: b.host_membership_id }, now)
+      const choices = await timesToMoveTo({ id: b.id, businessId: b.business_id, startsAt: b.starts_at, endsAt: b.ends_at, bookingPageId: b.booking_page_id, hostMembershipId: b.host_membership_id }, now)
       expect(new Set(choices.starts.map((s) => s.toISOString().slice(11, 16)))).toEqual(new Set(['18:00', '18:30']))
       expect(await rescheduleBooking(made.bookingId, new Date('2031-06-11T18:30:00Z'), now)).toEqual({ ok: true })
       // Going back to usual hours.
@@ -1985,7 +1985,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
     const settings: ClientLinkDetails['settings'] = { title: 'Coaching session', durationMinutes: 30, locationType: 'in_person', minNoticeMinutes: 0, windowDays: 60 }
     const make = (sessions: number | null = 8, own: Partial<ClientLinkDetails['settings']> = {}) =>
-      makeClientLink(lea.account, lea.id, { guestName: 'Ada Client', guestEmail: 'ada@example.com', sessions, settings: { ...settings, ...own }, host: { id: lea.host, pool: [], everyone: false } })
+      makeClientLink(lea.account, lea.id, { guestName: 'Ada Client', guestEmail: 'ada@example.com', sessions, settings: { ...settings, ...own }, host: { id: lea.host, people: [], everyone: false } })
     const get = async (id: string) => (await clientLink(id))!
     const pubOf = async (id: string) => (await clientLinkPage(await get(id)))!
     const input = (start: string) => ({ start, name: 'Ada Client', email: 'ada@example.com', phone: '', notes: '', timezone: 'UTC', website: '' })
@@ -2189,7 +2189,7 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       // Its host left, which turns it off. Choosing a host brings it back.
       await sql`UPDATE public.booking_pages SET active = false WHERE id = ${(await get(id)).page.id}`
       expect(await clientLinkPage(await get(id))).toBeNull()
-      await changeClientLink(await get(id), { guestName: 'Ada', guestEmail: 'ada@example.com', sessions: 2, settings, host: { id: null, pool: [lea.host], everyone: false } })
+      await changeClientLink(await get(id), { guestName: 'Ada', guestEmail: 'ada@example.com', sessions: 2, settings, host: { id: null, people: [{ id: lea.host }], everyone: false } })
       expect(await pubOf(id)).toMatchObject({ shared: true })
     })
 

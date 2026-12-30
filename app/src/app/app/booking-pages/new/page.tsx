@@ -27,7 +27,7 @@ export default async function NewBookingPage() {
   const manager = canAssignHosts(membership.role) && !personal
   const options = manager ? await coachOptions(business.id) : []
   // You host by default if you take calls; otherwise the first person who does.
-  const hostChoice = manager ? { options, mode: 'one' as const, hostId: options.some((o) => o.id === membership.id) ? membership.id : (options[0]?.id ?? ''), pool: [], businessName: business.name } : undefined
+  const hostChoice = manager ? { options, mode: 'one' as const, hostId: options.some((o) => o.id === membership.id) ? membership.id : (options[0]?.id ?? ''), people: [], guestPicks: false, businessName: business.name } : undefined
   return (
     <div className="grid max-w-2xl grid-cols-1 gap-6">
       <PageHeader title="New event type" back={{ href: '/app/booking-pages', label: 'Event types' }}>

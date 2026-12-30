@@ -1,4 +1,4 @@
-import { boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { authUsers } from 'drizzle-orm/supabase'
 import type { EmailMessage } from '@/lib/booking/emails'
@@ -622,6 +622,8 @@ export const bookingPages = pgTable(
     hostMembershipId: uuid('host_membership_id').references(() => memberships.id, { onDelete: 'cascade' }),
     // …or all of them together, at times they're all free (D-095).
     needsEveryone: boolean('needs_everyone').notNull().default(false),
+    /** Guests can choose which of the people taking turns they meet, instead of getting whoever's free (D-150). */
+    guestPicks: boolean('guest_picks').notNull().default(false),
     slug: text('slug').notNull(),
     title: text('title').notNull(),
     description: text('description'),
@@ -670,6 +672,7 @@ export const bookingPages = pgTable(
   (t) => [
     check('booking_pages_for_client_link', sql`not ${t.forClientLink} or (${t.unlisted} and ${t.places} is null and ${t.archivedAt} is null)`),
     check('booking_pages_needs_everyone', sql`not ${t.needsEveryone} or ${t.hostMembershipId} is null`),
+    check('booking_pages_guest_picks', sql`not ${t.guestPicks} or (${t.hostMembershipId} is null and not ${t.needsEveryone} and ${t.places} is null and not ${t.forClientLink})`),
     check('booking_pages_archived_off', sql`${t.archivedAt} is null or not ${t.active}`),
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
@@ -1006,7 +1009,10 @@ export const stripeEvents = pgTable('stripe_events', {
   receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-/** D-061: the coaches who share a booking page with no single host. Each booking goes to one of them. */
+/**
+ * D-061: the people who host an event type with no single host, and what each has of their own there (D-150). Bookings go to
+ * one of them, or on an event type they host together, to everyone without a `pool` and one person from each pool.
+ */
 export const bookingPageHosts = pgTable(
   'booking_page_hosts',
   {
@@ -1019,9 +1025,27 @@ export const bookingPageHosts = pgTable(
     businessId: uuid('business_id')
       .notNull()
       .references(() => businesses.id, { onDelete: 'cascade' }),
+    /** Where several people host together: the people they take turns with. Null means they're always there. */
+    pool: smallint('pool'),
+    /** 1 is asked before the others, and -1 after them. */
+    priority: smallint('priority').notNull().default(0),
+    /** When they take this event type, in their own time zone. Null uses its hours, or their usual ones. */
+    hours: jsonb('hours').$type<WeeklyWindow[]>(),
+    /** Where they meet guests, when it isn't where everyone else does. */
+    locationType: locationType('location_type'),
+    locationDetail: text('location_detail'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.bookingPageId, t.membershipId] }), index('booking_page_hosts_membership_idx').on(t.membershipId), index('booking_page_hosts_business_idx').on(t.businessId)],
+  (t) => [
+    primaryKey({ columns: [t.bookingPageId, t.membershipId] }),
+    index('booking_page_hosts_membership_idx').on(t.membershipId),
+    index('booking_page_hosts_business_idx').on(t.businessId),
+    check('booking_page_hosts_pool', sql`${t.pool} between 1 and 3`),
+    check('booking_page_hosts_priority', sql`${t.priority} between -1 and 1`),
+    check('booking_page_hosts_hours_array', sql`${t.hours} is null or jsonb_typeof(${t.hours}) = 'array'`),
+    check('booking_page_hosts_place', sql`${t.locationType} is not null or ${t.locationDetail} is null`),
+    check('booking_page_hosts_place_length', sql`char_length(${t.locationDetail}) <= 500`),
+  ],
 )
 
 /**

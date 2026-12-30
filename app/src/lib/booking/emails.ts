@@ -162,23 +162,38 @@ export function clientLinkEmail({ sessions: { left, total }, ...d }: { guestName
   }
 }
 
+/** Someone chose a new host for a booking (D-151): whether it has a new time too, and what they want to say about it. */
+interface HostChange { moved: boolean; note?: string }
+
 /**
- * Someone else is taking the booking, at the same time (D-094). `googleInvited`: Google will cancel the old
- * host's invitation. `together`: they were one of several hosts, and the others are still coming (D-095).
+ * Someone else is taking the booking (D-094). `googleInvited`: Google will cancel the old host's invitation. `together`:
+ * they were one of several hosts, and the others are still coming (D-095). Without `change`, the old host has left.
  */
-export function guestNewHost(d: CallDetails, was: { host: string; paid: boolean; googleInvited: boolean; together?: boolean }): EmailMessage {
-  const subject = `${was.together ? 'Change of hosts' : 'New host'}: ${d.title} with ${d.businessName}`
-  const lines = [`${was.host} can’t make your ${d.title} with ${d.businessName}, ${was.together ? `but ${d.hostName} will still meet you` : `so ${d.hostName} will meet you instead`}. The time hasn’t changed.`]
+export function guestNewHost(d: CallDetails, was: { host: string; paid: boolean; googleInvited: boolean; together?: boolean; /** They meet somewhere else, or in another way (D-150). */ elsewhere?: boolean; change?: HostChange }): EmailMessage {
+  const { change } = was
+  const what = `${d.title} with ${d.businessName}`
+  const subject = `${was.together ? 'Change of hosts' : change?.moved ? 'New time and host' : 'New host'}: ${what}`
+  const lines = [change?.moved ? `Your ${what} has a new time, and ${d.hostName} will meet you instead of ${was.host}.`
+    : change ? `${d.hostName} will meet you for your ${what}, instead of ${was.host}. The time hasn’t changed.`
+    : `${was.host} can’t make your ${what}, ${was.together ? `but ${d.hostName} will still meet you` : `so ${d.hostName} will meet you instead`}. The time hasn’t changed.`]
+  if (was.elsewhere) lines.push('How or where you’ll meet has changed, so check the details below.')
+  if (change?.note) lines.push(`Message from ${d.businessName}: “${change.note}”`)
   if (was.googleInvited) lines.push(`Google Calendar may tell you that ${was.host}’s invitation is cancelled. Your booking is still on.`)
   lines.push(`If this doesn’t suit you, use the button below to ${d.cancelOnly ? 'cancel' : 'pick another time or cancel'}${was.paid ? ' for a full refund' : ''}.`)
-  return { subject, ...render(was.together ? 'A change to who you’re meeting' : 'Your booking has a new host', lines, detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
+  return { subject, ...render(was.together ? 'A change to who you’re meeting' : change?.moved ? 'Your booking has a new time and host' : 'Your booking has a new host', lines, detailRows(d), changeButton(d), changeFooter(d) + fileFooter(d), brandOf(d)) }
 }
 
-export function hostHandedOver(d: CallDetails & { guestEmail: string | null; extras: [string, string][] }, was: { host: string; checkLocation: boolean }): EmailMessage {
+export function hostHandedOver(d: CallDetails & { guestEmail: string | null; extras: [string, string][] }, was: { host: string; checkLocation: boolean; change?: HostChange }): EmailMessage {
   const subject = `New booking: ${d.title} with ${d.guestName}`
-  const lines = [`${was.host} has left ${d.businessName}, so this booking is now yours. We’ve told ${d.guestName}.`]
+  const lines = [was.change ? `${was.host} had this booking, and it’s now yours${was.change.moved ? ', at a new time' : ''}. We’ve told ${d.guestName}.` : `${was.host} has left ${d.businessName}, so this booking is now yours. We’ve told ${d.guestName}.`]
   if (was.checkLocation) lines.push('Check that the place or link below still works for you. If it doesn’t, let them know.')
   return { subject, ...render(`${d.title} with ${d.guestName} is now yours`, lines, [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...d.extras], undefined, `See all bookings in schedulefa.st → Bookings.${fileFooter(d)}`) }
+}
+
+/** To whoever hosted a booking until someone gave it to a teammate (D-151). `d` is how it was. */
+export function hostGaveAway(d: CallDetails & { guestEmail: string | null }, now: { to: string }): EmailMessage {
+  const subject = `Now with ${now.to}: ${d.title} with ${d.guestName}`
+  return { subject, ...render(`${now.to} is taking this booking`, [`Someone at ${d.businessName} gave this booking to ${now.to}, so you’re free at that time. We’ve told ${d.guestName}.`], [...detailRows({ ...d, location: undefined }), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName]]) }
 }
 
 /** To the people still hosting a booking after one of them left (D-095). */

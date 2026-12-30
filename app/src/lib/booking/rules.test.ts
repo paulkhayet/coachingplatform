@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { BookingQuestion } from '@/db/schema'
 import { parseQuestions, questionsSchema, readAnswers } from './questions'
-import { answerBy, deriveKey, fairestFirst, formatCents, guestCanChange, manageToken, parseDollars, payBy, refundOnCancel, verifyManageToken } from './policy'
+import { fairestFirst } from './hosting'
+import { answerBy, deriveKey, formatCents, guestCanChange, manageToken, parseDollars, payBy, refundOnCancel, verifyManageToken } from './policy'
 import { guestCancelled, guestConfirmation, guestRequestClosed, guestRequested, whenText } from './emails'
 
 const q = (over: Partial<BookingQuestion>): BookingQuestion => ({ id: 'abc123', label: 'Goals?', type: 'short', options: [], required: false, ...over })

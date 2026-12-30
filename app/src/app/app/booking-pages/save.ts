@@ -1,11 +1,12 @@
 import 'server-only'
-import { and, eq, getTableColumns } from 'drizzle-orm'
+import { and, eq, getTableColumns, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { adminDb } from '@/db/server'
-import { bookingPages as bookingPagesTable } from '@/db/schema'
+import { bookingPageHosts, bookingPages as bookingPagesTable } from '@/db/schema'
 import { upgradeMessage } from '@/lib/billing/plans'
 import { pagesInTheWay, workspacePlan, type ActivePage } from '@/lib/billing/server'
 import { MAX_PLACES, MIN_PLACES } from '@/lib/booking/group'
+import { MAX_IN_TEAMS, MAX_POOLS, MAX_TOGETHER, justOne, splitHosts, type ChosenHosts } from '@/lib/booking/hosting'
 import { addsLengths, lengthOptions, lengthsSchema, type LengthOption } from '@/lib/booking/lengths'
 import { makesOwnLink } from '@/lib/booking/meeting'
 import { parseDollars } from '@/lib/booking/policy'
@@ -92,9 +93,6 @@ function readLengths(raw: string): unknown {
   }
 }
 
-/** Every one of their calendars is checked for each guest who looks. */
-const MAX_TOGETHER = 10
-
 type Read = z.infer<typeof bookingPageSchema> & z.infer<typeof extraSchema> & { askNotes: boolean; allowOthers: boolean; needsApproval: boolean; unlisted: boolean }
 
 /** What to save. Whether it's on, and who hosts, are decided apart from these. */
@@ -130,34 +128,73 @@ const names = getTableColumns(bookingPagesTable)
 /** The same, for Supabase, which goes by the names in the database. */
 export const columns = (d: Read) => Object.fromEntries(Object.entries(settings(d)).map(([k, v]) => [names[k as keyof typeof names].name, v]))
 
+const hostSchema = z.object({
+  id: z.uuid(),
+  pool: z.number().int().min(1).max(MAX_POOLS).nullable(),
+  priority: z.number().int().min(-1).max(1),
+  hours: weeklyHoursSchema.min(1, 'choose at least one day').nullable(),
+  locationType: bookingPageSchema.shape.locationType.nullable(),
+  locationDetail: bookingPageSchema.shape.locationDetail,
+})
+
 /**
- * Who takes the page's calls (D-061). Owners and administrators choose one coach, a group ("shared"), or
- * several people together ("everyone", D-095); everyone else always hosts their own pages, and `null` means "leave the host as it is".
+ * Who takes the page's calls (D-061), and what each has of their own there (D-150). Owners and administrators choose one
+ * person, a group ("shared"), or several people together ("everyone", D-095); everyone else always hosts their own
+ * pages, and no `host` means "leave it as it is". `guestsChoose` is off where
+ * guests can't choose who they meet: at group events, and on client links.
  */
-export async function readHosts(formData: FormData, isManager: boolean, businessId: string): Promise<{ values: Record<string, string>; error?: string; host?: { id: string | null; pool: string[]; everyone: boolean } }> {
+export async function readHosts(formData: FormData, isManager: boolean, businessId: string, { guestsChoose }: { guestsChoose: boolean }): Promise<{ values: Record<string, string>; error?: string; host?: ChosenHosts }> {
   const asked = formData.get('hostMode')
   const mode = asked === 'shared' || asked === 'everyone' ? asked : 'one'
   const hostId = String(formData.get('hostMembershipId') ?? '')
-  const pool = formData.getAll('poolHost').map(String)
-  const values = { hostMode: mode, hostMembershipId: hostId, poolHost: pool.join(',') }
+  const values = { hostMode: mode, hostMembershipId: hostId }
   if (!isManager || !formData.has('hostMode')) return { values }
-  const allowed = new Set((await coachOptions(businessId)).map((c) => c.id))
-  if (mode === 'one') {
-    if (!allowed.has(hostId)) return { values, error: 'Choose who hosts.' }
-    return { values, host: { id: hostId, pool: [], everyone: false } }
+  const nameOf = new Map((await coachOptions(businessId)).map((c) => [c.id, c.name]))
+  if (mode === 'one') return nameOf.has(hostId) ? { values, host: justOne(hostId) } : { values, error: 'Choose who hosts.' }
+
+  const together = mode === 'everyone'
+  let sent: unknown[] = []
+  try {
+    sent = z.array(z.unknown()).parse(JSON.parse(String(formData.get('hosts') ?? '')))
+  } catch {
+    // Then nobody is chosen.
   }
-  const chosen = [...new Set(pool)].filter((id) => allowed.has(id))
-  if (chosen.length === 0) return { values, error: 'Choose at least one person for the group.' }
-  if (mode === 'everyone' && (chosen.length < 2 || chosen.length > MAX_TOGETHER)) return { values, error: `Choose 2 to ${MAX_TOGETHER} people to host together.` }
-  return { values, host: { id: null, pool: chosen, everyone: mode === 'everyone' } }
+  const people: ChosenHosts['people'] = []
+  for (const one of sent) {
+    const id = z.looseObject({ id: z.string() }).safeParse(one).data?.id
+    // Someone who has left since the form was opened.
+    if (!id || !nameOf.has(id) || people.some((p) => p.id === id)) continue
+    const read = hostSchema.safeParse(one)
+    if (!read.success) {
+      const [issue] = read.error.issues
+      return { values, error: `${nameOf.get(id)}: ${issue.message.charAt(0).toLowerCase()}${issue.message.slice(1)}.` }
+    }
+    const { pool, locationType, locationDetail, ...own } = read.data
+    if (!together && locationType === 'zoom' && !isZoomConfigured) return { values, error: 'Zoom isn’t available yet. Choose another place.' }
+    if (!together && locationType === 'google_meet' && !isGoogleCalendarConfigured) return { values, error: 'Google Meet isn’t available yet. Choose another place.' }
+    // Pools are for hosting together, where everyone is in one place.
+    people.push({ ...own, pool: together ? pool : null, locationType: together ? null : locationType, locationDetail: together || !locationType || makesOwnLink(locationType) ? null : locationDetail || null })
+  }
+  if (people.length === 0) return { values, error: 'Choose at least one person for the group.' }
+  if (together) {
+    const { always, pools } = splitHosts({ hostMembershipId: null, needsEveryone: true }, people.map((p) => ({ id: p.id, pool: p.pool ?? null })))
+    const size = always.length + pools.length
+    if (size < 2) return { values, error: pools.length ? 'Choose someone who’s always there too, or a second group. If you only need one person, choose “Whoever’s free from a group”.' : 'Choose at least 2 people to host together.' }
+    if (size > MAX_TOGETHER) return { values, error: `At most ${MAX_TOGETHER} people can host a booking together.` }
+    if (people.length > MAX_IN_TEAMS) return { values, error: `Choose at most ${MAX_IN_TEAMS} people.` }
+  }
+  return { values, host: { id: null, people, everyone: together, guestPicks: !together && guestsChoose && formData.get('guestPicks') === 'on' } }
 }
 
-/** Makes the page's group of coaches match `pool` (empty for a single-host page). */
-export async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pageId: string, businessId: string, pool: string[]) {
+/** Makes the page's group of hosts match `people` (empty for a single-host page). */
+export async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pageId: string, businessId: string, people: ChosenHosts['people']) {
   const { error } = await supabase.from('booking_page_hosts').delete().eq('booking_page_id', pageId)
   if (error) return false
-  if (pool.length === 0) return true
-  const { error: insertError } = await supabase.from('booking_page_hosts').insert(pool.map((membership_id) => ({ booking_page_id: pageId, membership_id, business_id: businessId })))
+  if (people.length === 0) return true
+  const { error: insertError } = await supabase.from('booking_page_hosts').insert(people.map((p) => ({
+    booking_page_id: pageId, business_id: businessId, membership_id: p.id,
+    pool: p.pool ?? null, priority: p.priority ?? 0, hours: p.hours ?? null, location_type: p.locationType ?? null, location_detail: p.locationDetail ?? null,
+  })))
   return !insertError
 }
 
@@ -167,7 +204,7 @@ export async function saveHosts(supabase: Awaited<ReturnType<typeof createClient
  * keeps working as it is. Turning on one that exists already can turn another off (`swap`, D-130); a new one
  * is made turned off instead.
  */
-export async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
+export async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string }, pageId?: string, host?: ChosenHosts): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
   const { limits, personal } = await workspacePlan(businessId)
   if (limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
@@ -178,6 +215,11 @@ export async function planErrors({ business: { id: businessId }, membership }: W
   const had = before ? lengthOptions(before) : []
   if (!limits.severalLengths && addsLengths(had, d.lengths)) errors.lengths = upgradeMessage('severalLengths', personal)
   if (!limits.zoom && d.locationType === 'zoom' && before?.locationType !== 'zoom') errors.locationType = upgradeMessage('zoom', personal)
+  const onZoom = limits.zoom ? [] : (host?.people ?? []).filter((p) => p.locationType === 'zoom').map((p) => p.id)
+  if (onZoom.length) {
+    const had = pageId ? await adminDb().select({ id: bookingPageHosts.membershipId }).from(bookingPageHosts).where(and(eq(bookingPageHosts.bookingPageId, pageId), eq(bookingPageHosts.locationType, 'zoom'), inArray(bookingPageHosts.membershipId, onZoom))) : []
+    if (had.length < onZoom.length) errors.host = upgradeMessage('zoom', personal)
+  }
   // Nothing is sent on the free plan, so a copy can keep what it had.
   if (!limits.reminders && d.reminders && (remindersToSave(d.reminders)?.join() !== before?.reminders?.join() || d.reminderNote !== (before?.reminderNote ?? ''))) errors.reminders = upgradeMessage('reminders', personal)
   const inTheWay = d.active && !before?.active ? await pagesInTheWay(businessId, pageId) : null

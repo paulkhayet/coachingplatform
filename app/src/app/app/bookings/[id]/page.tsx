@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { AnswerRequest } from '@/components/booking/answer-request'
 import { Dots } from '@/components/booking/booking-list'
 import { WhenRow } from '@/components/booking/when-row'
+import { LinkLine } from '@/components/ui/link-pending'
 import { PageHeader } from '@/components/ui/page-header'
 import type { BookingAnswer, BookingStatus } from '@/db/schema'
 import { clientLink } from '@/lib/booking/client-links'
@@ -22,15 +23,16 @@ import { formatCents, guestCanChange } from '@/lib/booking/policy'
 import { formatAnswer } from '@/lib/booking/questions'
 import { timeRange } from '@/lib/booking/when'
 import { LOCATION_TYPES } from '@/lib/booking/schemas'
-import { manageUrl, timesToMoveTo } from '@/lib/booking/server'
+import { ANYONE_ELSE, manageUrl, otherHosts, timesToMoveTo } from '@/lib/booking/server'
 import { leftText } from '@/lib/booking/sessions-left'
-import { canChangeBooking } from '@/lib/roles'
+import { canAssignHosts, canChangeBooking } from '@/lib/roles'
 import { createClient } from '@/lib/supabase/server'
 import { isTimeZone } from '@/lib/time-zones'
 import { requireWorkspace } from '@/lib/workspace'
 import { acceptAsHost, cancelAsHost, declineAsHost, moveAsHost } from '../actions'
 import { CancelForm } from './cancel-form'
 import { ActionRow } from '@/components/ui/action-row'
+import { choiceClass, Choices } from '../new/choices'
 import { MoveForm } from './move-form'
 
 export const metadata: Metadata = { title: 'Booking' }
@@ -89,9 +91,9 @@ function Detail({ label, wide, children }: { label: string; wide?: boolean; chil
 }
 
 /** One booking (D-082). */
-export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string; move?: string }> }) {
+export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: string; move?: string; to?: string }> }) {
   const { user, business, workspaces } = await requireWorkspace()
-  const [{ id }, { done, move }] = await Promise.all([params, searchParams])
+  const [{ id }, { done, move, to: wanted }] = await Promise.all([params, searchParams])
   if (!z.uuid().safeParse(id).success) notFound()
   const supabase = await createClient()
   // Row-level security decides who can see it: people in its business. Sessions from the old coaching tools have no page (D-136).
@@ -154,7 +156,13 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   // Moving checks the host's calendar, so it only happens once someone asks.
   const canMove = upcoming && canChange && Boolean(b.guest_email) && !b.session_id && guestCanChange(start, now)
   const moving = canMove && move === '1'
-  const times = moving ? await timesToMoveTo({ id: b.id, startsAt: start, endsAt: end, bookingPageId: b.booking_page_id, hostMembershipId: b.host_membership_id }, now) : null
+  // Owners and administrators can give it to someone else too (D-151).
+  const booking = { id: b.id, businessId: b.business_id, startsAt: start, endsAt: end, bookingPageId: b.booking_page_id, hostMembershipId: b.host_membership_id }
+  const inCharge = workspaces.some((w) => w.businessId === b.business_id && canAssignHosts(w.role))
+  const instead = canMove && inCharge && !personal ? await otherHosts(booking) : []
+  const inTurn = instead.filter((p) => p.inTurn)
+  const to = wanted === ANYONE_ELSE && inTurn.length > 1 ? wanted : instead.find((p) => p.id === wanted)?.id
+  const times = moving ? await timesToMoveTo(booking, now, undefined, to) : null
   const back = `/app/bookings${cancelled || ranOut ? '?tab=cancelled' : past ? '?tab=past' : ''}`
   const firstName = b.guest_name.split(' ')[0]
 
@@ -179,6 +187,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       {done === 'accepted' && (upcoming || unpaid) && <Alert variant="success"><AlertDescription>{upcoming ? `You accepted this, and we’ve emailed ${b.guest_name} the confirmation.` : `You accepted this, and we’ve emailed ${b.guest_name} a link to pay ${price}.`}</AlertDescription></Alert>}
       {done === 'declined' && cancelled && <Alert variant="success"><AlertDescription>You declined this, and we’ve emailed {b.guest_name}. The time is free again.</AlertDescription></Alert>}
       {done === 'moved' && upcoming && <Alert variant="success"><AlertDescription>This booking has a new time, and we’ve emailed {b.guest_name}.</AlertDescription></Alert>}
+      {done === 'given' && upcoming && <Alert variant="success"><AlertDescription>{hosts[0] === 'You' ? 'You’re' : `${hosts[0]} is`} hosting this now, and we’ve emailed {b.guest_name}.</AlertDescription></Alert>}
       {upcoming && b.meeting_error && <Alert variant="warning"><AlertDescription>{b.meeting_error}</AlertDescription></Alert>}
       {(upcoming || (cancelled && end > now)) && syncError && <Alert variant="warning"><AlertDescription>{syncError}</AlertDescription></Alert>}
 
@@ -280,17 +289,26 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               ? (
                 <div className="grid grid-cols-1 gap-4 px-5 py-5">
                   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                    <h2 className="font-semibold whitespace-nowrap">Pick a new time</h2>
-                    <Button asChild variant="ghost" size="sm" className="-mr-3"><Link href={`/app/bookings/${b.id}`} scroll={false}>Keep this one</Link></Button>
+                    <h2 className="font-semibold whitespace-nowrap">{instead.length ? 'Change the time or host' : 'Pick a new time'}</h2>
+                    <Button asChild variant="ghost" size="sm" className="-mr-3"><Link href={`/app/bookings/${b.id}`} scroll={false}>{instead.length ? 'Keep it as it is' : 'Keep this one'}</Link></Button>
                   </div>
+                  {instead.length > 0 && (
+                    <Choices label="Host">
+                      {[
+                        { id: undefined, label: hosts[0] === 'You' ? 'You' : hosts[0] },
+                        ...(inTurn.length > 1 ? [{ id: ANYONE_ELSE, label: 'Whoever else is free' }] : []),
+                        ...instead.map((p) => ({ id: p.id, label: p.name })),
+                      ].map((o) => <Link key={o.id ?? 'now'} href={`/app/bookings/${b.id}?move=1${o.id ? `&to=${o.id}` : ''}`} scroll={false} prefetch={false} aria-current={o.id === to ? 'true' : undefined} className={choiceClass(o.id === to)}>{o.label}<LinkLine /></Link>)}
+                    </Choices>
+                  )}
                   {times.starts.length > 0
-                    ? <MoveForm starts={times.starts.map((s) => s.toISOString())} tz={b.business.timezone} guestName={firstName} guestZone={isTimeZone(b.guest_timezone) ? b.guest_timezone : null} action={moveAsHost.bind(null, b.id)} />
+                    ? <MoveForm key={to ?? ''} to={to} now={start.toISOString()} starts={times.starts.map((s) => s.toISOString())} tz={b.business.timezone} guestName={firstName} guestZone={isTimeZone(b.guest_timezone) ? b.guest_timezone : null} action={moveAsHost.bind(null, b.id)} />
                     : <p className="text-sm">{times.calendarUnavailable ? 'Google Calendar can’t be checked right now, so we can’t show free times. Try again in a few minutes.' : 'No free times in the next 60 days.'}</p>}
                 </div>
               )
               : (
-                <ActionRow title="Move it" action={<Button asChild variant="outline" size="sm"><Link href={`/app/bookings/${b.id}?move=1`} scroll={false}>Pick a new time</Link></Button>}>
-                  {b.needs_approval ? `Only you can, because you agreed to this time. We’ll email ${firstName}.` : `We’ll email ${firstName} the new time.`}
+                <ActionRow title={instead.length ? 'Move it or change the host' : 'Move it'} action={<Button asChild variant="outline" size="sm"><Link href={`/app/bookings/${b.id}?move=1`} scroll={false}>{instead.length ? 'Change it' : 'Pick a new time'}</Link></Button>}>
+                  {b.needs_approval ? `Only you can, because you agreed to this time. We’ll email ${firstName}.` : `We’ll email ${firstName} the new ${instead.length ? 'details' : 'time'}.`}
                 </ActionRow>
               ))}
             {canMove && guestLink && !moving && (

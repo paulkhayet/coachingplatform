@@ -7,9 +7,9 @@ import { z } from 'zod'
 import { adminDb } from '@/db/server'
 import { bookings } from '@/db/schema'
 import { ANSWERED, NO_PAYMENTS, NOTE_TOO_LONG, noteFrom } from '@/lib/booking/answers'
-import { acceptRequest, cancelBooking, closeRequest, rescheduleBooking } from '@/lib/booking/server'
+import { ANYONE_ELSE, acceptRequest, cancelBooking, closeRequest, rescheduleBooking } from '@/lib/booking/server'
 import { allow } from '@/lib/rate-limit'
-import { canChangeBooking } from '@/lib/roles'
+import { canAssignHosts, canChangeBooking } from '@/lib/roles'
 import { requireWorkspace } from '@/lib/workspace'
 
 export interface HostChangeState {
@@ -23,7 +23,7 @@ async function bookingToChange(id: string) {
   if (!z.uuid().safeParse(id).success) return null
   // Any of the people hosting it can (D-095), and for a guest's place, anyone hosting its group session (D-102).
   const rows = await adminDb().select({ businessId: bookings.businessId, hostUserId: bookings.hostUserId, endsAt: bookings.endsAt }).from(bookings).where(or(eq(bookings.id, id), eq(bookings.mainBookingId, id), eq(bookings.mainBookingId, sql`(select b.session_id from public.bookings b where b.id = ${id}::uuid)`)))
-  return rows.length ? { user, allowed: rows.some((b) => canChangeBooking(user, workspaces, b)), over: rows[0].endsAt <= new Date() } : null
+  return rows.length ? { user, allowed: rows.some((b) => canChangeBooking(user, workspaces, b)), inCharge: workspaces.some((w) => w.businessId === rows[0].businessId && canAssignHosts(w.role)), over: rows[0].endsAt <= new Date() } : null
 }
 
 const NOT_YOURS = 'Only its host, an owner or an administrator can answer this.'
@@ -70,7 +70,10 @@ export async function cancelAsHost(id: string, _prev: HostChangeState, formData:
   redirect(`/app/bookings/${id}?done=cancelled`)
 }
 
-/** The same people move a booking to another time the host is free (D-088). The guest is told, with the note. */
+/**
+ * The same people move a booking to another time the host is free (D-088). Owners and administrators can also give it to
+ * someone else (D-151). The guest is told, with the note.
+ */
 export async function moveAsHost(id: string, _prev: HostChangeState, formData: FormData): Promise<HostChangeState> {
   const note = noteFrom(formData)
   if (note.length > 500) return { message: NOTE_TOO_LONG, note }
@@ -79,8 +82,10 @@ export async function moveAsHost(id: string, _prev: HostChangeState, formData: F
   const b = await bookingToChange(id)
   if (!b) return { message: 'This booking can’t be moved any more.', note }
   if (!b.allowed) return { message: 'Only its host, an owner or an administrator can move this.', note }
+  const to = z.union([z.literal(ANYONE_ELSE), z.uuid()]).optional().safeParse(formData.get('to') || undefined)
+  if (!to.success || (to.data && !b.inCharge)) return { message: 'Only an owner or an administrator can change who hosts this.', note }
   if (!(await allow('hostMovesPerBooking', id))) return { message: 'This booking has been moved a lot today. Please try again tomorrow.', note }
-  const result = await rescheduleBooking(id, new Date(start.data), new Date(), { userId: b.user.id, note })
+  const result = await rescheduleBooking(id, new Date(start.data), new Date(), { userId: b.user.id, note, to: to.data })
   if (!result.ok) {
     return {
       note,
@@ -88,5 +93,5 @@ export async function moveAsHost(id: string, _prev: HostChangeState, formData: F
     }
   }
   revalidatePath('/app/bookings')
-  redirect(`/app/bookings/${id}?done=moved`)
+  redirect(`/app/bookings/${id}?done=${to.data ? 'given' : 'moved'}`)
 }
