@@ -25,7 +25,6 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: as
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/workspace', async (original) => ({ ...(await original<object>()), requireWorkspace: outside.signedIn }))
-vi.mock('@/app/app/booking-pages/hosts', async (original) => ({ ...(await original<object>()), coachOptions: async () => [{ id: '11111111-1111-4111-8111-111111111111', name: 'Ann' }, { id: '22222222-2222-4222-8222-222222222222', name: 'Ben' }, { id: '33333333-3333-4333-8333-333333333333', name: 'Cat' }] }))
 
 describe.skipIf(!DB_URL)('who hosts', () => {
   let sql: postgres.Sql
@@ -409,7 +408,7 @@ describe.skipIf(!DB_URL)('who hosts', () => {
     const readForm = (mode: string, hosts: object[], over: Record<string, string> = {}, guestsChoose = true) => {
       const f = new FormData()
       for (const [k, v] of Object.entries({ hostMode: mode, hosts: JSON.stringify(hosts), ...over })) f.set(k, v)
-      return readHosts(f, true, biz, { guestsChoose })
+      return readHosts(f, [{ id: A, name: 'Ann' }, { id: B, name: 'Ben' }, { id: C, name: 'Cat' }], { guestsChoose })
     }
 
     it('keeps what each has of their own', async () => {

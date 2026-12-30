@@ -23,7 +23,8 @@ import { freeTimes, upcomingByMember } from '@/lib/booking/server'
 import { timeRange } from '@/lib/booking/when'
 import { zonedParts, zonedTime } from '@/lib/slots'
 import { TO_DO, setupLeft, type ToDo } from '@/lib/team/setup'
-import { InvitationActions, InviteForm, LeaveBusiness, RemoveMemberButton } from './forms'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { ChangeRole, InvitationActions, InviteForm, LeaveBusiness, RemoveMemberButton } from './forms'
 import { coachOptions } from '../booking-pages/hosts'
 
 export const metadata: Metadata = { title: 'Team' }
@@ -32,10 +33,10 @@ export const maxDuration = 300
 
 type Row = { id: string; user_id: string; role: MemberRole; status: string; title: string | null; coaches: boolean }
 
-export default async function TeamPage() {
+export default async function TeamPage({ searchParams }: { searchParams: Promise<{ handed?: string }> }) {
   const { business, user, membership } = await requireWorkspace()
   if (business.kind === 'personal') notFound()
-  const plan = await workspacePlan(business.id)
+  const [plan, { handed }] = await Promise.all([workspacePlan(business.id), searchParams])
   const isOwner = canManageTeam(membership.role)
   const supabase = await createClient()
   // Row-level security limits both queries to this business and its members.
@@ -63,12 +64,14 @@ export default async function TeamPage() {
       <PageHeader title="Team">
         Everyone with access to {business.name}.{isOwner ? ' Anyone you invite who already uses schedulefa.st keeps one account for everything.' : ''}
       </PageHeader>
+      {handed && !isOwner && <Alert variant="success"><AlertDescription>{business.name} has a new owner, and you’re an administrator now.</AlertDescription></Alert>}
       <section className="grid grid-cols-1 gap-2" aria-labelledby="people">
         <h2 id="people" className="text-sm font-semibold">{members.length} {members.length === 1 ? 'member' : 'members'}{held > 0 && <span className="text-muted-foreground font-normal">, {held} invited</span>}{left.size > 0 && <span className="text-muted-foreground font-normal">, {left.size} not set up yet</span>}</h2>
         <ul className="bg-card divide-y rounded-xl border shadow-xs">
           {members.map((m) => {
             const p = byId.get(m.user_id)
             const name = p?.full_name ?? p?.email ?? 'Unknown'
+            const runs = m.role === 'coach' ? groups.filter((g) => g.leads.includes(m.id)) : []
             return (
               <li key={m.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5 sm:px-5">
                 <div className="flex min-w-0 flex-1 basis-40 items-center gap-3">
@@ -76,11 +79,12 @@ export default async function TeamPage() {
                   <div className="min-w-0 text-sm">
                     <p className="font-medium break-words">{name}{m.user_id === user.id && <span className="text-muted-foreground font-normal"> (you)</span>}</p>
                     <p className="text-muted-foreground truncate">{p?.email}</p>
-                    <Dots>{[roleLabel[m.role], m.title?.toLowerCase() !== roleLabel[m.role].toLowerCase() && m.title, m.role !== 'coach' && m.coaches && 'Takes calls too', ...groups.filter((g) => g.people.includes(m.id)).map((g) => g.name)]}</Dots>
+                    <Dots>{[m.role === 'coach' && runs.length ? `Group administrator for ${names.format(runs.map((g) => g.name))}` : roleLabel[m.role], m.title?.toLowerCase() !== roleLabel[m.role].toLowerCase() && m.title, m.role !== 'coach' && m.coaches && 'Takes calls too', ...groups.filter((g) => g.people.includes(m.id) && !runs.includes(g)).map((g) => g.name)]}</Dots>
                     {left.has(m.id) && <p className="mt-1 flex items-start gap-1.5"><CircleAlert aria-hidden="true" className="text-warning mt-0.5 size-4 shrink-0" /> <span>Still to do: {left.get(m.id)!.map((t) => TO_DO[t]).join(' and ')}</span></p>}
                   </div>
                 </div>
                 {m.status !== 'active' && <Badge variant="outline" className="capitalize">{m.status}</Badge>}
+                {isOwner && m.role !== 'owner' && m.status === 'active' && <ChangeRole membershipId={m.id} name={name} businessName={business.name} role={m.role} />}
                 {isOwner && m.role !== 'owner' && m.user_id !== user.id && <RemoveMemberButton membershipId={m.id} name={name} businessName={business.name} active={m.status === 'active'} upcoming={upcoming.get(m.id) ?? 0} others={hosts.filter((h) => h.id !== m.id)} />}
               </li>
             )
@@ -111,7 +115,7 @@ export default async function TeamPage() {
               They get an email with a link to join. Their hours, calendar and other businesses stay theirs; you’ll see when they’re free for you.
             </CardDescription>
           </CardHeader>
-          <CardContent><InviteForm businessName={business.name} /></CardContent>
+          <CardContent><InviteForm /></CardContent>
           <CardFooter className="text-muted-foreground border-t pt-4 text-sm">
             <p>You’re using {active} of your {plan.seats} {plan.seats === 1 ? 'seat' : 'seats'}{held ? `, and ${held === 1 ? 'an invitation is' : `${held} invitations are`} holding ${held === 1 ? 'one' : held} more` : ''}. Guests never use one. If someone leaves, their seat is free for the next person. <Link href={PLAN_PATH} className="text-primary font-medium whitespace-nowrap hover:underline">Add seats</Link></p>
           </CardFooter>
@@ -160,6 +164,7 @@ function Groups({ groups, canAdd }: { groups: Group[]; canAdd: boolean }) {
   )
 }
 
+const names = new Intl.ListFormat('en-US')
 const DAYS = 7
 
 /** D-058: owners see when each coach is free for this business this week, without any details. */

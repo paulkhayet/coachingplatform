@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Field, TextField } from '@/components/ui/field'
 import { Label } from '@/components/ui/label'
 import { SaveRow } from '@/components/ui/save-row'
-import { cancelInvitation, inviteMember, leaveBusiness, removeMember, resendInvitation, type InviteState, type TeamState } from './actions'
+import { cancelInvitation, changeRole, inviteMember, leaveBusiness, removeMember, resendInvitation, type InviteState, type TeamState } from './actions'
 
 /** Remove a member, with a confirm step to choose what happens to their upcoming bookings (D-094). */
 export function RemoveMemberButton({ membershipId, name, businessName, active, upcoming, others }: { membershipId: string; name: string; businessName: string; active: boolean; upcoming: number; others: { id: string; name: string }[] }) {
@@ -38,6 +38,43 @@ export function RemoveMemberButton({ membershipId, name, businessName, active, u
       <div className="flex gap-2">
         <Button type="submit" variant="destructive" size="sm" disabled={pending}>{pending ? 'Removing…' : 'Remove'}</Button>
         <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(false)}>Keep</Button>
+      </div>
+    </form>
+  )
+}
+
+const ROLES = {
+  coach: 'Member: takes calls and sets up their own event types',
+  admin: 'Administrator: runs event types, bookings and groups',
+  owner: 'Owner: runs everything, instead of you',
+}
+
+/** What someone can do here, or handing the business over to them (D-154). */
+export function ChangeRole({ membershipId, name, businessName, role }: { membershipId: string; name: string; businessName: string; role: 'coach' | 'admin' }) {
+  const [state, action, pending] = useActionState<TeamState, FormData>(changeRole, {})
+  const [open, setOpen] = useState(false)
+  const [picked, setPicked] = useState<keyof typeof ROLES>(role)
+  const [seen, setSeen] = useState(state)
+  if (seen !== state) {
+    setSeen(state)
+    if (state.ok) setOpen(false)
+  }
+  if (!open) return <Button type="button" variant="ghost" size="sm" onClick={() => { setPicked(role); setOpen(true) }} aria-label={`Change ${name}’s role`}>Change role</Button>
+  return (
+    <form action={action} className="bg-muted/50 grid w-full gap-3 rounded-lg p-4">
+      <input type="hidden" name="membershipId" value={membershipId} />
+      <Field id={`role-${membershipId}`} label={`${name}’s role`}>
+        <NativeSelect id={`role-${membershipId}`} name="role" value={picked} onChange={(e) => setPicked(e.target.value as keyof typeof ROLES)}>
+          {Object.entries(ROLES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </NativeSelect>
+      </Field>
+      {picked === 'owner'
+        ? <p className="text-sm">Hand {businessName} over to {name}? They’ll look after its plan, settings and team, and you become an administrator. Only {name} can change that back. Bookings and event types stay as they are, and payments still go to the Stripe account that’s connected.</p>
+        : <p className="text-muted-foreground text-xs">To have someone run just one group, open the group and make them its administrator.</p>}
+      {state.message && !state.ok && <p role="alert" className="text-destructive text-xs">{state.message}</p>}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" variant={picked === 'owner' ? 'destructive' : 'default'} disabled={pending || picked === role}>{pending ? 'Saving…' : picked === 'owner' ? `Make ${name} the owner` : 'Save'}</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>Cancel</Button>
       </div>
     </form>
   )
@@ -78,7 +115,7 @@ function InviteLink({ url, emailed }: { url: string; emailed?: boolean }) {
   )
 }
 
-export function InviteForm({ businessName }: { businessName: string }) {
+export function InviteForm() {
   const [state, action, pending] = useActionState<InviteState, FormData>(inviteMember, {})
   const [role, setRole] = useState(state.values?.role ?? 'coach')
   // A successful invite clears the form for the next one.
@@ -92,8 +129,8 @@ export function InviteForm({ businessName }: { businessName: string }) {
       </div>
       <Field id="invite-role" label="Role">
         <NativeSelect id="invite-role" name="role" value={role} onChange={(e) => setRole(e.target.value)}>
-          <option value="coach">Member: takes calls, sees their own bookings</option>
-          <option value="admin">Administrator: runs bookings for {businessName}</option>
+          <option value="coach">{ROLES.coach}</option>
+          <option value="admin">{ROLES.admin}</option>
         </NativeSelect>
       </Field>
       {role === 'admin' && <Choice name="coaches" defaultChecked={v.coaches === 'on'}>Also takes calls</Choice>}

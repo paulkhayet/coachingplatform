@@ -635,6 +635,8 @@ export const teamGroupMembers = pgTable('team_group_members', {
   groupId: uuid('group_id').notNull(),
   membershipId: uuid('membership_id').notNull(),
   businessId: uuid('business_id').notNull(),
+  /** Runs the group (D-154): its people, page and event types. Owners and administrators do that anyway. */
+  lead: boolean('lead').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   primaryKey({ columns: [t.groupId, t.membershipId] }),

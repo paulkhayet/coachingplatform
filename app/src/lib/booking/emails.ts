@@ -298,6 +298,24 @@ export function teamInviteEmail(d: { businessName: string; logoUrl?: string | nu
   }
 }
 
+/** Someone has been given a business to run (D-154). */
+export function newOwnerEmail(d: { businessName: string; logoUrl?: string | null; formerOwner: string; url: string }): EmailMessage {
+  return {
+    subject: `You’re now the owner of ${d.businessName}`,
+    ...render(
+      `${d.businessName} is yours to run`,
+      [
+        `${d.formerOwner} made you the owner of ${d.businessName} on schedulefa.st. You now look after its plan, its settings and who’s on the team, and ${d.formerOwner} is an administrator.`,
+        'Event types and bookings stay as they were. If the business takes payments, they still go to the Stripe account that’s connected, so check it’s the right one in Settings → Integrations.',
+      ],
+      [['Business', d.businessName], ['Role', 'Owner']],
+      { label: 'Open your team', url: d.url },
+      `If you weren’t expecting this, reply to ask ${d.formerOwner}.`,
+      { name: d.businessName, logoUrl: d.logoUrl },
+    ),
+  }
+}
+
 /** D-067: a sales enquiry from the public contact form, sent to the schedulefa.st team. */
 export function contactRequestEmail(d: { name: string; email: string; organization: string; teamSize: string; message: string | null; plan: string | null }): EmailMessage {
   // Only people asking about a team say where they're from (D-084).

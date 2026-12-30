@@ -23,7 +23,7 @@ export default async function NewGroupPage() {
     <div className="grid max-w-2xl grid-cols-1 gap-6">
       <PageHeader title="New group" back={{ href: '/app/team', label: 'Team' }}>Sort people by what they do or where they are. Each group gets a booking page of its own.</PageHeader>
       {plan === 'team'
-        ? <GroupForm action={createGroup} defaults={{ name: '', slug: '', about: '', people: [], types: [] }} businessSlug={business.slug} people={people} types={types} label="Create group" />
+        ? <GroupForm action={createGroup} defaults={{ name: '', slug: '', about: '', people: [], leads: [], types: [] }} businessSlug={business.slug} people={people} types={types} label="Create group" manages />
         : <UpgradeNotice title="Groups come with Team" owner={membership.role === 'owner'}>{formatCents(TEAM.first.cents)} for the first person and {formatCents(TEAM.extra.cents)} for each one after, once.</UpgradeNotice>}
     </div>
   )

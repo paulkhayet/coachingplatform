@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Choice } from '@/components/ui/choice'
-import { Field, TextField } from '@/components/ui/field'
+import { Field, Hint, TextField } from '@/components/ui/field'
 import { SaveRow } from '@/components/ui/save-row'
 import { Textarea } from '@/components/ui/textarea'
 import { bookingPath } from '@/lib/booking/links'
@@ -18,22 +18,28 @@ export interface GroupDefaults {
   slug: string
   about: string
   people: string[]
+  /** Which of them run it (D-154). */
+  leads: string[]
   types: string[]
 }
 
-/** A group's name, page, people and event types (D-152). */
-export function GroupForm({ action, defaults, businessSlug, people, types, label }: {
+/** A group's name, page, people and event types (D-152). Whoever only runs the group chooses its people, but not who else runs it. */
+export function GroupForm({ action, defaults, businessSlug, people, types, label, manages }: {
   action: (prev: GroupState, formData: FormData) => Promise<GroupState>
   defaults: GroupDefaults
   businessSlug: string
-  people: { id: string; name: string; note?: string }[]
+  /** `runsAnyway`: an owner or administrator of the business. */
+  people: { id: string; name: string; runsAnyway: boolean }[]
   types: { id: string; title: string; note?: string }[]
   label: string
+  /** They run the business, not just this group. */
+  manages: boolean
 }) {
   const [state, formAction, pending] = useActionState<GroupState, FormData>(action, {})
   const [name, setName] = useState(defaults.name)
   const [slug, setSlug] = useState(defaults.slug)
   const [slugEdited, setSlugEdited] = useState(Boolean(defaults.slug))
+  const [inIt, setInIt] = useState<ReadonlySet<string>>(new Set(defaults.people))
   const shownSlug = slugEdited ? slug : pageSlugify(name)
   const e = state.errors ?? {}
   return (
@@ -56,11 +62,23 @@ export function GroupForm({ action, defaults, businessSlug, people, types, label
           <CardTitle>People</CardTitle>
           <CardDescription>Someone can be in several groups.</CardDescription>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {people.map((p) => <Choice key={p.id} name="people" value={p.id} defaultChecked={defaults.people.includes(p.id)} hint={p.note}>{p.name}</Choice>)}
+        <CardContent className="grid grid-cols-1 gap-3">
+          <ul className="grid grid-cols-1 gap-3">
+            {people.map((p) => {
+              const runs = defaults.leads.includes(p.id)
+              return (
+                <li key={p.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+                  <Choice name="people" value={p.id} checked={inIt.has(p.id)} disabled={!manages && runs} hint={!manages && runs ? 'Runs this group' : undefined}
+                    onChange={(ev) => { const { checked } = ev.target; setInIt((now) => new Set(checked ? [...now, p.id] : [...now].filter((id) => id !== p.id))) }}>{p.name}</Choice>
+                  {manages && inIt.has(p.id) && !p.runsAnyway && <Choice name="leads" value={p.id} defaultChecked={runs} className="max-sm:ml-6.5">Group administrator</Choice>}
+                </li>
+              )
+            })}
+          </ul>
+          {manages && <Hint>Group administrators run just this group: its people, its page and its event types. They can’t invite anyone, or change anything else.</Hint>}
         </CardContent>
       </Card>
-      <Card>
+      {manages && <Card>
         <CardHeader>
           <CardTitle>Event types</CardTitle>
           <CardDescription>These are listed on the group’s page, and in Analytics for the group. Each one can be in one group.</CardDescription>
@@ -69,7 +87,7 @@ export function GroupForm({ action, defaults, businessSlug, people, types, label
           {types.length ? types.map((t) => <Choice key={t.id} name="types" value={t.id} defaultChecked={defaults.types.includes(t.id)} hint={t.note}>{t.title}</Choice>)
             : <p className="text-muted-foreground text-sm">There are no event types yet. You can put one in this group when you make it.</p>}
         </CardContent>
-      </Card>
+      </Card>}
       <SaveRow state={state} pending={pending} label={label} />
     </form>
   )

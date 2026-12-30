@@ -19,7 +19,7 @@ import type { createClient } from '@/lib/supabase/server'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import type { Workspace } from '@/lib/workspace'
 import { isZoomConfigured } from '@/lib/zoom/server'
-import { coachOptions, swapsWith } from './hosts'
+import { swapsWith, type CoachOption } from './hosts'
 
 // Reads the event type form and gets it ready to save, for event types and for client links, which have the same
 // settings (D-138).
@@ -138,18 +138,18 @@ const hostSchema = z.object({
 })
 
 /**
- * Who takes the page's calls (D-061), and what each has of their own there (D-150). Owners and administrators choose one
- * person, a group ("shared"), or several people together ("everyone", D-095); everyone else always hosts their own
- * pages, and no `host` means "leave it as it is". `guestsChoose` is off where
+ * Who takes the page's calls (D-061), and what each has of their own there (D-150). Someone who can choose from `options`
+ * (see typeAccess) picks one person, a group ("shared"), or several people together ("everyone", D-095). Everyone else always
+ * hosts their own pages, and no `host` means "leave it as it is". `guestsChoose` is off where
  * guests can't choose who they meet: at group events, and on client links.
  */
-export async function readHosts(formData: FormData, isManager: boolean, businessId: string, { guestsChoose }: { guestsChoose: boolean }): Promise<{ values: Record<string, string>; error?: string; host?: ChosenHosts }> {
+export async function readHosts(formData: FormData, options: CoachOption[] | null, { guestsChoose }: { guestsChoose: boolean }): Promise<{ values: Record<string, string>; error?: string; host?: ChosenHosts }> {
   const asked = formData.get('hostMode')
   const mode = asked === 'shared' || asked === 'everyone' ? asked : 'one'
   const hostId = String(formData.get('hostMembershipId') ?? '')
   const values = { hostMode: mode, hostMembershipId: hostId }
-  if (!isManager || !formData.has('hostMode')) return { values }
-  const nameOf = new Map((await coachOptions(businessId)).map((c) => [c.id, c.name]))
+  if (!options || !formData.has('hostMode')) return { values }
+  const nameOf = new Map(options.map((c) => [c.id, c.name]))
   if (mode === 'one') return nameOf.has(hostId) ? { values, host: justOne(hostId) } : { values, error: 'Choose who hosts.' }
 
   const together = mode === 'everyone'
@@ -186,16 +186,12 @@ export async function readHosts(formData: FormData, isManager: boolean, business
   return { values, host: { id: null, people, everyone: together, guestPicks: !together && guestsChoose && formData.get('guestPicks') === 'on' } }
 }
 
-/** Makes the page's group of hosts match `people` (empty for a single-host page). */
-export async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pageId: string, businessId: string, people: ChosenHosts['people']) {
-  const { error } = await supabase.from('booking_page_hosts').delete().eq('booking_page_id', pageId)
-  if (error) return false
-  if (people.length === 0) return true
-  const { error: insertError } = await supabase.from('booking_page_hosts').insert(people.map((p) => ({
-    booking_page_id: pageId, business_id: businessId, membership_id: p.id,
-    pool: p.pool ?? null, priority: p.priority ?? 0, hours: p.hours ?? null, location_type: p.locationType ?? null, location_detail: p.locationDetail ?? null,
-  })))
-  return !insertError
+/** Makes the page's group of hosts match `people` (empty for a single-host page), all at once or not at all. */
+export async function saveHosts(supabase: Awaited<ReturnType<typeof createClient>>, pageId: string, people: ChosenHosts['people']) {
+  const { error } = await supabase.rpc('set_event_type_hosts', { p_booking_page_id: pageId, p_hosts: people.map((p) => ({
+    membership_id: p.id, pool: p.pool ?? null, priority: p.priority ?? 0, hours: p.hours ?? null, location_type: p.locationType ?? null, location_detail: p.locationDetail ?? null,
+  })) })
+  return !error
 }
 
 /**

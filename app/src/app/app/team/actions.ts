@@ -3,7 +3,7 @@
 import { cookies } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { adminDb } from '@/db/server'
 import { invitations, memberships } from '@/db/schema'
@@ -12,6 +12,12 @@ import { BUSINESS_COOKIE, requireWorkspace } from '@/lib/workspace'
 import { canManageTeam } from '@/lib/roles'
 import { releaseMember } from '@/lib/booking/server'
 import { coachOptions } from '../booking-pages/hosts'
+import { newOwnerEmail } from '@/lib/booking/emails'
+import { sendEmail } from '@/lib/email/server'
+import { siteUrl } from '@/lib/env'
+import { signedInRecently } from '@/lib/recent-sign-in'
+import { emailLogoUrl } from '@/lib/sender-mark'
+import { handOver } from '@/lib/team/ownership'
 import { sendInvitation, type InviteRole } from '@/lib/team/invitations'
 import { checkCanInvite } from '@/lib/billing/server'
 
@@ -55,15 +61,42 @@ export async function removeMember(_prev: TeamState, formData: FormData): Promis
   return { ok: true, message: ['Removed.', ...given, ...(cancelled ? [`${bookings(cancelled)} ${cancelled === 1 ? 'was' : 'were'} cancelled${takers.length ? ' because nobody you chose was free' : ''}.`] : []), ...(withoutThem ? [`${bookings(withoutThem)} they hosted with others ${withoutThem === 1 ? 'goes' : 'go'} ahead without them.`] : []), ...(given.length || cancelled || withoutThem ? ['The guests have been told.'] : [])].join(' ') }
 }
 
-/** A member leaves this business. Owners can't leave (ownership transfer isn't available yet). */
+const roleSchema = z.object({ membershipId: z.uuid(), role: z.enum(['coach', 'admin', 'owner']) })
+
+/** The owner changes what someone can do, without removing them, or makes them the owner instead (D-154). */
+export async function changeRole(_prev: TeamState, formData: FormData): Promise<TeamState> {
+  const { user, membership, business } = await requireWorkspace()
+  if (!canManageTeam(membership.role)) return { message: 'Only the owner can change roles.' }
+  const parsed = roleSchema.safeParse({ membershipId: formData.get('membershipId'), role: formData.get('role') })
+  if (!parsed.success || parsed.data.membershipId === membership.id) return { message: 'You can’t change that person’s role.' }
+  const { membershipId, role } = parsed.data
+  const supabase = await createClient()
+  if (role !== 'owner') {
+    // The owner's own Supabase client: row-level security also refuses changing owners or yourself. Members always take calls.
+    const { data, error } = await supabase.from('memberships').update({ role, financial: false, ...(role === 'coach' ? { coaches: true } : {}) })
+      .eq('id', membershipId).eq('business_id', business.id).eq('status', 'active').neq('role', 'owner').select('id')
+    if (error || !data.length) return { message: 'We couldn’t change that. Try again in a moment.' }
+    revalidatePath('/app', 'layout')
+    return { ok: true, message: 'Role changed.' }
+  }
+  const { data } = await supabase.auth.getClaims()
+  if (!signedInRecently(data?.claims.amr)) return { message: 'To make sure it’s you, sign out and in again first. Then you have an hour to do this.' }
+  const done = await handOver({ businessId: business.id, from: membership.id, to: membershipId })
+  if (!done) return { message: 'We couldn’t hand it over. Reload the page, then try again.' }
+  if (done.email) await sendEmail(done.email, newOwnerEmail({ businessName: business.name, logoUrl: business.logo_path ? emailLogoUrl(business.id, business.logo_path) : null, formerOwner: user.fullName, url: `${siteUrl}/app/team` }), { replyTo: user.email })
+  revalidatePath('/app', 'layout')
+  redirect('/app/team?handed=1')
+}
+
+/** A member leaves this business. An owner hands it over first (D-154). */
 export async function leaveBusiness(_prev: TeamState): Promise<TeamState> {
   const { membership, business } = await requireWorkspace()
-  if (membership.role === 'owner') return { message: 'Owners can’t leave their own business.' }
+  if (membership.role === 'owner') return { message: 'Make someone else the owner first.' }
   // Members can't change their own membership through the API, so the server does it after these checks.
   const [left] = await adminDb()
     .update(memberships)
     .set({ status: 'inactive' })
-    .where(and(eq(memberships.id, membership.id), eq(memberships.businessId, business.id), eq(memberships.status, 'active')))
+    .where(and(eq(memberships.id, membership.id), eq(memberships.businessId, business.id), eq(memberships.status, 'active'), ne(memberships.role, 'owner')))
     .returning({ id: memberships.id })
   if (!left) return { message: 'We couldn’t do that. Try again in a moment.' }
   await releaseMember(membership.id)

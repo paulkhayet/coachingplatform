@@ -22,7 +22,7 @@ import { createClient } from '@/lib/supabase/server'
 import { cn } from '@/lib/utils'
 import { requireWorkspace } from '@/lib/workspace'
 import { canAssignHosts } from '@/lib/roles'
-import { groupsOf } from '../team/groups/data'
+import { typeAccess } from './access'
 import { hostLabels } from './hosts'
 import { SwappedOff } from './limit-text'
 import { EventTypeTabs } from './tabs'
@@ -104,8 +104,8 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const plan = await workspacePlan(business.id)
   const manager = canAssignHosts(membership.role)
   const supabase = await createClient()
-  const [groups, { data: all, error }, hostLabel, { archived: justArchived, swapped }] = await Promise.all([
-    personal ? [] : groupsOf(business.id),
+  const [access, { data: all, error }, hostLabel, { archived: justArchived, swapped }] = await Promise.all([
+    typeAccess({ business, membership }),
     supabase.from('booking_pages')
       .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval, unlisted, group_id')
       .eq('business_id', business.id)
@@ -121,7 +121,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   // Turning one on has just turned this one off (D-130).
   const justOff = on === 1 ? pages?.find((p) => p.id === swapped && !p.active) : undefined
   const archived = (all ?? []).filter((p) => p.archived_at).sort((a, b) => b.archived_at!.localeCompare(a.archived_at!))
-  const canEdit = (p: Row) => manager || p.host_membership_id === membership.id
+  const { canEdit } = access
   const putAway = archived.find((p) => p.id === justArchived)
 
   return (
@@ -141,7 +141,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       ) : (
         <ul className="bg-card @container divide-y overflow-hidden rounded-xl border shadow-xs">
           {pages.map((page) => (
-            <EventType key={page.id} page={page} group={groups.find((g) => g.id === page.group_id)?.name} host={personal ? null : hostLabel({ id: page.id, hostId: page.host_membership_id, together: page.needs_everyone })} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} othersOn={on} justOff={page.id === justOff?.id} />
+            <EventType key={page.id} page={page} group={access.groups.find((g) => g.id === page.group_id)?.name} host={personal ? null : hostLabel({ id: page.id, hostId: page.host_membership_id, together: page.needs_everyone })} publicPath={bookingPath(business.slug, page.slug)} canEdit={canEdit(page)} othersOn={on} justOff={page.id === justOff?.id} />
           ))}
         </ul>
       )}

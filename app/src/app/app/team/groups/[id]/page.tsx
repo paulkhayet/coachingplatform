@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ExternalLink } from 'lucide-react'
 import { CopyButton } from '@/components/copy-button'
@@ -26,7 +27,8 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
   const { people, types } = await groupChoices(business.id, groups, id)
   const path = bookingPath(business.slug, group.slug)
   const its = types.filter((t) => t.group === id)
-  const canEdit = canAssignHosts(membership.role)
+  const manages = canAssignHosts(membership.role)
+  const canEdit = manages || group.leads.includes(membership.id)
   return (
     <div className="grid max-w-2xl grid-cols-1 gap-6">
       <PageHeader title={group.name} back={{ href: '/app/team', label: 'Team' }} actions={
@@ -41,8 +43,9 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
       {partly && <Alert variant="warning"><AlertDescription>The group was made, but we couldn’t put everyone in it. Check who’s ticked, then save.</AlertDescription></Alert>}
       {canEdit ? (
         <>
-          <GroupForm key={`${group.slug} ${group.people.length} ${its.length}`} action={saveGroup.bind(null, id)} defaults={{ name: group.name, slug: group.slug, about: group.about ?? '', people: group.people, types: its.map((t) => t.id) }} businessSlug={business.slug} people={people} types={types} label="Save changes" />
-          <DeleteGroup id={id} name={group.name} />
+          <GroupForm key={`${group.slug} ${[...group.people, ...group.leads].join()} ${its.length}`} action={saveGroup.bind(null, id)} defaults={{ name: group.name, slug: group.slug, about: group.about ?? '', people: group.people, leads: group.leads, types: its.map((t) => t.id) }} businessSlug={business.slug} people={people} types={types} label="Save changes" manages={manages} />
+          {!manages && <Card><CardContent className="grid gap-1 text-sm"><h2 className="font-semibold">Event types</h2><p className="text-muted-foreground">{its.map((t) => t.title).join(', ') || 'None yet'}. <Link href="/app/booking-pages" className="text-primary hover:underline">Change them, or add one</Link></p></CardContent></Card>}
+          {manages && <DeleteGroup id={id} name={group.name} />}
         </>
       ) : (
         <Card>

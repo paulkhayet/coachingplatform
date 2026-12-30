@@ -19,6 +19,7 @@ import { fieldErrors, type FieldErrors } from '@/lib/validation'
 import { requireWorkspace, type Workspace } from '@/lib/workspace'
 import { zonedTime } from '@/lib/zoned-time'
 import { planErrors, read, readHosts, settings, type BookingPageState } from '../save'
+import { coachOptions } from '../hosts'
 import { canRunLink } from './access'
 
 // Private links for one client (D-137), each with settings of its own (D-138). Only the server can write them, so each of
@@ -52,7 +53,7 @@ async function readForm(workspace: Workspace, formData: FormData, before?: Clien
   formData.set('slug', 'client-link')
   for (const name of ['groupEvent', 'listed', 'active']) formData.delete(name)
   const page = read(formData)
-  const hosts = await readHosts(formData, canAssignHosts(membership.role), business.id, { guestsChoose: false })
+  const hosts = await readHosts(formData, canAssignHosts(membership.role) ? await coachOptions(business.id) : null, { guestsChoose: false })
   const text = (name: string) => String(formData.get(name) ?? '')
   const who = linkSchema.safeParse({ clientName: text('clientName'), clientEmail: text('clientEmail'), sessions: formData.get('noLimit') === 'on' ? null : text('sessions'), until: text('until') })
 

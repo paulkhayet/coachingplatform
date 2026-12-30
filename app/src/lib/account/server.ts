@@ -61,7 +61,7 @@ export async function checkDeletion(userId: string, db: Exec = adminDb(), now = 
     elsewhere,
     upcoming: upcoming?.n ?? 0,
     blockers: [
-      ...teams.map((t) => `${name(t.id)} still has ${people(t.n)} on the team. Remove them on its Team page first.`),
+      ...teams.map((t) => `${name(t.id)} still has ${people(t.n)} on the team. On its Team page, make one of them the owner, or remove them first.`),
       ...(paid.some((b) => ids.includes(b.id)) ? ['Guests have paid for bookings that are still to come. Cancel those first, so you can see that each refund went through.'] : []),
       ...all.filter((b) => b.role !== 'owner' && paid.some((p) => p.id === b.id)).map((b) => `Guests have paid for bookings you’re hosting for ${b.name}. Cancel those first, or ask its owner to remove you from the team, which lets them give your bookings to someone else.`),
       ...(paying?.n ? ['A guest is paying for a booking right now. Try again in half an hour.'] : []),

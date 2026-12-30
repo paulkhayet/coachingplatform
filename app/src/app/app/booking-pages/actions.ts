@@ -16,6 +16,7 @@ import { deliverEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
 import { allow } from '@/lib/rate-limit'
 import { groupsOf, groupsToChoose } from '../team/groups/data'
+import { typeAccess, type TypeRow } from './access'
 import { hostSettings, sharedHosts, swapsWith } from './hosts'
 import { senderLook } from './look'
 import { columns, planErrors, read, readHosts, saveHosts, type BookingPageState } from './save'
@@ -24,9 +25,13 @@ import { columns, planErrors, read, readHosts, saveHosts, type BookingPageState 
 // who may create or change them (a coach for their own pages; owners and administrators for any). Client links'
 // settings are in the same table, and have actions of their own (D-138).
 
+const NOT_YOURS = 'You can’t change this event type. Ask its host, or an owner or administrator.'
+
 function dbError(error: { code?: string; message?: string } | null, raw: Record<string, string>): BookingPageState {
   if (error?.message === 'A group has that link') return { errors: { slug: 'One of your team’s groups has that link. Try another.' }, values: raw }
   if (error?.message === 'Only people in a group can add to it') return { message: 'You’re not in that group, so you can’t put this in it.', values: raw }
+  if (error?.message === 'You can\'t give this event type to that person') return { errors: { host: 'Choose people from its group, or yourself.' }, values: raw }
+  if (error?.code === '42501') return { message: 'Put this in a group you run, or host it yourself.', values: raw }
   if (error?.code === '23505') return { errors: { slug: 'You already have an event type with that link, maybe an archived one. Try another.' }, values: raw }
   return { message: 'We couldn’t save this. Try again in a moment.', values: raw }
 }
@@ -41,7 +46,7 @@ export async function createBookingPage(_prev: BookingPageState, formData: FormD
   const workspace = await requireWorkspace()
   const { membership, business } = workspace
   const { values: base, errors, data: parsed } = read(formData)
-  const hosts = await readHosts(formData, canAssignHosts(membership.role), business.id, { guestsChoose: !parsed?.places })
+  const hosts = await readHosts(formData, await (await typeAccess(workspace)).hosts(), { guestsChoose: !parsed?.places })
   const raw = { ...base, ...hosts.values }
   if (hosts.error) errors.host = hosts.error
   if (!parsed || hosts.error) return { errors, values: raw }
@@ -55,7 +60,7 @@ export async function createBookingPage(_prev: BookingPageState, formData: FormD
     .select('id')
     .single<{ id: string }>()
   if (error || !data) return dbError(error, raw)
-  if (host.people.length && !(await saveHosts(supabase, data.id, business.id, host.people))) {
+  if (host.people.length && !(await saveHosts(supabase, data.id, host.people))) {
     // Without its coaches a shared page can't be booked; don't leave it live half-made.
     await supabase.from('booking_pages').update({ active: false }).eq('id', data.id)
     redirect(`/app/booking-pages/${data.id}?hosts=failed`)
@@ -66,15 +71,17 @@ export async function createBookingPage(_prev: BookingPageState, formData: FormD
 
 export async function updateBookingPage(id: string, _prev: BookingPageState, formData: FormData): Promise<BookingPageState> {
   const workspace = await requireWorkspace()
-  const { membership, business } = workspace
+  const { business } = workspace
+  const supabase = await createClient()
+  const [access, { data: page }] = await Promise.all([typeAccess(workspace), z.uuid().safeParse(id).success ? supabase.from('booking_pages').select('id, host_membership_id, group_id').eq('id', id).eq('business_id', business.id).eq('for_client_link', false).maybeSingle<TypeRow>() : { data: null }])
   const { values: base, errors, data: parsed } = read(formData)
-  const hosts = await readHosts(formData, canAssignHosts(membership.role), business.id, { guestsChoose: !parsed?.places })
+  if (!page || !access.canEdit(page)) return { message: NOT_YOURS, values: base }
+  const hosts = await readHosts(formData, await access.hosts({ ...page, hosts: (await sharedHosts(business.id)).get(id) ?? [] }), { guestsChoose: !parsed?.places })
   const raw = { ...base, ...hosts.values }
   if (hosts.error) errors.host = hosts.error
   if (!parsed || hosts.error) return { errors, values: raw }
   const limited = await planErrors(workspace, parsed, id, hosts.host)
   if (limited.message || Object.keys(limited.errors).length) return { errors: limited.errors, message: limited.message, full: Boolean(limited.message), values: raw }
-  const supabase = await createClient()
   const { data, error } = await supabase
     .from('booking_pages')
     // Saving never turns one off, even from a tab that was open before someone turned it on.
@@ -85,9 +92,9 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
     .is('archived_at', null)
     .select('id')
   if (error) return dbError(error, raw)
-  if (!data?.length) return { message: 'Only its host, an owner or an administrator can change this, and not while it’s archived.', values: raw }
+  if (!data?.length) return { message: 'You can’t change this while it’s archived.', values: raw }
   // Existing bookings stay with the coach they were made with.
-  if (hosts.host && !(await saveHosts(supabase, id, business.id, hosts.host.people))) return { message: 'Saved, but we couldn’t update the group of hosts. Try again.', values: raw }
+  if (hosts.host && !(await saveHosts(supabase, id, hosts.host.people))) return { message: 'Saved, but we couldn’t update the group of hosts. Try again.', values: raw }
   if (limited.swap && !(await swapActivePages(business.id, id, limited.swap.id))) return { message: 'Saved, but we couldn’t turn it on. Try again.', values: raw }
   revalidatePath('/app/booking-pages')
   revalidatePath(`/app/booking-pages/${id}`)
@@ -96,7 +103,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
 
 // ── Turn on and off (D-129) ──────────────────────────────────────────────────────────────────────────
 
-const notAllowed = { message: 'Only its host, an owner or an administrator can change this.' }
+const notAllowed = { message: NOT_YOURS }
 const failed = { message: 'That didn’t work. Try again in a moment.' }
 
 export async function turnOnBookingPage(id: string): Promise<BookingPageState> {
@@ -113,8 +120,8 @@ async function setActive(id: string, active: boolean): Promise<BookingPageState>
   const supabase = await createClient()
   let swap: ActivePage | null = null
   if (active) {
-    const { data: page } = await supabase.from('booking_pages').select('host_membership_id, active').eq('id', id).eq('business_id', business.id).eq('for_client_link', false).maybeSingle<{ host_membership_id: string | null; active: boolean }>()
-    if (!page || !(canAssignHosts(membership.role) || page.host_membership_id === membership.id)) return notAllowed
+    const { data: page } = await supabase.from('booking_pages').select('id, host_membership_id, group_id, active').eq('id', id).eq('business_id', business.id).eq('for_client_link', false).maybeSingle<TypeRow & { active: boolean }>()
+    if (!page || !(await typeAccess({ business, membership })).canEdit(page)) return notAllowed
     const inTheWay = page.active ? null : await pagesInTheWay(business.id, id)
     swap = swapsWith(inTheWay, membership)
     if (inTheWay && !swap) return { message: upgradeMessage('bookingPages', business.kind === 'personal') }
@@ -166,7 +173,7 @@ export async function duplicateBookingPage(id: string): Promise<BookingPageState
     .insert({ ...page, group_id: inGroup ? page.group_id : null, business_id: business.id, title: copyTitle(page.title), slug: copySlug(page.slug, [...slugs, ...groups].map((s) => s.slug)), active: false })
     .select('id').single<{ id: string }>()
   if (error || !copy) return error?.code === '42501' ? notAllowed : failed
-  const hostsSaved = host.people.length === 0 || (await saveHosts(supabase, copy.id, business.id, host.people))
+  const hostsSaved = host.people.length === 0 || (await saveHosts(supabase, copy.id, host.people))
   revalidatePath('/app/booking-pages')
   redirect(`/app/booking-pages/${copy.id}?${hostsSaved ? 'copied=1' : 'hosts=failed'}`)
 }
