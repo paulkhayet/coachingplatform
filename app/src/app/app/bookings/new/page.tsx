@@ -3,29 +3,16 @@ import Link from 'next/link'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { LinkLine } from '@/components/ui/link-pending'
 import { PageHeader } from '@/components/ui/page-header'
 import { formatCents } from '@/lib/booking/policy'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { requireWorkspace } from '@/lib/workspace'
 import { addBooking } from './actions'
-import { choiceClass, Choices } from './choices'
+import { ChoiceLinks as Links } from './choices'
 import { AddBookingForm } from './form'
 import { bookingChoices } from './options'
 
 export const metadata: Metadata = { title: 'Book for a guest' }
-
-interface Option {
-  label: string
-  href: string
-  current: boolean
-}
-
-const Links = ({ label, options }: { label: string; options: Option[] }) => (
-  <Choices label={label}>
-    {options.map((c) => <Link key={c.href} href={c.href} scroll={false} prefetch={false} aria-current={c.current ? 'true' : undefined} className={choiceClass(c.current)}>{c.label}<LinkLine /></Link>)}
-  </Choices>
-)
 
 /** The host's side books a time for someone, for example after a phone call (D-106). */
 export default async function AddBookingPage({ searchParams }: { searchParams: Promise<{ type?: string; length?: string; host?: string }> }) {
@@ -51,7 +38,7 @@ export default async function AddBookingPage({ searchParams }: { searchParams: P
       ) : (
         <Card>
           <CardContent className="grid grid-cols-1 gap-5">
-            {types.length > 1 && <Links label="Event type" options={types.map((t) => ({ label: t.title, href: href({ type: t.id, length: undefined, host: undefined }), current: t.id === type?.id }))} />}
+            {types.length > 1 && <Links label="Event type" options={types.map((t) => ({ label: t.label, href: href({ type: t.id, length: undefined, host: undefined }), current: t.id === type?.id }))} />}
             {type && !page && <Alert variant="warning"><AlertDescription>Nobody can host this event type right now. Check who hosts it in <Link href={`/app/booking-pages/${type.id}`} className="underline">its settings</Link>.</AlertDescription></Alert>}
             {type && page && times && <>
               {types.length === 1 && <p className="font-medium break-words">{type.title}</p>}

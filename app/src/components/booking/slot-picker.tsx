@@ -22,7 +22,7 @@ const keyToDate = (key: string) => {
  * A month with its open days picked out, and the chosen day's times: beside it where there's room, and under it
  * where there isn't. Guests book with it, and everyone moves bookings with it.
  */
-export function SlotPicker({ starts, outside, tz, day, onDay, onPick, left, empty = 'No open times in this time zone.', under }: {
+export function SlotPicker({ starts, outside, tz, day, onDay, onPick, picked, left, empty = 'No open times in this time zone.', under }: {
   /** Open start times, as ISO text. */
   starts: string[]
   /** The ones outside the usual hours (D-163), which look quieter. The day's times then open around the usual ones. */
@@ -32,6 +32,8 @@ export function SlotPicker({ starts, outside, tz, day, onDay, onPick, left, empt
   day: string | null
   onDay: (day: string | null) => void
   onPick: (iso: string) => void
+  /** Where several can be chosen (D-168), the ones that are. */
+  picked?: Set<string>
   /** For a group event (D-102), how many places each start time has left. */
   left?: Record<string, number>
   empty?: string
@@ -107,7 +109,7 @@ export function SlotPicker({ starts, outside, tz, day, onDay, onPick, left, empt
               <p className="flex min-h-(--row) items-center text-sm font-medium [--row:1.5rem] @xl:[--row:2.75rem]">{longDay.format(new Date(times[0]))}</p>
               <div key={day} ref={listRef} className="animate-in fade-in grid grid-cols-3 gap-2 duration-150 @xl:-m-1 @xl:max-h-[21rem] @xl:grid-cols-1 @xl:overflow-y-auto @xl:p-1">
                 {times.map((s) => (
-                  <Button key={s} type="button" variant="outline" data-start={s} className={cn('border-primary/35 text-primary hover:border-primary hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary h-11 w-full flex-col gap-0 px-1 font-semibold shadow-none', outside?.has(s) && 'text-muted-foreground border-border border-dashed font-medium')} onClick={() => onPick(s)}>
+                  <Button key={s} type="button" variant="outline" data-start={s} aria-pressed={picked && picked.has(s)} className={cn('border-primary/35 text-primary hover:border-primary hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary h-11 w-full flex-col gap-0 px-1 font-semibold shadow-none', outside?.has(s) && 'text-muted-foreground border-border border-dashed font-medium', picked?.has(s) && 'border-primary bg-primary text-primary-foreground dark:bg-primary')} onClick={() => onPick(s)}>
                     {time.format(new Date(s))}
                     {outside?.has(s) && <span className="sr-only">, outside the usual hours</span>}
                     {left && <span className="text-xs leading-tight font-normal">{placesLeft(left[s] ?? 0)}</span>}

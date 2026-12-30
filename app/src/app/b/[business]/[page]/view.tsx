@@ -14,6 +14,7 @@ import { SlotsLoading } from '@/components/booking/time-grid'
 import { businessLogoUrl } from '@/lib/business-logo'
 import { availableStartsFor, bookingWindow, groupStarts, paymentAccount, type Host, type HostSlots, type PublicPage } from '@/lib/booking/server'
 import { mayCall, personFrom, personKey, placeOf } from '@/lib/booking/hosting'
+import { timeFrom } from '@/lib/booking/email-times'
 import { lengthOptions, lengthText, priceText } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { only, type Prefill } from '@/lib/booking/prefill'
@@ -53,15 +54,21 @@ export interface ClientView {
   action: React.ComponentProps<typeof BookingFlow>['action']
 }
 
+/** The time a link like ?at=2027-01-12T09:30Z&length=30 asks for (D-168). */
+export function wantedTime(query: Record<string, string | string[] | undefined>) {
+  const start = timeFrom(only(query.at))
+  return start ? { start, minutes: Number(only(query.length)) || undefined } : undefined
+}
+
 /** Who a link like ?with=ana-lopez asks for, where guests can choose who they meet (D-150). */
 export const chosenPerson = (pub: PublicPage, query: Record<string, string | string[] | undefined>) => (pub.page.guestPicks ? personFrom(only(query.with), pub.hosts) : undefined)
 
-type View = { pub: PublicPage; prefill?: Prefill; paymentCancelled?: boolean; embedded?: boolean; client?: ClientView; person?: Host; /** What they've already told us on a form (D-165). */ carried?: Carried | null }
+type View = { pub: PublicPage; prefill?: Prefill; paymentCancelled?: boolean; embedded?: boolean; client?: ClientView; person?: Host; /** The time their link asked for (D-168). */ wanted?: { start: string; minutes?: number }; /** What they've already told us on a form (D-165). */ carried?: Carried | null }
 
 /** An event type's page. `embedded` is for inside someone else's website (D-096). */
-export async function BookingPageView({ pub, prefill = { name: '', email: '' }, paymentCancelled = false, embedded = false, client, person: wanted, carried }: View) {
+export async function BookingPageView({ pub, prefill = { name: '', email: '' }, paymentCancelled = false, embedded = false, client, person: asked, wanted, carried }: View) {
   // A form can say who they meet, whether or not guests can choose.
-  const person = carried?.host ?? wanted
+  const person = carried?.host ?? asked
   const options = lengthOptions(pub.page)
   const price = priceText(options)
   const paymentsOff = price !== null && !(await paymentAccount(pub.business.id))
@@ -122,14 +129,14 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
         </div>
       </GuestFrame>
     }>
-      <Times {...{ pub, prefill, paymentCancelled, embedded, client, person, carried, paymentsOff, asks, info, facts, description }} />
+      <Times {...{ pub, prefill, paymentCancelled, embedded, client, person, wanted, carried, paymentsOff, asks, info, facts, description }} />
     </Suspense>
     </>
   )
 }
 
 /** The same page once its open times are known. */
-async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled, embedded = false, client, person, carried, paymentsOff, asks, info, facts, description }: View & { paymentsOff: boolean; asks: boolean; info: React.ReactNode; facts: (who?: Host) => React.ReactNode; description: React.ReactNode }) {
+async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled, embedded = false, client, person, wanted, carried, paymentsOff, asks, info, facts, description }: View & { paymentsOff: boolean; asks: boolean; info: React.ReactNode; facts: (who?: Host) => React.ReactNode; description: React.ReactNode }) {
   const options = lengthOptions(pub.page)
   const { from, to } = bookingWindow(pub.page)
   const group = pub.page.places && !paymentsOff ? await groupStarts(pub.page, from, to, new Date(), { recent: true }) : null
@@ -171,6 +178,7 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
       policy={pub.page.cancelPolicy ?? undefined}
       people={people}
       person={choosing && person ? personKey(person, pub.hosts) : undefined}
+      wanted={wanted}
       embedded={embedded}
       visit={client ? undefined : { business: pub.business.slug, page: pub.page.slug }}
       lengths={options.map((o, i) => ({ minutes: o.minutes, priceLabel: o.priceCents === null ? undefined : formatCents(o.priceCents), starts: found[i].starts.map((s) => s.toISOString()), free: choosing && !group ? freeWith(found[i] as HostSlots, pub.hosts) : undefined }))}

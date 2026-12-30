@@ -10,7 +10,7 @@ import { getUser } from '@/lib/workspace'
 import { BookingListing } from '../listing'
 import { RoutingFormView } from './form-view'
 import { TurnedOff } from './turned-off'
-import { BookingPageView, chosenPerson } from './view'
+import { BookingPageView, chosenPerson, wantedTime } from './view'
 
 // Times change as people book, so never cache this page.
 export const dynamic = 'force-dynamic'
@@ -46,5 +46,5 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
   }
   // Back from Stripe without paying: free the held time straight away.
   if (payment === 'cancelled' && typeof hold === 'string' && /^[0-9a-f-]{36}$/.test(hold)) await releaseHold(hold)
-  return <BookingPageView pub={pub} paymentCancelled={payment === 'cancelled'} prefill={prefillFrom(query)} person={chosenPerson(pub, query)} carried={await carriedTo(pub, only(query.form))} />
+  return <BookingPageView pub={pub} paymentCancelled={payment === 'cancelled'} prefill={prefillFrom(query)} person={chosenPerson(pub, query)} wanted={wantedTime(query)} carried={await carriedTo(pub, only(query.form))} />
 }

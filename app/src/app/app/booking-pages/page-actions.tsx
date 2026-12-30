@@ -1,7 +1,8 @@
 'use client'
 
+import Link from 'next/link'
 import { useState, useTransition } from 'react'
-import { Archive, ArchiveRestore, CirclePause, Copy, LoaderCircle, MoreHorizontal } from 'lucide-react'
+import { Archive, ArchiveRestore, CirclePause, Copy, LoaderCircle, Mail, MoreHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { archiveBookingPage, duplicateBookingPage, restoreBookingPage, turnOffBookingPage, turnOnBookingPage } from './actions'
@@ -32,6 +33,7 @@ export function PageMenu({ id, title, on }: { id: string; title: string; on: boo
           <Button variant="ghost" size="icon-sm" disabled={pending} aria-busy={pending} aria-label={`More for ${title}`}>{pending ? <LoaderCircle className="animate-spin" /> : <MoreHorizontal />}</Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {on && <DropdownMenuItem asChild><Link href={`/app/booking-pages/times?type=${id}`}><Mail /> Times for an email</Link></DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => run(duplicateBookingPage)}><Copy /> Duplicate</DropdownMenuItem>
           {on && <DropdownMenuItem onSelect={() => run(turnOffBookingPage)}><CirclePause /> Turn off</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => run(archiveBookingPage)}><Archive /> Archive</DropdownMenuItem>

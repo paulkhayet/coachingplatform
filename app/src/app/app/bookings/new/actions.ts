@@ -32,7 +32,7 @@ export type OtherTimes = string[] | string
 
 /** What the calendar's popup needs to know (D-127). */
 export interface BookingChoices {
-  types: { id: string; title: string }[]
+  types: { id: string; label: string }[]
   type?: { id: string; title: string }
   /** Missing when nobody can host the event type right now. */
   offer?: { minutes: number; lengths: number[]; hosts: { id: string; name: string }[]; host?: string; starts: string[]; others: OtherTimes; calendarUnavailable: boolean; tz: string; askPhone: boolean; price?: string }
@@ -44,7 +44,7 @@ export async function loadBookingChoices(wanted: Wanted): Promise<BookingChoices
   const { business, membership } = await requireWorkspace()
   const { types, type, lengths, length, host, page, askPhone, times, others, tz } = await bookingChoices(business, membership, wantedSchema.parse(wanted), { startWithFirst: true })
   return {
-    types: types.map(({ id, title }) => ({ id, title })),
+    types: types.map(({ id, label }) => ({ id, label })),
     type: type && { id: type.id, title: type.title },
     offer: type && page && times ? {
       minutes: length.minutes, lengths: lengths.map((o) => o.minutes), hosts: type.choose, host, starts: times.starts.map((s) => s.toISOString()), others: typeof others === 'string' ? others : others.map((s) => s.toISOString()), calendarUnavailable: times.calendarUnavailable,

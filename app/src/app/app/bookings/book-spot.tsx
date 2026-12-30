@@ -129,7 +129,7 @@ function BookForGuest({ spot, timeZone, onClose }: { spot: Spot; timeZone: strin
               </div>
             )}
             {type && (types.length > 1
-              ? <Choices label="Event type">{types.map((t) => chip(t.title, t.id === type.id, { type: t.id, minutes: undefined, host: undefined }))}</Choices>
+              ? <Choices label="Event type">{types.map((t) => chip(t.label, t.id === type.id, { type: t.id, minutes: undefined, host: undefined }))}</Choices>
               : <p className="text-sm font-medium break-words">{type.title}</p>)}
             {type && !offer && <Alert variant="warning"><AlertDescription>Nobody can host this event type right now. Check who hosts it in <Link href={`/app/booking-pages/${type.id}`} className="underline">its settings</Link>.</AlertDescription></Alert>}
             {type && offer && <>

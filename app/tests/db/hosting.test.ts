@@ -6,7 +6,7 @@ import { readHosts } from '@/app/app/booking-pages/save'
 import { moveAsHost } from '@/app/app/bookings/actions'
 import { bookAction } from '@/app/b/[business]/[page]/actions'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { ANYONE_ELSE, availableStarts, bookCall, bookingView, findPublicPage, listPublicPages, otherHosts, releaseMember, rescheduleBooking, timesToMoveTo } from '@/lib/booking/server'
+import { ANYONE_ELSE, availableStarts, bookCall, bookingView, findPublicPage, guestTimes, listPublicPages, otherHosts, releaseMember, rescheduleBooking, timesToMoveTo } from '@/lib/booking/server'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 // Hosts with settings of their own, guests choosing who they meet (D-150), and giving a booking to someone else (D-151).
@@ -234,6 +234,20 @@ describe.skipIf(!DB_URL)('who hosts', () => {
       expect(await bookCall(await pub(), input(`${WED}T09:00:00Z`), { answers: [], host: team.Ben.id }, now)).toEqual({ ok: false, reason: 'taken' })
       expect(await bookCall(await pub(), input(`${WED}T12:00:00Z`), { answers: [], host: team.Ben.id }, now)).toEqual({ ok: false, reason: 'taken' })
       expect(await hosting(await book(`${WED}T12:00:00Z`))).toEqual(['Ann'])
+    })
+
+    it('can be offered in an email with one of them, at the times the page shows (D-168)', async () => {
+      await page({ guest_picks: true, min_notice_minutes: 240, window_days: 3 }, { Ann: {}, Ben: { hours: nine } })
+      await busy('Ann', `${TUE}T09:00:00Z`)
+      const offered = async (who?: Name) => (await guestTimes((await pub()).page, who && team[who].id, now)).starts.map((d) => d.toISOString().slice(0, 16))
+      expect(await offered('Ben')).toEqual([`${WED}T09:00`, `${WED}T09:30`])
+      const [ann, anyone] = [await offered('Ann'), await offered()]
+      // Guests need four hours' notice, and can book three days ahead.
+      expect(ann[0]).toBe('2031-06-02T12:00')
+      expect(ann.at(-1)! < '2031-06-05T08:01').toBe(true)
+      expect(ann).not.toContain(`${TUE}T09:00`)
+      expect(anyone).toEqual([...new Set([...ann, ...(await offered('Ben'))])].sort())
+      expect(await offered('Cat')).toEqual([])
     })
 
     it('is only for the people on it, and only where the host allows it', async () => {

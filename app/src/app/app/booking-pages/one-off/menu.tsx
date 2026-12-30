@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useState, useTransition } from 'react'
-import { CircleOff, LoaderCircle, MoreHorizontal, Pencil } from 'lucide-react'
+import { CircleOff, LoaderCircle, Mail, MoreHorizontal, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { turnOneOff } from './actions'
@@ -25,6 +25,7 @@ export function OneOffMenu({ id, title, here = false }: { id: string; title: str
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {!here && <DropdownMenuItem asChild><Link href={`/app/booking-pages/one-off/${id}`}><Pencil /> Edit</Link></DropdownMenuItem>}
+          <DropdownMenuItem asChild><Link href={`/app/booking-pages/times?one=${id}`}><Mail /> Times for an email</Link></DropdownMenuItem>
           <DropdownMenuItem onSelect={() => turn(false)}><CircleOff /> Turn off</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

@@ -7,7 +7,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Field, TextField } from '@/components/ui/field'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { siteOf } from '@/lib/booking/after-booking'
 import { CancelPolicy } from '@/components/booking/cancel-policy'
@@ -19,56 +18,20 @@ import { GuestFrame, StatusHeader } from '@/components/booking/guest-frame'
 import { QuestionFields } from '@/components/booking/question-fields'
 import { SlotPicker } from '@/components/booking/slot-picker'
 import { SlotsLoading, useGuestTimezone } from '@/components/booking/time-grid'
+import { TimeZonePicker } from '@/components/booking/time-zone-picker'
 import { MAX_OTHERS } from '@/lib/booking/others'
 import type { Prefill } from '@/lib/booking/prefill'
 import { timeRange } from '@/lib/booking/when'
 import { CHECK_SPAM } from '@/lib/site'
-import { guestZoneLabel, timeZoneLabel, US_TIME_ZONES, WORLD_ZONES } from '@/lib/time-zones'
+import { guestZoneLabel } from '@/lib/time-zones'
 import { cn } from '@/lib/utils'
+import { localDay } from '@/lib/zoned-time'
 import type { BookingQuestion } from '@/db/schema'
 import type { GuestBookingState } from './actions'
 
 // The public booking flow (Calendly-style): the call's details stay on the left; on the right a month
 // calendar (days with open times highlighted) and a time zone picker, then that day's times beside it,
 // then the guest's details form in place of the calendar once a time is chosen.
-
-function TimeZonePicker({ value, onChange, detected }: { value: string; onChange: (tz: string) => void; detected: string }) {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000)
-    return () => clearInterval(t)
-  }, [])
-  const clock = (tz: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(now).toLowerCase().replace(/\s/, '')
-  const known = [...US_TIME_ZONES, ...WORLD_ZONES].some((z) => z.value === detected)
-  const option = (z: { value: string; label: string }) => (
-    <SelectItem key={z.value} value={z.value}>{z.label} <span className="text-muted-foreground">({clock(z.value)})</span></SelectItem>
-  )
-  return (
-    <Select value={value} onValueChange={onChange}>
-      {/* Right for nearly everyone already, so it's a quiet line and not a field. */}
-      <SelectTrigger aria-label="Time zone" className="hover:bg-muted mx-auto w-auto max-w-full gap-2 border-transparent bg-transparent px-3 shadow-none dark:bg-transparent">
-        <Globe className="size-4" />
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {!known && (
-          <SelectGroup>
-            <SelectLabel>Your time zone</SelectLabel>
-            {option({ value: detected, label: timeZoneLabel(detected) })}
-          </SelectGroup>
-        )}
-        <SelectGroup>
-          <SelectLabel>United States</SelectLabel>
-          {US_TIME_ZONES.map(option)}
-        </SelectGroup>
-        <SelectGroup>
-          <SelectLabel>Rest of the world</SelectLabel>
-          {WORLD_ZONES.map(option)}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  )
-}
 
 /** One length guests can book, with its open times. */
 export interface LengthChoice {
@@ -90,7 +53,7 @@ export interface PersonChoice {
   askPhone: boolean
 }
 
-export function BookingFlow({ info, facts, description, people, person, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, carried, client, policy, notice, embedded, visit, action }: {
+export function BookingFlow({ info, facts, description, people, person, lengths, left, questions, askNotes, askOthers, askPhone, asks = false, prefill, carried, client, policy, notice, wanted, embedded, visit, action }: {
   /** Who it's with and what it's called. */
   info: React.ReactNode
   /** The rest of what there is to know. Phones leave it and the description out once a time is chosen. */
@@ -122,6 +85,8 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
   policy?: string
   /** Shown above the calendar, e.g. "payment wasn't completed". */
   notice?: React.ReactNode
+  /** The time their link asked for (D-168), and how long. If it's still open, it's already chosen. */
+  wanted?: { start: string; minutes?: number }
   embedded: boolean
   /** Which page to count this on when they choose a time (D-146). */
   visit?: { business: string; page: string }
@@ -132,21 +97,31 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
   const detected = useGuestTimezone()
   const [chosenZone, setChosenZone] = useState<string | null>(null)
   const tz = chosenZone ?? detected
-  const [minutes, setMinutes] = useState(lengths[0].minutes)
+  const [minutes, setMinutes] = useState((lengths.find((l) => l.minutes === wanted?.minutes) ?? lengths[0]).minutes)
   const { starts: all, free, priceLabel, minutes: durationMinutes } = lengths.find((l) => l.minutes === minutes) ?? lengths[0]
   const [who, setWho] = useState(person)
   // Someone who can't be chosen any more isn't there after a refresh.
   const chosenPerson = people?.find((p) => p.key === who)
   const theirs = chosenPerson && free?.[people!.indexOf(chosenPerson)]
   const starts = useMemo(() => (theirs ? all.filter((_, i) => theirs[i] === '1') : all), [all, theirs])
-  const [day, setDay] = useState<string | null>(null)
-  const [chosen, setChosen] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<string | null>(() => (wanted && starts.includes(wanted.start) ? wanted.start : null))
+  // Until they look at another day, it's the one their link was for.
+  const [lookingAt, setDay] = useState<string | null | undefined>(undefined)
+  const day = lookingAt !== undefined ? lookingAt : wanted && tz ? localDay(new Date(wanted.start), tz) : null
+  const [linked] = useState(chosen)
+  const missed = wanted && !linked && !state.taken
   const panel = useRef<HTMLDivElement>(null)
 
   // On phones the next step replaces the calendar further down the page; bring it into view.
   useEffect(() => {
     if (chosen) bringIntoView(panel.current)
   }, [chosen, state.booked, state.payUrl])
+
+  // Their link chose the time for them.
+  useEffect(() => {
+    if (linked && visit) countVisit(visit.business, visit.page, true)
+    // Only as it opens.
+  }, [])
 
   // The host's own Google Analytics and Meta Pixel (D-164). When it isn't embedded, the next page counts it.
   const booked = state.booked
@@ -211,6 +186,7 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
         <div className="grid grid-cols-1 gap-5">
           <h2 className="text-lg font-semibold tracking-tight">Select a date & time</h2>
           {notice}
+          {missed && <Alert variant="info"><AlertDescription>The time you picked isn’t open any more. Please choose another.</AlertDescription></Alert>}
           {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
           {people && <PersonPicker people={people} value={chosenPerson?.key} onChange={setWho} />}
           {lengths.length > 1 && <LengthPicker lengths={lengths} value={durationMinutes} onChange={setMinutes} />}

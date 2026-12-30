@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CalendarCheck, CalendarX2, CircleCheck, Loader } from 'lucide-react'
-import { BookingPageView } from '@/app/b/[business]/[page]/view'
+import { BookingPageView, wantedTime } from '@/app/b/[business]/[page]/view'
 import { GuestCard, StatusHeader } from '@/components/booking/guest-frame'
 import { LocalMoment, LocalTime } from '@/components/booking/local-time'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -27,8 +27,8 @@ export const dynamic = 'force-dynamic'
 const isId = (id?: string): id is string => Boolean(id && /^[0-9a-f-]{36}$/.test(id))
 
 /** Where someone books the sessions they've agreed with a host, and sees the ones they have (D-137). */
-export default async function ClientLinkPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ booked?: string; session_id?: string; payment?: string; hold?: string }> }) {
-  const [{ token }, { booked, session_id, payment, hold }] = await Promise.all([params, searchParams])
+export default async function ClientLinkPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ booked?: string; session_id?: string; payment?: string; hold?: string; at?: string; length?: string }> }) {
+  const [{ token }, { at, length, booked, session_id, payment, hold }] = await Promise.all([params, searchParams])
   const id = clientLinkIdFromToken(token)
   if (!id) notFound()
   // Back from Stripe (D-138): confirm the payment now if the webhook hasn't arrived yet, or free the time they didn't pay for.
@@ -45,7 +45,7 @@ export default async function ClientLinkPage({ params, searchParams }: { params:
   const link = await clientLink(id)
   if (!link) notFound()
   const [all, pub] = await Promise.all([comingUpOn(link.id), clientLinkPage(link)])
-  if (link.oneOff) return <OneOff {...{ link, pub, token, unpaid }} booked={all[0]?.status} />
+  if (link.oneOff) return <OneOff {...{ link, pub, token, unpaid }} wanted={wantedTime({ at, length })} booked={all[0]?.status} />
   const paying = all.filter((b) => b.status === 'pending_payment' && !b.needsApproval)
   if (session_id && paying.some((b) => b.id === booked)) {
     return (
@@ -116,9 +116,9 @@ export default async function ClientLinkPage({ params, searchParams }: { params:
 }
 
 /** A single meeting, for whoever has the link (D-167). They get the same confirmation page as anyone who books, and nobody sees who took it. */
-function OneOff({ link, pub, token, unpaid, booked }: { link: ClientLink; pub: PublicPage | null; token: string; unpaid: boolean; booked?: string }) {
+function OneOff({ link, pub, token, unpaid, booked, wanted }: { link: ClientLink; pub: PublicPage | null; token: string; unpaid: boolean; booked?: string; wanted?: ReturnType<typeof wantedTime> }) {
   if (pub && !link.endedAt && !isOver(link) && link.left !== 0) {
-    return <BookingPageView pub={pub} paymentCancelled={unpaid} client={{ lastDay: null, key: String(link.used), action: bookOneOff.bind(null, token) }} />
+    return <BookingPageView pub={pub} paymentCancelled={unpaid} wanted={wanted} client={{ lastDay: null, key: String(link.used), action: bookOneOff.bind(null, token) }} />
   }
   const contact = `Contact ${link.businessName} to find a time.`
   return (

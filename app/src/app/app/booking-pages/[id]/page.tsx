@@ -142,6 +142,7 @@ async function ReadOnly({ page, business, membershipId, group, numbers }: { page
         <>
           <CopyButton text={`${siteUrl}${path}`} />
           <Button asChild variant="outline" size="sm"><a href={path} target="_blank" rel="noreferrer">Open page <ExternalLink /></a></Button>
+          {page.host_membership_id === membershipId && <Button asChild variant="outline" size="sm"><Link href={`/app/booking-pages/times?type=${page.id}`}>Times for an email</Link></Button>}
         </>
       )}>
         {page.active && <span className="break-all">schedulefa.st{path}</span>}

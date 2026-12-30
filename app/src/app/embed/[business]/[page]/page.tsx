@@ -8,7 +8,7 @@ import { only, prefillFrom } from '@/lib/booking/prefill'
 import { carriedTo, findPublicForm } from '@/lib/booking/routing-forms'
 import { findPublicPage } from '@/lib/booking/server'
 import { RoutingFormView } from '../../../b/[business]/[page]/form-view'
-import { BookingPageView, chosenPerson } from '../../../b/[business]/[page]/view'
+import { BookingPageView, chosenPerson, wantedTime } from '../../../b/[business]/[page]/view'
 
 // An event type's booking page, or a form that leads to one (D-165), for other people's websites (D-096). It's the only page of ours that other sites
 // may show inside theirs (see next.config.ts), so nothing here may depend on who is signed in, and every link
@@ -35,7 +35,7 @@ export default async function EmbeddedBookingPage({ params, searchParams }: { pa
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-3 p-1">
       <BrandStyle businessId={found.business.id} />
-      {pub ? <BookingPageView pub={pub} prefill={prefillFrom(query)} person={chosenPerson(pub, query)} carried={await carriedTo(pub, only(query.form))} embedded />
+      {pub ? <BookingPageView pub={pub} prefill={prefillFrom(query)} person={chosenPerson(pub, query)} wanted={wantedTime(query)} carried={await carriedTo(pub, only(query.form))} embedded />
         : form && <RoutingFormView found={form} prefill={prefillFrom(query)} embedded />}
       <footer className="text-muted-foreground flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pb-1 text-xs">
         {!hideBranding && <a href="/?ref=embed" target="_blank" className="flex items-center gap-1.5">Powered by <Logo className="text-xs [&_svg]:size-4" /></a>}

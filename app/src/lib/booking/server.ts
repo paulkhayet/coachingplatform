@@ -583,6 +583,16 @@ export async function timesToBook(page: BookingPage, host?: string, now = new Da
   return { starts: found.starts.filter((s) => s > now), calendarUnavailable: found.calendarUnavailable }
 }
 
+/** The times its booking page is showing guests (D-168). `host` is who they'd be with, where guests can choose. */
+export async function guestTimes(page: BookingPage, host?: string, now = new Date()): Promise<SlotsResult> {
+  const { from, to } = bookingWindow(page, now)
+  if (page.places) return groupStarts(page, from, to, now, { recent: true })
+  const { starts, teams, calendarUnavailable } = await availableStarts(page, from, to, now, { recent: true })
+  if (!host) return { starts, calendarUnavailable }
+  const theirs = new Set(teams.filter((t) => t.hosts.includes(host)).flatMap((t) => t.starts.map(Number)))
+  return { starts: starts.filter((s) => theirs.has(s.getTime())), calendarUnavailable }
+}
+
 export function bookingWindow(page: BookingPage, now = new Date()) {
   const to = now.getTime() + Math.min(page.windowDays, MAX_LOOKAHEAD_DAYS) * DAY_MS
   // A client link can have a last day (D-138).

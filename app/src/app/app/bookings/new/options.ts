@@ -12,6 +12,8 @@ import { createClient } from '@/lib/supabase/server'
 export interface BookableType {
   id: string
   title: string
+  /** Its name, and whose it is when several have the same one, like copies of a template. */
+  label: string
   slug: string
   /** Who takes it, see bookingOnBehalf. */
   choose: CoachOption[]
@@ -27,10 +29,11 @@ export async function bookableTypes(businessId: string, me: { id: string; role: 
     sharedHosts(businessId),
     coachOptions(businessId),
   ])
-  return (data ?? []).flatMap((p) => {
+  const found = (data ?? []).flatMap((p) => {
     const can = bookingOnBehalf(p, shared.get(p.id) ?? [], people, me)
-    return can ? [{ id: p.id, title: p.title, slug: p.slug, ...can }] : []
+    return can ? [{ id: p.id, title: p.title, slug: p.slug, whose: people.find((c) => c.id === p.host_membership_id)?.name, ...can }] : []
   })
+  return found.map(({ whose, ...t }) => ({ ...t, label: whose && found.some((o) => o.id !== t.id && o.title === t.title) ? `${t.title} (${whose})` : t.title }))
 }
 
 export interface Wanted {
