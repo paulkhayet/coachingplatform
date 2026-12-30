@@ -1,4 +1,5 @@
-import { countVisit, visitedPage } from '@/lib/booking/visits'
+import { findPublicForm } from '@/lib/booking/routing-forms'
+import { countFormStart, countVisit, visitedPage } from '@/lib/booking/visits'
 import { countSiteVisit } from '@/lib/company/visits'
 import { report } from '@/lib/report'
 import { visitorId } from '@/lib/workspace'
@@ -30,6 +31,12 @@ export async function POST(request: Request) {
   }
   if (typeof business !== 'string' || (page !== null && typeof page !== 'string')) return done
   try {
+    if (said.form === true) {
+      // Someone began answering a routing form (D-166).
+      const found = page !== null && await findPublicForm(business, page)
+      if (found) await countFormStart({ businessId: found.business.id, formId: found.form.id }, { headers: request.headers, userId: await visitorId() })
+      return done
+    }
     const where = await visitedPage(business, page)
     if (where) await countVisit({ ...where, source, choseTime: choseTime === true }, { headers: request.headers, userId: await visitorId() })
   } catch (error) {

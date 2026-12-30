@@ -108,7 +108,7 @@ export type Sent =
   | { kind: 'home' }
 
 /** Keeps a guest's answers and says where they go. An event type that can't be booked any more counts as no match. */
-export async function sendGuest({ form, business }: PublicForm, contact: { name: string; email: string }, answers: BookingAnswer[]): Promise<Sent> {
+export async function sendGuest({ form, business }: PublicForm, contact: { name: string; email: string }, answers: BookingAnswer[], startId: string | null = null): Promise<Sent> {
   const rule = ruleFor(form.rules, answers)
   let to: Destination | null = null
   let page: PublicPage | null = null
@@ -123,7 +123,7 @@ export async function sendGuest({ form, business }: PublicForm, contact: { name:
   }
   const host = to?.kind === 'page' && page && to.hostId && takesTurns(page.page) ? page.hosts.find((h) => h.id === (to as { hostId?: string }).hostId) : undefined
   const [saved] = await adminDb().insert(routingResponses).values({
-    businessId: business.id, formId: form.id, guestName: contact.name || null, guestEmail: contact.email || null, answers,
+    businessId: business.id, formId: form.id, startId, guestName: contact.name || null, guestEmail: contact.email || null, answers,
     // When the rule's own event type is gone, the fallback decided.
     ruleId: rule && to === rule.to ? rule.id : null, kind: to?.kind ?? 'page', bookingPageId: page?.page.id ?? null, hostMembershipId: host?.id ?? null,
   }).returning({ id: routingResponses.id })

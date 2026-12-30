@@ -6,10 +6,12 @@ import { parseQuestions, readAnswers } from '@/lib/booking/questions'
 import { findPublicForm, sendGuest } from '@/lib/booking/routing-forms'
 import { guestBookingSchema } from '@/lib/booking/schemas'
 import { movedLink } from '@/lib/booking/server'
+import { countFormStart } from '@/lib/booking/visits'
 import { siteUrl } from '@/lib/env'
 import { allow, visitorAddress } from '@/lib/rate-limit'
 import { report } from '@/lib/report'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
+import { visitorId } from '@/lib/workspace'
 
 export interface AnswerState {
   errors?: FieldErrors
@@ -36,10 +38,13 @@ export async function sendAnswers(businessSlug: string, slug: string, embedded: 
   const errors: FieldErrors = { ...(form.askContact && !who.success && fieldErrors(who.error)), ...wrong }
   if (Object.keys(errors).length) return { errors, values, message: errors.website }
   try {
-    const address = visitorAddress(await headers())
+    const sent = await headers()
+    const address = visitorAddress(sent)
     if ((address && !(await allow('answersPerAddress', address))) || !(await allow('answersPerForm', form.id))) return { message: 'This form is getting a lot of answers right now. Please try again in an hour.', values }
+    // For the form's results (D-166). They're worth less than the guest's answers, so nothing waits on them working.
+    const startId = await visitorId().then((userId) => countFormStart({ businessId: business.id, formId: form.id }, { headers: sent, userId })).catch((error) => { report('Counting a form failed', error); return null })
     // Details that came with the link go along too. Without them the booking page asks.
-    const to = await sendGuest(found, who.success ? { name: who.data.name, email: who.data.email } : { name: '', email: '' }, answers)
+    const to = await sendGuest(found, who.success ? { name: who.data.name, email: who.data.email } : { name: '', email: '' }, answers, startId)
     if (to.kind === 'message') return { next: { text: to.text } }
     if (to.kind === 'url') return { next: { url: to.url } }
     // Only event types can be shown inside other websites.

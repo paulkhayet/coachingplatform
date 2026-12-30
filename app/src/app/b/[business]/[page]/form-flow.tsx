@@ -4,7 +4,7 @@ import { useActionState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, ExternalLink, MessageSquareText } from 'lucide-react'
 import { bringIntoView } from '@/components/booking/bring-into-view'
-import { noteSource } from '@/components/booking/count-visit'
+import { countFormStart, noteSource } from '@/components/booking/count-visit'
 import { StatusHeader } from '@/components/booking/guest-frame'
 import { QuestionFields } from '@/components/booking/question-fields'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -15,11 +15,12 @@ import { siteOf } from '@/lib/booking/after-booking'
 import type { Prefill } from '@/lib/booking/prefill'
 import type { AnswerState } from './form-actions'
 
-export function AnswerForm({ questions, askContact, prefill, business, embedded, action }: { questions: BookingQuestion[]; askContact: boolean; prefill: Prefill; business: string; embedded: boolean; action: (prev: AnswerState, formData: FormData) => Promise<AnswerState> }) {
+export function AnswerForm({ questions, askContact, prefill, business, visit, embedded, action }: { questions: BookingQuestion[]; askContact: boolean; prefill: Prefill; business: string; /** Which form to count it on once they begin. */ visit: { business: string; page: string }; embedded: boolean; action: (prev: AnswerState, formData: FormData) => Promise<AnswerState> }) {
   const router = useRouter()
   const [state, formAction, pending] = useActionState<AnswerState, FormData>(action, {})
   const { next, errors = {}, values } = state
   const form = useRef<HTMLFormElement>(null)
+  const began = useRef(false)
   const thanks = useRef<HTMLDivElement>(null)
   const path = next && 'path' in next ? next.path : undefined
   const url = next && 'url' in next ? next.url : undefined
@@ -51,7 +52,7 @@ export function AnswerForm({ questions, askContact, prefill, business, embedded,
   }
   const busy = pending || Boolean(path)
   return (
-    <form ref={form} action={formAction} className="grid max-w-lg gap-5" noValidate>
+    <form ref={form} action={formAction} className="grid max-w-lg gap-5" noValidate onInput={() => { if (!began.current) countFormStart(visit.business, visit.page); began.current = true }}>
       {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}
       {askContact ? (
         <>

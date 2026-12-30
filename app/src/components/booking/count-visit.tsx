@@ -20,6 +20,9 @@ export function noteSource() {
 /** Tells us someone opened a booking page, or chose a time on it (D-146). */
 export const countVisit = (business: string, page: string | null, choseTime = false) => tell({ business, page, choseTime })
 
+/** Tells us someone began answering a routing form (D-166). */
+export const countFormStart = (business: string, page: string) => tell({ business, page, form: true })
+
 /** Runs once the page is really looked at, so ones a browser loads ahead of time don't count. */
 export function whenSeen(count: () => void) {
   const check = () => {

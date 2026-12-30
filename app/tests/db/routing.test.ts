@@ -8,10 +8,16 @@ import type { RouteRule } from '@/db/schema'
 import type { RoutingFormInput } from '@/lib/booking/routing'
 import { carriedTo, deleteForm, findPublicForm, formOf, routeTargets, saveForm } from '@/lib/booking/routing-forms'
 import { availableStarts, findPublicPage, movedLink } from '@/lib/booking/server'
+import { answersOf, resultsOf } from '@/lib/booking/routing-results'
+import { clearVisitKeys, countFormStart } from '@/lib/booking/visits'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
 vi.mock('@/lib/email/server', () => ({ isEmailConfigured: true, sendEmail: vi.fn(async () => true), deliverEmail: vi.fn(async () => 'sent') }))
-vi.mock('next/headers', () => ({ headers: async () => new Headers(), cookies: async () => ({ set: vi.fn() }) }))
+/** Who's answering, as far as we can tell. */
+const browser = vi.hoisted(() => ({ headers: {} as Record<string, string>, user: undefined as string | undefined }))
+vi.mock('next/headers', () => ({ headers: async () => new Headers(browser.headers), cookies: async () => ({ set: vi.fn() }) }))
+
+vi.mock('@/lib/workspace', () => ({ visitorId: async () => browser.user }))
 
 describe.skipIf(!DB_URL)('routing forms (D-165)', () => {
   let sql: postgres.Sql
@@ -83,6 +89,44 @@ describe.skipIf(!DB_URL)('routing forms (D-165)', () => {
     const small = await answer('1 to 50')
     expect((await carriedTo(await page(), tokenIn(small)))?.host).toBeUndefined()
     expect([people.ann, people.ben]).toContain((await booked(tokenIn(small), 'hal@example.com')).host)
+  })
+
+  it('counts how many people started, finished and booked, and where each answer sent them (D-166)', async () => {
+    const from = (n: number) => { browser.headers = { 'x-forwarded-for': `203.0.113.${n}`, 'x-real-ip': `203.0.113.${n}`, 'user-agent': 'Mozilla/5.0 Safari' } }
+    const begin = async () => countFormStart({ businessId: biz, formId }, { headers: new Headers(browser.headers), userId: browser.user })
+    const [start] = (await availableStarts((await page()).page, new Date(), new Date(Date.now() + 14 * 86_400_000))).starts
+    // One person starts twice and never finishes.
+    from(1); expect(await begin()).toBe(await begin())
+    // One finishes twice, and books.
+    from(2); await begin(); await answer('1 to 50')
+    const token = tokenIn(await answer('More than 50'))
+    await expect(bookAction('trio', 'sales', false, {}, fill({ start: start.toISOString(), name: 'Gus Moss', email: 'gus@example.com', timezone: 'UTC', form: token }))).rejects.toMatchObject({ digest: expect.any(String) })
+    // One finishes without us having heard that they started.
+    from(3); await answer('1 to 50')
+    // The owner tries it, and so does a robot. Nobody counts those, but their answers are kept.
+    from(4); browser.user = owner; expect(await begin()).toBeNull(); await answer('1 to 50', { name: 'Olga' }); browser.user = undefined
+    browser.headers['user-agent'] = 'Googlebot/2.1'; expect(await begin()).toBeNull()
+    browser.headers = {}
+
+    const period = { from: new Date(Date.now() - 3600_000), to: new Date(Date.now() + 3600_000) }
+    const saved = (await formOf(biz, formId))!
+    const r = await resultsOf(saved, period)
+    expect([r.started, r.finished, r.booked]).toEqual([3, 2, 1])
+    const lead = { place: 'sales with lead', bookable: true, n: 1, booked: 1 }
+    const anyone = { place: 'sales', bookable: true, n: 2, booked: 0 }
+    expect(r.rules).toEqual([{ rule: 1, went: [lead], n: 1, booked: 1 }, { rule: null, went: [anyone], n: 2, booked: 0 }])
+    expect(r.questions).toEqual([{ id: size.id, label: size.label, answers: [{ value: '1 to 50', n: 2, booked: 0, went: [anyone] }, { value: 'More than 50', n: 1, booked: 1, went: [lead] }] }])
+    const latest = await answersOf(formId, period, 10)
+    expect(latest.map((a) => [a.name, a.place, Boolean(a.bookingId)])).toEqual([['Olga', 'sales', false], ['Gus Moss', 'sales', false], ['Gus Moss', 'sales with lead', true], ['Gus Moss', 'sales', false]])
+
+    // A booking that's cancelled later was still made. One nobody paid for wasn't.
+    await sql`UPDATE public.bookings SET status = 'expired'`
+    expect((await resultsOf(saved, period)).booked).toBe(0)
+    // Nothing from before the period, and after a day nothing that tells people apart.
+    expect((await resultsOf(saved, { from: period.to, to: period.to })).started).toBe(0)
+    await clearVisitKeys(new Date(Date.now() + 25 * 3600_000))
+    expect(await sql`SELECT count(*)::int AS n FROM public.routing_starts WHERE visit_key IS NOT NULL`).toEqual([{ n: 0 }])
+    await expect(as(sql, owner, (tx) => tx`SELECT * FROM public.routing_starts`)).rejects.toThrow(/permission denied/)
   })
 
   it('shows a message or sends them to a web page', async () => {

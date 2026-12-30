@@ -1454,11 +1454,30 @@ export const oldFormLinks = pgTable('old_form_links', {
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.businessId, t.slug] }), index('old_form_links_form_idx').on(t.formId)])
 
+/**
+ * Someone who began answering a form (D-166), counted like a visit to a booking page (D-146): once a day, with a scrambled
+ * key that's wiped after that day, so only the count is left.
+ */
+export const routingStarts = pgTable('routing_starts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  formId: uuid('form_id').notNull().references(() => routingForms.id, { onDelete: 'cascade' }),
+  visitKey: text('visit_key'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('routing_starts_visit_key').on(t.visitKey),
+  index('routing_starts_form_idx').on(t.formId, t.createdAt),
+  index('routing_starts_business_idx').on(t.businessId),
+  index('routing_starts_keys_idx').on(t.createdAt).where(sql`${t.visitKey} is not null`),
+])
+
 /** What one guest answered, where that sent them, and what they booked. */
 export const routingResponses = pgTable('routing_responses', {
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   formId: uuid('form_id').notNull().references(() => routingForms.id, { onDelete: 'cascade' }),
+  /** Whose start this finished (D-166). Null for the team's own people, who aren't counted. */
+  startId: uuid('start_id').references(() => routingStarts.id, { onDelete: 'set null' }),
   guestName: text('guest_name'),
   guestEmail: text('guest_email'),
   answers: jsonb('answers').$type<BookingAnswer[]>().notNull(),
@@ -1475,6 +1494,7 @@ export const routingResponses = pgTable('routing_responses', {
   index('routing_responses_page_idx').on(t.bookingPageId),
   index('routing_responses_host_idx').on(t.hostMembershipId),
   index('routing_responses_booking_idx').on(t.bookingId),
+  index('routing_responses_start_idx').on(t.startId),
   check('routing_responses_kind', sql`${t.kind} in ('page', 'message', 'url')`),
   check('routing_responses_answers_array', sql`jsonb_typeof(${t.answers}) = 'array'`),
 ])

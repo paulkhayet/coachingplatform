@@ -2,7 +2,7 @@ import 'server-only'
 import { createHmac } from 'node:crypto'
 import { and, eq, isNotNull, lt, sql } from 'drizzle-orm'
 import { adminDb } from '@/db/server'
-import { bookingPages, businesses, memberships, pageVisits, siteVisits, teamGroups } from '@/db/schema'
+import { bookingPages, businesses, memberships, pageVisits, routingStarts, siteVisits, teamGroups } from '@/db/schema'
 import { deriveKey } from '@/lib/booking/policy'
 import { cleanSource } from '@/lib/booking/visit-source'
 import { allow, visitorAddress } from '@/lib/rate-limit'
@@ -63,10 +63,7 @@ export async function countVisit({ businessId, pageId, groupId = null, source, c
   const who = visitorFrom(from.headers, now)
   if (!who) return false
   const db = adminDb()
-  if (from.userId) {
-    const [member] = await db.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.businessId, businessId), eq(memberships.userId, from.userId), eq(memberships.status, 'active'))).limit(1)
-    if (member) return false
-  }
+  if (from.userId && await worksHere(businessId, from.userId)) return false
   // Someone who booked has been limited already.
   if (!bookingId && !(await allow('visitsPerAddress', who.address))) return false
 
@@ -85,11 +82,30 @@ export async function countVisit({ businessId, pageId, groupId = null, source, c
   return true
 }
 
+/**
+ * Counts someone answering a form (D-166), and gives that start back. Null for whoever isn't counted: robots, and the
+ * account's own people while they're signed in.
+ */
+export async function countFormStart({ businessId, formId }: { businessId: string; formId: string }, from: { headers: Sent; userId?: string }, now = new Date()): Promise<string | null> {
+  const who = visitorFrom(from.headers, now)
+  if (!who || (from.userId && await worksHere(businessId, from.userId)) || !(await allow('visitsPerAddress', who.address))) return null
+  const [start] = await adminDb().insert(routingStarts).values({ businessId, formId, visitKey: who.key(businessId, 'form', formId), createdAt: now })
+    // Changes nothing, but gives the one from earlier back.
+    .onConflictDoUpdate({ target: routingStarts.visitKey, set: { formId } }).returning({ id: routingStarts.id })
+  return start.id
+}
+
+async function worksHere(businessId: string, userId: string) {
+  const [member] = await adminDb().select({ id: memberships.id }).from(memberships).where(and(eq(memberships.businessId, businessId), eq(memberships.userId, userId), eq(memberships.status, 'active'))).limit(1)
+  return Boolean(member)
+}
+
 /** Wipes what tells one visitor from another once it's a day old, and forgets visits too old to show. Called on the reminder schedule. */
 export async function clearVisitKeys(now = new Date()) {
   const db = adminDb()
   await db.update(pageVisits).set({ visitorKey: null, visitKey: null }).where(and(isNotNull(pageVisits.visitKey), lt(pageVisits.createdAt, new Date(now.getTime() - DAY_MS))))
   await db.delete(pageVisits).where(lt(pageVisits.createdAt, new Date(now.getTime() - KEEP_MS)))
+  await db.update(routingStarts).set({ visitKey: null }).where(and(isNotNull(routingStarts.visitKey), lt(routingStarts.createdAt, new Date(now.getTime() - DAY_MS))))
   await db.update(siteVisits).set({ visitorKey: null }).where(and(isNotNull(siteVisits.visitorKey), lt(siteVisits.createdAt, new Date(now.getTime() - DAY_MS))))
   await db.delete(siteVisits).where(lt(siteVisits.createdAt, new Date(now.getTime() - KEEP_MS)))
 }
