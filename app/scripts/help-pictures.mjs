@@ -86,10 +86,13 @@ try {
         await size(shot.width ?? 960, shot.height ?? 1000)
         await go(shot.path)
         if (shot.steps) await run(`${helpers} ${shot.steps}`)
-        // The steps opened another page.
+        // The steps opened another page, where `then` goes on.
         if (shot.after) { let there = false; for (let i = 0; i < 60 && !there; i++) { await wait(200); there = (await run('return location.pathname').catch(() => '')).startsWith(shot.after) } if (!there) throw new Error(`never got to ${shot.after}, but ${await run('return location.href')}`); await settled(); await wait(400) }
+        if (shot.then) await run(`${helpers} ${shot.then}`)
         // What's only here because this isn't the real site, and anything still moving.
         await run(`document.querySelectorAll('nextjs-portal').forEach((e) => e.remove()); document.activeElement?.blur();
+          // The bar with the save button would cover what's under it.
+          document.querySelectorAll('main *').forEach((e) => { if (getComputedStyle(e).position === 'sticky') e.style.position = 'static' });
           const s = document.createElement('style'); s.textContent = '*{caret-color:transparent!important;animation:none!important;transition:none!important}'; document.head.append(s);
           const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const t = w.currentNode; const v = t.nodeValue.replaceAll('http://localhost:3100', 'https://www.schedulefa.st').replaceAll('localhost:3100', 'schedulefa.st').replaceAll('goal-', '').replace(/\\bada\\d+@/g, 'ada@'); if (v !== t.nodeValue) t.nodeValue = v }`)
         await wait(shot.pause ?? 250)

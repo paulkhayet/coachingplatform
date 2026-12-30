@@ -25,6 +25,14 @@ const fillIn = `${pickDay}
   if (document.querySelector('input[type=tel]')) fill('input[type=tel]', '+44 20 7946 0123');
 `
 
+/** Opens one event type from the list, then unfolds a part of it. */
+const type = (title, part) => ({
+  path: '/app/booking-pages',
+  steps: `const a = await until(() => [...document.querySelectorAll('main a')].find((e) => e.innerText.trim() === '${title}'), 'the event type'); location.assign(a.href); await wait(100)`,
+  after: '/app/booking-pages/',
+  ...(part && { then: `const s = await until(() => [...document.querySelectorAll('summary')].find((e) => e.innerText.trim().startsWith('${part}')), 'the part'); s.click(); await wait(500)`, clip: `[...document.querySelectorAll('details')].find((e) => e.innerText.trim().startsWith('${part}'))` }),
+})
+
 export const shots = [
   { name: 'event-types', as: ME, path: '/app/booking-pages', clip: page, most: 505 },
   { name: 'today', as: ME, path: '/app', width: 1280, clip: `card('Coming up')`, most: 372 },
@@ -34,4 +42,9 @@ export const shots = [
   { name: 'guest-booked', path: '/maya-ellis/intro-call', width: 760, steps: `${fillIn} await press('Confirm booking', 'button'); await until(() => says('You’re booked'), 'the confirmation')`, clip: guestCard },
   { name: 'guest-manage', path: '/maya-ellis/intro-call', width: 760, steps: `${fillIn} await press('Confirm booking', 'button'); await until(() => says('You’re booked'), 'the confirmation'); const link = await until(() => says('Reschedule or cancel', 'a'), 'the way to change it'); location.assign(link.href); await wait(100)`, after: '/m/', clip: guestCard },
   { name: 'poll-answer', as: ME, path: '/app/booking-pages/polls', width: 720, steps: `const at = await until(() => document.documentElement.outerHTML.match(/\\/p\\/[\\w.-]{20,}/), 'the poll'); location.href = at[0]; await wait(100)`, after: '/p/', clip: guestCard, most: 860 },
+  { name: 'event-type-form', as: ME, ...type('Project meeting'), clip: `card('Description')`, most: 640 },
+  { name: 'questions', as: ME, ...type('Project meeting', 'Questions for guests'), most: 560 },
+  { name: 'scheduling-rules', as: ME, ...type('Project meeting', 'Scheduling rules') },
+  { name: 'embed', as: ME, ...type('Project meeting', 'Add it to your website') },
+  { name: 'requests', as: ME, path: '/app', width: 1280, clip: `card('Waiting for your answer')` },
 ]
