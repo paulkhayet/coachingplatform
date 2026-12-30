@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { CalendarCheck, CalendarClock, ChartColumn, Ellipsis, Gauge, Home, Link2, Settings, Sparkles, UsersRound } from 'lucide-react'
+import { BookUser, CalendarCheck, CalendarClock, ChartColumn, Ellipsis, Gauge, Home, Link2, Settings, Sparkles, UsersRound } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { PLAN_PATH } from '@/lib/settings-paths'
 import { cn } from '@/lib/utils'
@@ -15,6 +15,7 @@ const items: Item[] = [
   { href: '/app/bookings', label: 'Bookings', icon: CalendarCheck, main: true },
   { href: '/app/booking-pages', label: 'Event types', icon: Link2, main: true },
   { href: '/app/availability', label: 'Availability', icon: CalendarClock, main: true },
+  { href: '/app/contacts', label: 'Contacts', icon: BookUser },
   { href: '/app/analytics', label: 'Analytics', icon: ChartColumn },
   { href: '/app/team', label: 'Team', icon: UsersRound, team: true },
   { href: '/app/company', label: 'Company', icon: Gauge, company: true },
@@ -83,7 +84,7 @@ export function TabBar(options: NavOptions) {
 }
 
 /** Pages that say what an upgrade adds for themselves, so nobody is told twice on one screen. */
-const SAYS_IT_ITSELF = ['/app/booking-pages', '/app/analytics', '/app/team', '/app/settings']
+const SAYS_IT_ITSELF = ['/app/booking-pages', '/app/contacts', '/app/analytics', '/app/team', '/app/settings']
 
 export function UpgradeLink({ label }: { label: string }) {
   const path = usePathname()

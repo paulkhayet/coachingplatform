@@ -23,12 +23,14 @@ export interface Spot {
 export const SPOT_MINUTES = 30
 
 /** The host picks a free time, then says who it's for (D-106). Times are in the zone the booking page uses. */
-export function AddBookingForm({ starts, others, calendarUnavailable = false, tz, askPhone, price, spot, action, onBooked, onTaken }: {
+export function AddBookingForm({ starts, others, calendarUnavailable = false, tz, askPhone, guest, price, spot, action, onBooked, onTaken }: {
   starts: string[]
   others: OtherTimes
   calendarUnavailable?: boolean
   tz: string
   askPhone: boolean
+  /** Who it's for, when that's known already (D-169). It can still be changed. */
+  guest?: { name: string; email: string; phone: string | null }
   /** What guests usually pay. */
   price?: string
   /** Starts from here instead of the first free day. */
@@ -87,9 +89,9 @@ export function AddBookingForm({ starts, others, calendarUnavailable = false, tz
       {!chosen && typeof others === 'string' && <p className="text-muted-foreground text-sm">With {others}, you can also book outside the usual hours.</p>}
       {/* Kept while they choose another time, with what they've typed. */}
       <div className={cn('grid grid-cols-1 gap-4', !chosen && 'hidden')}>
-        <TextField id="guest-name" name="name" required autoComplete="off" label="Guest’s name" maxLength={120} defaultValue={values?.name} error={errors?.name} />
-        <TextField id="guest-email" name="email" required autoComplete="off" type="email" label="Guest’s email" defaultValue={values?.email} error={errors?.email} />
-        {askPhone && <TextField id="guest-phone" name="phone" required autoComplete="off" type="tel" label="Guest’s phone number" maxLength={40} defaultValue={values?.phone} error={errors?.phone} />}
+        <TextField id="guest-name" name="name" required autoComplete="off" label="Guest’s name" maxLength={120} defaultValue={values?.name ?? guest?.name} error={errors?.name} />
+        <TextField id="guest-email" name="email" required autoComplete="off" type="email" label="Guest’s email" defaultValue={values?.email ?? guest?.email} error={errors?.email} />
+        {askPhone && <TextField id="guest-phone" name="phone" required autoComplete="off" type="tel" label="Guest’s phone number" maxLength={40} defaultValue={values?.phone ?? guest?.phone ?? undefined} error={errors?.phone} />}
         {chosen && wrong && <Alert variant="destructive"><AlertDescription>{wrong}</AlertDescription></Alert>}
         <input type="hidden" name="start" value={chosen ?? ''} />
         {chosen && outside.has(chosen) && <input type="hidden" name="anyHours" value="1" />}

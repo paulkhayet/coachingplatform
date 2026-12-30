@@ -1,9 +1,11 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { z } from 'zod'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
+import { contactBookings, latestDetails } from '@/lib/booking/contacts'
 import { formatCents } from '@/lib/booking/policy'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { requireWorkspace } from '@/lib/workspace'
@@ -15,18 +17,21 @@ import { bookingChoices } from './options'
 export const metadata: Metadata = { title: 'Book for a guest' }
 
 /** The host's side books a time for someone, for example after a phone call (D-106). */
-export default async function AddBookingPage({ searchParams }: { searchParams: Promise<{ type?: string; length?: string; host?: string }> }) {
+export default async function AddBookingPage({ searchParams }: { searchParams: Promise<{ type?: string; length?: string; host?: string; for?: string }> }) {
   const { business, membership } = await requireWorkspace()
   const params = await searchParams
-  const { types, type, lengths, length, host, page, askPhone, times, others, tz } = await bookingChoices(business, membership, { type: params.type, minutes: Number(params.length), host: params.host })
+  // Someone who has booked before (D-169): their details, and what they had last time, to start from.
+  const before = z.uuid().safeParse(params.for).success ? await contactBookings(business.id, params.for!) : null
+  const guest = before?.length ? latestDetails(before) : undefined
+  const { types, type, lengths, length, host, page, askPhone, times, others, tz } = await bookingChoices(business, membership, { type: params.type ?? before?.find((b) => b.booking_page_id)?.booking_page_id ?? undefined, minutes: Number(params.length), host: params.host })
   const href = (o: { type?: string; length?: number; host?: string }) => {
-    const q = new URLSearchParams(Object.entries({ type: type?.id, length: lengths.length > 1 ? length?.minutes : undefined, host: type?.host ? undefined : host, ...o }).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])))
+    const q = new URLSearchParams(Object.entries({ for: guest?.id, type: type?.id, length: lengths.length > 1 ? length?.minutes : undefined, host: type?.host ? undefined : host, ...o }).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])))
     return `/app/bookings/new?${q}`
   }
 
   return (
     <div className="grid max-w-2xl grid-cols-1 gap-6">
-      <PageHeader title="Book for a guest" back={{ href: '/app/bookings', label: 'Bookings' }}>For someone who asked you directly, like on the phone. We’ll email them the confirmation, with a link to change or cancel it.</PageHeader>
+      <PageHeader title={guest ? `Book ${guest.name} again` : 'Book for a guest'} back={guest ? { href: `/app/contacts/${guest.id}`, label: guest.name } : { href: '/app/bookings', label: 'Bookings' }}>{guest ? 'Choose what and when.' : 'For someone who asked you directly, like on the phone.'} We’ll email them the confirmation, with a link to change or cancel it.</PageHeader>
       {types.length === 0 ? (
         <Card>
           <CardHeader>
@@ -48,7 +53,7 @@ export default async function AddBookingPage({ searchParams }: { searchParams: P
                 <p className="text-sm font-medium">Time</p>
                 <p className="text-muted-foreground text-sm">Any free time in the next {MAX_LOOKAHEAD_DAYS} days. Your minimum notice and daily limit don’t apply here.</p>
               </div>
-              <AddBookingForm key={href({})} starts={times.starts.map((s) => s.toISOString())} others={typeof others === 'string' ? others : others.map((s) => s.toISOString())} calendarUnavailable={times.calendarUnavailable} tz={tz!} askPhone={askPhone}
+              <AddBookingForm key={href({})} starts={times.starts.map((s) => s.toISOString())} others={typeof others === 'string' ? others : others.map((s) => s.toISOString())} calendarUnavailable={times.calendarUnavailable} tz={tz!} askPhone={askPhone} guest={guest}
                 price={length.priceCents === null ? undefined : formatCents(length.priceCents)} action={addBooking.bind(null, { type: type.id, minutes: length.minutes, host })} />
             </>}
           </CardContent>

@@ -16,6 +16,7 @@ import { WhenRow } from '@/components/booking/when-row'
 import { LinkLine } from '@/components/ui/link-pending'
 import { PageHeader } from '@/components/ui/page-header'
 import type { BookingAnswer, BookingStatus } from '@/db/schema'
+import { workspacePlan } from '@/lib/billing/server'
 import { fillIn, type AutoEmail } from '@/lib/booking/auto-emails'
 import { clientLink } from '@/lib/booking/client-links'
 import { placesTaken } from '@/lib/booking/group'
@@ -115,6 +116,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
 
   const { data: adder } = b.added_by && b.added_by !== user.id ? await supabase.from('profiles').select('full_name').eq('id', b.added_by).maybeSingle<{ full_name: string | null }>() : { data: null }
 
+  const { contacts } = (await workspacePlan(business.id)).limits
   // Booked with a client link (D-137).
   const link = b.client_link_id ? await clientLink(b.client_link_id) : null
 
@@ -235,6 +237,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               <span className="font-medium">{b.guest_name}</span>
               {b.guest_email && <a href={`mailto:${b.guest_email}`} className="text-primary block break-all hover:underline">{b.guest_email}</a>}
               {b.guest_phone && <span className="block"><PhoneLink number={b.guest_phone} /></span>}
+              {b.guest_email && !elsewhere && contacts && <Link href={`/app/contacts/${b.id}`} className="text-primary mt-1 block hover:underline">Everything they’ve booked, and your notes</Link>}
             </Detail>}
             {/* A cancelled booking's meeting is gone, so its link leads nowhere. */}
             {(cancelled || ranOut) && joinUrl ? <Detail label="Where">{locationLabel}</Detail> : (

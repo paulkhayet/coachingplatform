@@ -1037,6 +1037,8 @@ export const bookings = pgTable(
     index('bookings_host_starts_idx').on(t.hostMembershipId, t.startsAt),
     index('bookings_host_user_starts_idx').on(t.hostUserId, t.startsAt),
     index('bookings_page_idx').on(t.bookingPageId),
+    // Everything one guest has booked (D-169).
+    index('bookings_guest_idx').on(t.businessId, sql`lower(${t.guestEmail})`).where(sql`${t.guestEmail} is not null`),
     index('bookings_confirmed_starts_idx').on(t.startsAt).where(sql`${t.status} = 'confirmed'`),
     index('bookings_zoom_retry_idx').on(t.zoomRetryAt).where(sql`${t.zoomRetryAt} is not null`),
     index('bookings_calendar_retry_idx').on(t.calendarRetryAt).where(sql`${t.calendarRetryAt} is not null`),
@@ -1461,6 +1463,23 @@ export const oldFormLinks = pgTable('old_form_links', {
   formId: uuid('form_id').notNull().references(() => routingForms.id, { onDelete: 'cascade' }),
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.businessId, t.slug] }), index('old_form_links_form_idx').on(t.formId)])
+
+/**
+ * What a team writes down about a guest (D-169), who never sees it. Contacts have no table of their own: they're the
+ * people who have booked, told apart by email address, so there's nothing to keep in step with their bookings.
+ */
+export const contactNotes = pgTable('contact_notes', {
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  guestEmail: text('guest_email').notNull(),
+  note: text('note').notNull(),
+  updatedBy: uuid('updated_by').references(() => profiles.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.businessId, t.guestEmail] }),
+  index('contact_notes_updated_by_idx').on(t.updatedBy),
+  check('contact_notes_email', sql`${t.guestEmail} = lower(${t.guestEmail})`),
+  check('contact_notes_note', sql`char_length(${t.note}) between 1 and 5000`),
+])
 
 /**
  * Someone who began answering a form (D-166), counted like a visit to a booking page (D-146): once a day, with a scrambled
