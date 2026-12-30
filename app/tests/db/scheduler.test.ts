@@ -3,7 +3,7 @@ import postgres from 'postgres'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { adminDb } from '@/db/server'
 import type { EmailMessage } from '@/lib/booking/emails'
-import { acceptRequest, afterConfirmed, answerUrl, availableStarts, availableStartsFor, bookCall, bookingIdFromToken, bookingView, cancelBooking, checkoutForRequest, clientLinkPage, closeRequest, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, listPublicPages, manageUrl, movedLink, paymentAccount, releaseHold, releaseMember, requestFromLink, rescheduleBooking, retryCalendarChanges, retryZoomChanges, sendDueReminders, sendUnsentEmails, tellLapsedRequests, timesToBook, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
+import { acceptRequest, afterConfirmed, answerUrl, availableStarts, availableStartsFor, bookCall, bookingIdFromToken, bookingView, cancelBooking, checkoutForRequest, clientLinkPage, closeRequest, confirmPaidCheckout, expireOldHolds, findPublicPage, groupStarts, guestCalendarFile, listPublicPages, manageUrl, movedLink, ownLimits, paymentAccount, releaseHold, releaseMember, requestFromLink, rescheduleBooking, retryCalendarChanges, retryZoomChanges, sendDueReminders, sendUnsentEmails, tellLapsedRequests, timesToBook, timesToMoveTo, upcomingByMember } from '@/lib/booking/server'
 import { linkProblem, suggestLink } from '@/lib/booking/link-check'
 import { bookingEventId } from '@/lib/google/calendar'
 import { allow } from '@/lib/rate-limit'
@@ -334,6 +334,61 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(await rescheduleBooking(other, new Date('2031-06-04T22:00:00Z'), now)).toEqual({ ok: false, reason: 'taken' })
       expect(await rescheduleBooking(a.id, new Date('2031-06-04T22:00:00Z'), now)).toEqual({ ok: true })
       expect(await rescheduleBooking(other, new Date('2031-06-04T23:00:00Z'), now, { userId: hana.id })).toEqual({ ok: true })
+    })
+  })
+
+  describe('weekly and monthly limits (D-160)', () => {
+    const page = async (p: Person, slug = p.pageSlug) => (await findPublicPage(p.slug, slug))!
+    const guest = (start: string) => ({ start, name: 'Gus', email: `g${Math.random()}@example.com`, phone: '', notes: '', timezone: 'UTC', website: '' })
+    const offered = async (p: Person, day: string, slug?: string) => (await availableStarts((await page(p, slug)).page, new Date(`${day}T00:00:00Z`), new Date(`${day}T23:59:00Z`), now)).starts.length
+    const tryAll = async (tries: [Person, string, string?][]) => (await Promise.all(tries.map(async ([p, start, slug]) => bookCall(await page(p, slug), guest(start), { answers: [] }, now)))).map((r) => (r.ok ? 'booked' : r.reason)).sort()
+
+    it('closes a week once an event type has had its most, however many people ask at the same moment', async () => {
+      const wen = await person('Wen Weekly')
+      await sql`UPDATE public.booking_pages SET max_per_week = 2, min_notice_minutes = 0 WHERE id = ${wen.page}`
+      expect(await tryAll(['03', '04', '05', '06'].map((d) => [wen, `2031-06-${d}T10:00:00Z`]))).toEqual(['booked', 'booked', 'taken', 'taken'])
+      expect([await offered(wen, '2031-06-06'), await offered(wen, '2031-06-09')]).toEqual([0, 16])
+      // A guest can move within a full week but not into one, and the host can go over.
+      const [one] = await sql`SELECT id FROM public.bookings WHERE booking_page_id = ${wen.page} LIMIT 1`
+      expect(await rescheduleBooking(one.id, new Date('2031-06-06T15:00:00Z'), now)).toEqual({ ok: true })
+      const later = await book(wen, '2031-06-09T10:00:00Z')
+      expect(await rescheduleBooking(later, new Date('2031-06-05T15:00:00Z'), now)).toEqual({ ok: false, reason: 'taken' })
+      expect((await timesToBook((await page(wen)).page, undefined, now)).starts.some((s) => s.toISOString().startsWith('2031-06-05'))).toBe(true)
+      expect(await bookCall(await page(wen), guest('2031-06-05T14:00:00Z'), { answers: [], addedBy: { userId: wen.id } }, now)).toMatchObject({ ok: true })
+    })
+
+    it('counts everything someone does towards their own limits, even in two places at once', async () => {
+      const [moe, other] = [await person('Moe Monthly'), await person('Moe Elsewhere')]
+      await sql`UPDATE public.booking_pages SET min_notice_minutes = 0 WHERE id IN (${moe.page}, ${other.page})`
+      const [second] = await sql`INSERT INTO public.booking_pages (business_id, host_membership_id, title, slug, duration_minutes, location_type, location_detail, min_notice_minutes, active) VALUES (${moe.account}, ${moe.host}, 'Other', 'other', 30, 'phone', 'Call', 0, true) RETURNING id`
+      await as(sql, moe.id, (tx) => tx`INSERT INTO public.availability_limits (user_id, max_per_month) VALUES (${moe.id}, 3)`)
+      await book(moe, '2031-06-02T07:00:00Z')
+      // Five guests, two event types, two places left in June. None of them clash with each other.
+      expect(await tryAll([[moe, '2031-06-03T10:00:00Z'], [moe, '2031-06-04T10:00:00Z', 'other'], [moe, '2031-06-10T10:00:00Z'], [moe, '2031-06-11T10:00:00Z', 'other'], [moe, '2031-06-17T10:00:00Z']])).toEqual(['booked', 'booked', 'taken', 'taken', 'taken'])
+      expect([await offered(moe, '2031-06-30'), await offered(moe, '2031-06-30', 'other'), await offered(moe, '2031-07-01')]).toEqual([0, 0, 16])
+      expect((await ownLimits(moe.id, 'UTC', now, new Date('2031-07-02T00:00:00Z'), now)).full(new Date('2031-06-20T12:00:00Z'))).toBe(true)
+      // One that's cancelled gives its place back.
+      const [one] = await sql`SELECT id FROM public.bookings WHERE booking_page_id = ${second.id} OR booking_page_id = ${moe.page} ORDER BY starts_at DESC LIMIT 1`
+      await cancelBooking(one.id, 'guest', now)
+      expect(await offered(moe, '2031-06-30')).toBe(16)
+      expect(await offered(other, '2031-06-30')).toBe(16)
+    })
+
+    it('counts a group event’s session once, and lets guests join one after the limit is reached', async () => {
+      const gwen = await person('Gwen Groups')
+      await sql`UPDATE public.booking_pages SET places = 3, min_notice_minutes = 0 WHERE id = ${gwen.page}`
+      await sql`INSERT INTO public.availability_limits (user_id, max_per_week) VALUES (${gwen.id}, 1)`
+      expect(await tryAll([[gwen, '2031-06-04T10:00:00Z']])).toEqual(['booked'])
+      expect(await tryAll([[gwen, '2031-06-04T10:00:00Z'], [gwen, '2031-06-05T10:00:00Z']])).toEqual(['booked', 'taken'])
+    })
+
+    it('is private to each person', async () => {
+      const [ida, eve] = [await person('Ida Limits'), await person('Eve Limits')]
+      await as(sql, ida.id, (tx) => tx`INSERT INTO public.availability_limits (user_id, max_per_day) VALUES (${ida.id}, 4)`)
+      expect(await as(sql, eve.id, (tx) => tx`SELECT * FROM public.availability_limits`)).toHaveLength(0)
+      expect(await as(sql, eve.id, (tx) => tx`UPDATE public.availability_limits SET max_per_day = 1 RETURNING user_id`)).toHaveLength(0)
+      await expect(as(sql, eve.id, (tx) => tx`INSERT INTO public.availability_limits (user_id, max_per_day) VALUES (${ida.id}, 1) ON CONFLICT (user_id) DO UPDATE SET max_per_day = 1`)).rejects.toMatchObject({ code: '42501' })
+      await expect(as(sql, ida.id, (tx) => tx`UPDATE public.availability_limits SET max_per_week = 0`)).rejects.toMatchObject({ code: '23514' })
     })
   })
 

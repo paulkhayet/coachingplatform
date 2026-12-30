@@ -527,6 +527,28 @@ export const availabilitySchedules = pgTable(
   ],
 )
 
+/**
+ * The most bookings a person takes in all, whatever they're for and in every business they work with (D-160). Private to
+ * them. Booking them locks their row, so two guests can't both get the last place.
+ */
+export const availabilityLimits = pgTable(
+  'availability_limits',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => authUsers.id, { onDelete: 'cascade' }),
+    maxPerDay: integer('max_per_day'),
+    maxPerWeek: integer('max_per_week'),
+    maxPerMonth: integer('max_per_month'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('availability_limits_day', sql`${t.maxPerDay} is null or ${t.maxPerDay} between 1 and 100`),
+    check('availability_limits_week', sql`${t.maxPerWeek} is null or ${t.maxPerWeek} between 1 and 500`),
+    check('availability_limits_month', sql`${t.maxPerMonth} is null or ${t.maxPerMonth} between 1 and 2000`),
+  ],
+)
+
 /** Blocks of time a person isn't available, for every business they work with (D-057). Private to them. */
 export const availabilityTimeOff = pgTable(
   'availability_time_off',
@@ -735,6 +757,9 @@ export const bookingPages = pgTable(
     bufferAfterMinutes: integer('buffer_after_minutes').notNull().default(0),
     // The most bookings of this kind each host takes on one day of theirs (D-090). Null means no limit.
     maxPerDay: integer('max_per_day'),
+    /** The same for a week and a month (D-160). */
+    maxPerWeek: integer('max_per_week'),
+    maxPerMonth: integer('max_per_month'),
     active: boolean('active').notNull().default(true),
     // Paid calls (D-056): null means free. Whole US cents.
     priceCents: integer('price_cents'),
@@ -797,6 +822,8 @@ export const bookingPages = pgTable(
     check('booking_pages_duration', sql`${t.durationMinutes} between 5 and 480`),
     check('booking_pages_notice', sql`${t.minNoticeMinutes} between 0 and 43200`),
     check('booking_pages_max_per_day', sql`${t.maxPerDay} is null or ${t.maxPerDay} between 1 and 100`),
+    check('booking_pages_max_per_week', sql`${t.maxPerWeek} is null or ${t.maxPerWeek} between 1 and 500`),
+    check('booking_pages_max_per_month', sql`${t.maxPerMonth} is null or ${t.maxPerMonth} between 1 and 2000`),
     check('booking_pages_window', sql`${t.windowDays} between 1 and 365`),
     check('booking_pages_buffers', sql`${t.bufferBeforeMinutes} between 0 and 240 and ${t.bufferAfterMinutes} between 0 and 240`),
   ],

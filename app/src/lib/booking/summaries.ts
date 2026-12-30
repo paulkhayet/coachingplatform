@@ -1,4 +1,5 @@
 import { whenLabel, type AutoEmail } from './auto-emails'
+import { MOST_FIELDS } from './limits'
 import { reminderLabel } from './reminders'
 
 // What an event type's folded settings say about themselves (D-112), from what's typed in the form right now.
@@ -23,18 +24,21 @@ export interface Rules {
   bufferBeforeMinutes: string
   bufferAfterMinutes: string
   maxPerDay: string
+  maxPerWeek: string
+  maxPerMonth: string
 }
 
 /** "4 hours’ notice, up to 30 days ahead, 10 minutes free after" */
 export function rulesSummary(r: Rules) {
-  const [notify, days, before, after, most] = [r.minNoticeMinutes, r.windowDays, r.bufferBeforeMinutes, r.bufferAfterMinutes, r.maxPerDay].map(number)
+  const [notify, days, before, after] = [r.minNoticeMinutes, r.windowDays, r.bufferBeforeMinutes, r.bufferAfterMinutes].map(number)
+  const most = MOST_FIELDS.filter((f) => number(r[f.name])).map((f) => `${number(r[f.name])} ${f.after}`)
   return sentence([
     notify ? notice(notify) : 'no notice needed',
     days ? `up to ${count(days, 'day')} ahead` : '',
     before && after ? (before === after ? `${count(before, 'minute')} free before and after` : `${count(before, 'minute')} free before and ${after} after`)
       : before ? `${count(before, 'minute')} free before`
       : after ? `${count(after, 'minute')} free after` : '',
-    most ? `at most ${most} a day` : '',
+    most.length ? `at most ${list(most)}` : '',
   ])
 }
 

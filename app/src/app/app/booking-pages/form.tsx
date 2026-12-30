@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils'
 import type { FieldErrors } from '@/lib/validation'
 import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { DayRows, useDays } from '../availability/forms'
+import { MOST_FIELDS } from '@/lib/booking/limits'
 import type { PageDefaults } from './defaults'
 import { EmailsEditor } from './emails-editor'
 import { HostPicker, firstPick, pickedHosts, type HostChoice } from './host-picker'
@@ -71,7 +72,7 @@ type Part = 'hours' | 'rules' | 'guests' | 'price' | 'questions' | 'reminders' |
 /** The folded part each mistake is in, so it can be opened. The rest are always on show. */
 const PART_OF: Record<string, Part> = {
   hours: 'hours',
-  minNoticeMinutes: 'rules', windowDays: 'rules', bufferBeforeMinutes: 'rules', bufferAfterMinutes: 'rules', maxPerDay: 'rules',
+  minNoticeMinutes: 'rules', windowDays: 'rules', bufferBeforeMinutes: 'rules', bufferAfterMinutes: 'rules', maxPerDay: 'rules', maxPerWeek: 'rules', maxPerMonth: 'rules',
   places: 'guests',
   priceCents: 'price', refundCutoffHours: 'price',
   questions: 'questions',
@@ -137,7 +138,7 @@ function NoticeField({ value, onChange, error, who }: { who: string; value: stri
 function Rule({ id, label, hint, error, children }: { id: string; label: React.ReactNode; hint: React.ReactNode; error?: string; children: React.ReactNode }) {
   return (
     <div className="grid gap-x-8 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className="sm:self-end">{label}</Label>
       <div className="grid gap-1.5 sm:row-span-2 sm:self-center">{children}</div>
       {error ? <FieldError id={`${id}-note`} className="sm:self-start">{error}</FieldError> : <Hint id={`${id}-note`} className="sm:self-start">{hint}</Hint>}
     </div>
@@ -166,7 +167,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [connectGoogle, connectZoom] = [mine && noGoogle, mine && noZoom]
   const [ownHours, setOwnHours] = useState(Boolean(defaults.hours))
   const { days, update, toggle, weekly } = useDays(defaults.hours ?? usualHours)
-  const [rules, setRules] = useState<Rules>({ minNoticeMinutes: String(defaults.minNoticeMinutes), windowDays: String(defaults.windowDays), bufferBeforeMinutes: String(defaults.bufferBeforeMinutes), bufferAfterMinutes: String(defaults.bufferAfterMinutes), maxPerDay: defaults.maxPerDay })
+  const [rules, setRules] = useState<Rules>({ minNoticeMinutes: String(defaults.minNoticeMinutes), windowDays: String(defaults.windowDays), bufferBeforeMinutes: String(defaults.bufferBeforeMinutes), bufferAfterMinutes: String(defaults.bufferAfterMinutes), maxPerDay: defaults.maxPerDay, maxPerWeek: defaults.maxPerWeek, maxPerMonth: defaults.maxPerMonth })
   const [group, setGroup] = useState(defaults.places !== '')
   const [places, setPlaces] = useState(defaults.places || '10')
   const [others, setOthers] = useState(defaults.allowOthers)
@@ -232,6 +233,8 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       note: reminderNote,
     }
   }
+  // Weekly and monthly limits come with Pro and Team (D-160). Ones set before a downgrade can still be changed.
+  const mosts = MOST_FIELDS.filter((f) => !locked || f.name === 'maxPerDay' || defaults[f.name])
   const badge = locked && <Badge variant="accent">{upgradeTo}</Badge>
   /** For a folded part the template keeps the same. */
   const same = (part: TemplatePart) => (keeps(part) ? { disabled: true, badge: <Badge variant="outline" className="max-sm:hidden">From the template</Badge> } : {})
@@ -322,7 +325,10 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           <Rule id="windowDays" label="Booking window" hint={client ? `How far ahead they can book, up to ${MAX_LOOKAHEAD_DAYS} days.` : 'How far ahead guests can book.'} error={e.windowDays}><Input min={1} max={client ? MAX_LOOKAHEAD_DAYS : 365} after="days" {...rule('windowDays')} /></Rule>
           <Rule id="bufferBeforeMinutes" label="Buffer before" hint="Free time needed before each booking." error={e.bufferBeforeMinutes}><Input min={0} max={240} step={5} after="minutes" {...rule('bufferBeforeMinutes')} /></Rule>
           <Rule id="bufferAfterMinutes" label="Buffer after" hint="Free time needed after each booking." error={e.bufferAfterMinutes}><Input min={0} max={240} step={5} after="minutes" {...rule('bufferAfterMinutes')} /></Rule>
-          <Rule id="maxPerDay" label={group ? 'Most sessions a day' : 'Most bookings a day'} hint={client ? 'How many they can book with this link on one day.' : `Once you reach it, that day closes.${!mine ? ' With a group, each person has their own count.' : ''}`} error={e.maxPerDay}><Input min={1} max={100} placeholder="No limit" {...rule('maxPerDay')} /></Rule>
+          <Rule id="maxPerDay" label={group ? 'Most sessions' : 'Most bookings'} error={e.maxPerDay ?? e.maxPerWeek ?? e.maxPerMonth}
+            hint={client ? 'How many they can book with this link.' : `Once you reach ${mosts.length > 1 ? 'one, the rest of that day, week or month closes' : 'it, that day closes'}.${!mine ? ' With a group, each person has their own count.' : ''}`}>
+            {mosts.map(({ name, max, after }) => <Input key={name} min={1} max={max} placeholder="No limit" after={after} aria-label={`Most ${group ? 'sessions' : 'bookings'} ${after}`} {...rule(name)} aria-describedby="maxPerDay-note" />)}
+          </Rule>
         </Fold>
 
         <Fold title={client ? 'Who comes' : 'Guests'} summary={guestsSummary({ places: group ? places : '', others, accepts: approval ? (mine ? 'you accept' : 'a host accepts') : null, listed, client: Boolean(client) })} {...fold('guests')}>
@@ -410,7 +416,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       </Folds>
       {template?.choices}
 
-      {locked && <Hint className="px-1">Several lengths and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
+      {locked && <Hint className="px-1">Several lengths, weekly limits and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
 
       {/* Always in reach. It stops at the end of the form, above whatever comes next. */}
       <div className="from-background sticky bottom-14 z-10 -mb-3 md:bottom-0 bg-linear-to-t from-60% to-transparent pb-3">

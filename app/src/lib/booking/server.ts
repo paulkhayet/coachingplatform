@@ -5,6 +5,7 @@ import { type SQL, and, between, eq, gt, inArray, isNotNull, isNull, lt, lte, ne
 import { adminDb, type AdminDb } from '@/db/server'
 import {
   availabilityDateHours,
+  availabilityLimits,
   availabilitySchedules,
   availabilityTimeOff,
   bookingEmails,
@@ -35,7 +36,8 @@ import { onPaidPlan, workspacePlan } from '@/lib/billing/server'
 import { senderMark } from '@/lib/sender-mark'
 import { isTimeZone } from '@/lib/time-zones'
 import { SLUG_PATTERN } from '@/lib/validation'
-import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, intersect, localDay, merge, parseDateHours, parseWeeklyHours, subtract, type Interval } from '@/lib/slots'
+import { daysNear, fullTimes, hasLimit, type Most } from './limits'
+import { DEFAULT_WEEKLY_HOURS, bookableStarts, hoursForBusiness, intersect, merge, parseDateHours, parseWeeklyHours, subtract, type Interval } from '@/lib/slots'
 import { bookingEventId, busyTimes, createBookingEvent, deleteBookingEvent, forgetBusyTimes, recentBusyTimes, updateBookingEvent } from '@/lib/google/calendar'
 import { getConnection } from '@/lib/google/server'
 import { getStripeAccount } from '@/lib/stripe/connect'
@@ -287,11 +289,14 @@ async function hostContext(membershipId: string) {
       openingHours: businesses.openingHours,
       businessTimezone: businesses.timezone,
       timezone: sql<string>`coalesce(${availabilitySchedules.timezone}, ${businesses.timezone})`,
+      // The whole row: picked columns read as no row at all when the first of them is empty.
+      most: availabilityLimits,
     })
     .from(memberships)
     .innerJoin(businesses, eq(businesses.id, memberships.businessId))
     .leftJoin(availabilitySchedules, eq(availabilitySchedules.userId, memberships.userId))
     .leftJoin(membershipAvailability, eq(membershipAvailability.membershipId, memberships.id))
+    .leftJoin(availabilityLimits, eq(availabilityLimits.userId, memberships.userId))
     .where(eq(memberships.id, membershipId))
     .limit(1)
   return row
@@ -312,7 +317,7 @@ export type SlotsResult = { starts: Date[]; calendarUnavailable: boolean }
  * calendar can't be read: an unknown time is never treated as free. `recent` accepts what Google said up to
  * a minute ago, for showing times to guests (D-079). `hours` are the event type's own, if it has any (D-103).
  */
-async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false, hours }: { ignoreBookingId?: string; recent?: boolean; hours?: WeeklyWindow[] | null } = {}): Promise<{ open: Interval[]; busy: Interval[]; timezone: string } | 'unknown' | null> {
+async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false, hours }: { ignoreBookingId?: string; recent?: boolean; hours?: WeeklyWindow[] | null } = {}): Promise<{ open: Interval[]; busy: Interval[]; userId: string; timezone: string; most: Most | null } | 'unknown' | null> {
   const db = adminDb()
   const host = await hostContext(membershipId)
   if (!host) return null
@@ -362,7 +367,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
     timeOff,
     dateHours: parseDateHours(dates),
   })
-  return { open: openHours, busy, timezone: host.timezone }
+  return { open: openHours, busy, userId: host.userId, timezone: host.timezone, most: host.most }
 }
 
 /** Leaves out a booking, and its rows for any other hosts (D-095). */
@@ -408,14 +413,14 @@ type TeamSlots = { hosts: string[]; starts: Date[] }
  * already has the booking, when a guest moves one, or who the guest chose. `recent` is for showing times, never for
  * accepting one (see memberTime).
  */
-export async function availableStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots> {
+export async function availableStarts(page: PageToBook, from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots> {
   return (await availableStartsFor(page, [page.durationMinutes], from, to, now, opts))[0]
 }
 
 type PageStartOptions = { ignoreBookingId?: string; hosts?: string[]; recent?: boolean }
 
 /** The same for several lengths (D-100), in the order given. Calendars are only read once. */
-export async function availableStartsFor(page: BookingPage, lengths: number[], from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots[]> {
+export async function availableStartsFor(page: PageToBook, lengths: number[], from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots[]> {
   const hosts = await hostsOf(page)
   const teams = opts.hosts ? [opts.hosts] : teamsOf(page, hosts)
   const found = await teamStarts(page, lengths, teams, from, to, now, { ...opts, limit: page, hours: hoursOf(page, hosts) })
@@ -430,8 +435,12 @@ const freeTeams = ({ teams }: HostSlots, start: Date) => teams.filter((t) => t.s
 
 type SlotRules = Pick<BookingPage, 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>
 
-/** `limit` is the event type whose daily limit applies (D-090), if one does. */
-type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: Pick<BookingPage, 'id' | 'maxPerDay'>; hours?: HoursOf }
+/** `limit` is the event type a guest is booking, whose limits apply along with its hosts' own (D-090, D-160). */
+type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: PageLimit; hours?: HoursOf }
+
+/** An event type to find times for. With `byHost`, someone on the host's side is booking it, so nobody's limits apply (see hostRules). */
+type PageToBook = BookingPage & { byHost?: boolean }
+type PageLimit = Pick<PageToBook, 'id' | keyof Most | 'byHost'>
 
 /** An event type's own hours, or null when it uses its hosts' usual ones (D-103). Hours that can't be read are no hours: unknown isn't free. */
 const ownHours = (page: Pick<BookingPage, 'hours'> | undefined) => (page?.hours ? parseWeeklyHours(page.hours) : null)
@@ -440,31 +449,43 @@ const ownHours = (page: Pick<BookingPage, 'hours'> | undefined) => (page?.hours 
 type HoursOf = (membershipId: string) => WeeklyWindow[] | null
 const hoursOf = (page: Pick<BookingPage, 'hours'> | undefined, hosts: PageHost[]): HoursOf => (id) => hosts.find((h) => h.id === id)?.hours ?? ownHours(page)
 
-/** The host's days between two times that already have this event type's most bookings (D-090). */
-async function fullDays(limit: StartOptions['limit'], hostMembershipId: string, timezone: string, from: Date, to: Date, now: Date, ignoreBookingId?: string, db: Exec = adminDb()) {
-  if (!limit?.maxPerDay) return new Set<string>()
-  const rows = await db
-    .select({ start: bookings.startsAt })
-    .from(bookings)
-    // Two days either side covers the whole of the first and last day, wherever the host is.
-    .where(and(eq(bookings.bookingPageId, limit.id), eq(bookings.hostMembershipId, hostMembershipId), isNull(bookings.sessionId), holding(now), between(bookings.startsAt, new Date(from.getTime() - 2 * DAY_MS), new Date(to.getTime() + 2 * DAY_MS)), notPartOf(ignoreBookingId)))
-  const taken = new Map<string, number>()
-  for (const r of rows) taken.set(localDay(r.start, timezone), (taken.get(localDay(r.start, timezone)) ?? 0) + 1)
-  return new Set([...taken].filter(([, n]) => n >= limit.maxPerDay!).map(([day]) => day))
+type Limited = Pick<HostToBook, 'membershipId' | 'userId' | 'timezone' | 'most'>
+
+/** Which times between `from` and `to` are in a day, week or month with no room left, going by the bookings that `whose` picks out. A group event's session counts once. */
+async function noRoom(most: Most | null, whose: SQL | undefined, timezone: string, from: Date, to: Date, now: Date, ignoreBookingId?: string, db: Exec = adminDb()): Promise<(start: Date) => boolean> {
+  if (!hasLimit(most)) return () => false
+  const near = daysNear(most) * DAY_MS
+  const rows = await db.select({ start: bookings.startsAt }).from(bookings)
+    .where(and(whose, isNull(bookings.sessionId), holding(now), between(bookings.startsAt, new Date(from.getTime() - near), new Date(to.getTime() + near)), notPartOf(ignoreBookingId)))
+  return fullTimes(most, rows.map((r) => r.start), timezone)
+}
+
+/** When a host has the most bookings they take: of this event type (D-090), or of everything they do, in every business (D-160). */
+async function fullAround(limit: StartOptions['limit'], host: Limited, from: Date, to: Date, now: Date, ignoreBookingId?: string, db: Exec = adminDb()): Promise<(start: Date) => boolean> {
+  if (!limit || limit.byHost) return () => false
+  const here = await noRoom(limit, and(eq(bookings.bookingPageId, limit.id), eq(bookings.hostMembershipId, host.membershipId)), host.timezone, from, to, now, ignoreBookingId, db)
+  const anywhere = await noRoom(host.most, eq(bookings.hostUserId, host.userId), host.timezone, from, to, now, ignoreBookingId, db)
+  return (start) => here(start) || anywhere(start)
+}
+
+/** Someone's own limits on their bookings (D-160), and which times those leave no room for. */
+export async function ownLimits(userId: string, timezone: string, from: Date, to: Date, now = new Date()): Promise<{ most: Most | null; full: (start: Date) => boolean }> {
+  const [most = null] = await adminDb().select({ maxPerDay: availabilityLimits.maxPerDay, maxPerWeek: availabilityLimits.maxPerWeek, maxPerMonth: availabilityLimits.maxPerMonth }).from(availabilityLimits).where(eq(availabilityLimits.userId, userId)).limit(1)
+  return { most, full: await noRoom(most, eq(bookings.hostUserId, userId), timezone, from, to, now) }
 }
 
 /**
- * Runs `save` unless that day is full for any of these hosts (D-090). Locking the event type first makes people who
- * book at the same moment go one at a time, so the day's last place can't be taken twice.
+ * Runs `save` unless one of these hosts has no room left then (D-090, D-160). Locking what has the limit first, the event
+ * type or the person, makes people who book at the same moment go one at a time, so the last place can't be taken twice.
  */
-async function withinDailyLimit<T>(limit: StartOptions['limit'], hosts: { membershipId: string; timezone: string }[], start: Date, now: Date, save: (db: Exec) => Promise<T>, ignoreBookingId?: string): Promise<T | 'full'> {
-  if (!limit?.maxPerDay) return save(adminDb())
+async function withinLimits<T>(limit: StartOptions['limit'], hosts: Limited[], start: Date, now: Date, save: (db: Exec) => Promise<T>, ignoreBookingId?: string): Promise<T | 'full'> {
+  const people = hosts.filter((h) => hasLimit(h.most)).map((h) => h.userId)
+  if (!limit || limit.byHost || (!hasLimit(limit) && !people.length)) return save(adminDb())
   return adminDb().transaction(async (tx) => {
-    await tx.select({ id: bookingPages.id }).from(bookingPages).where(eq(bookingPages.id, limit.id)).for('no key update')
-    for (const host of hosts) {
-      const full = await fullDays(limit, host.membershipId, host.timezone, start, start, now, ignoreBookingId, tx)
-      if (full.has(localDay(start, host.timezone))) return 'full'
-    }
+    // Always the event type first, and then people in the same order, so two guests can't block each other.
+    if (hasLimit(limit)) await tx.select({ id: bookingPages.id }).from(bookingPages).where(eq(bookingPages.id, limit.id)).for('no key update')
+    if (people.length) await tx.select({ id: availabilityLimits.userId }).from(availabilityLimits).where(inArray(availabilityLimits.userId, people)).orderBy(availabilityLimits.userId).for('no key update')
+    for (const host of hosts) if ((await fullAround(limit, host, start, start, now, ignoreBookingId, tx))(start)) return 'full'
     return save(tx)
   })
 }
@@ -489,7 +510,7 @@ async function teamStarts(page: SlotRules, lengths: number[], teams: string[][],
       now,
       { ...opts, hours: opts.hours?.(id) },
     )
-    return [id, time && (time === 'unknown' ? time : { ...time, busy: merge(time.busy), full: await fullDays(opts.limit, id, time.timezone, from, to, now, opts.ignoreBookingId) })] as const
+    return [id, time && (time === 'unknown' ? time : { ...time, busy: merge(time.busy), full: await fullAround(opts.limit, { membershipId: id, ...time }, from, to, now, opts.ignoreBookingId) })] as const
   })))
   // When everyone in each team has open hours, or whether a calendar kept us from knowing.
   const together = teams.map((hosts) => {
@@ -508,7 +529,7 @@ async function teamStarts(page: SlotRules, lengths: number[], teams: string[][],
       const time = times.get(id)
       if (!time || time === 'unknown') return false
       const result = !time.busy.some((b) => b.start.getTime() < at + durationMinutes * 60_000 + after && b.end.getTime() > at - before)
-        && !(time.full.size && time.full.has(localDay(start, time.timezone)))
+        && !time.full(start)
       free.set(id, mine.set(at, result))
       return result
     }
@@ -530,7 +551,7 @@ export async function freeTimes(membershipId: string, from: Date, to: Date, now 
 }
 
 /** An event type as its host's side books it for a guest (D-106): any free time, without the limits set for guests, and nothing to pay. */
-const hostRules = (page: BookingPage): BookingPage => ({ ...page, minNoticeMinutes: 0, windowDays: MAX_LOOKAHEAD_DAYS, bookableUntil: null, maxPerDay: null, priceCents: null })
+const hostRules = (page: BookingPage): PageToBook => ({ ...page, minNoticeMinutes: 0, windowDays: MAX_LOOKAHEAD_DAYS, bookableUntil: null, priceCents: null, byHost: true })
 
 /** Times the host's side can book for a guest (D-106). `host` is who has to be free, on an event type people take in turn. */
 export async function timesToBook(page: BookingPage, host?: string, now = new Date()): Promise<SlotsResult> {
@@ -598,7 +619,7 @@ type Exec = AdminDb | Parameters<Parameters<AdminDb['transaction']>[0]>[0]
 /** Someone else has the time. Two people going for the same several hosts at once can also show up as a deadlock (40P01). */
 const isOverlap = (error: unknown) => ['23P01', '40P01'].includes((error as { cause?: { code?: string } }).cause?.code ?? (error as { code?: string }).code ?? '')
 
-type HostToBook = { membershipId: string; userId: string; timezone: string }
+type HostToBook = { membershipId: string; userId: string; timezone: string; most: Most | null }
 
 /**
  * Offers a time to the teams who are free until `save` books one of them (D-061). The people with the highest priority
@@ -606,7 +627,7 @@ type HostToBook = { membershipId: string; userId: string; timezone: string }
  * someone was just booked by someone else, the next team gets it. `place` is where they meet (D-150). Returns the
  * main host, if anyone got it.
  */
-async function giveToHosts(page: BookingPage, free: string[][], start: Date, now: Date, save: (tx: Exec, hosts: HostToBook[], lead: number, place: Place) => Promise<unknown>): Promise<string | null> {
+async function giveToHosts(page: PageToBook, free: string[][], start: Date, now: Date, save: (tx: Exec, hosts: HostToBook[], lead: number, place: Place) => Promise<unknown>): Promise<string | null> {
   const people = await hostsOf(page)
   const order = free.length > 1 ? bestFirst(free, page, people, await pageLoad(page.id, [...new Set(free.flat())], now)) : free
   for (const team of order) {
@@ -617,7 +638,7 @@ async function giveToHosts(page: BookingPage, free: string[][], start: Date, now
     const place = placeOf(page, people.find((p) => p.id === team[0]))
     const lead = hosts.length > 1 ? await leadHost(hosts, place.locationType) : 0
     try {
-      if (await withinDailyLimit(page, hosts, start, now, (tx) => save(tx, hosts, lead, place)) === 'full') continue
+      if (await withinLimits(page, hosts, start, now, (tx) => save(tx, hosts, lead, place)) === 'full') continue
       return hosts[lead].membershipId
     } catch (error) {
       if (isOverlap(error)) continue
@@ -658,7 +679,7 @@ async function openSessions(page: Pick<BookingPage, 'id' | 'places' | 'durationM
 }
 
 /** A group event's times (D-102): sessions with room, and times the host is free to start a new one. `left` is how many places each has. */
-export async function groupStarts(page: BookingPage, from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<SlotsResult & { left: Map<number, number> }> {
+export async function groupStarts(page: PageToBook, from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<SlotsResult & { left: Map<number, number> }> {
   const [fresh, sessions] = await Promise.all([availableStarts(page, from, to, now, opts), openSessions(page, from, to, now, opts.hosts)])
   const left = new Map(fresh.starts.map((s) => [s.getTime(), page.places ?? 1]))
   // Guests join a session that's already on before anyone starts another.
@@ -671,7 +692,7 @@ export async function groupStarts(page: BookingPage, from: Date, to: Date, now =
  * Gives a guest a place at a group event: in the session at that time if there's one with room, or in a new one if
  * a host is free. The database has the last word on both, so when someone else gets there first it looks again.
  */
-async function takePlace(page: BookingPage & { places: number }, start: Date, now: Date, meeting: Omit<typeof bookings.$inferInsert, 'guestName' | 'hostMembershipId' | 'hostUserId'>, guest: Pick<typeof bookings.$inferInsert, 'guestName'> & Partial<typeof bookings.$inferInsert>, only?: string[]): Promise<{ host: string } | { reason: 'taken' | 'calendar' }> {
+async function takePlace(page: PageToBook & { places: number }, start: Date, now: Date, meeting: Omit<typeof bookings.$inferInsert, 'guestName' | 'hostMembershipId' | 'hostUserId'>, guest: Pick<typeof bookings.$inferInsert, 'guestName'> & Partial<typeof bookings.$inferInsert>, only?: string[]): Promise<{ host: string } | { reason: 'taken' | 'calendar' }> {
   const db = adminDb()
   // The guest hears from us, never from Google Calendar, which would show everyone who else is coming.
   const place = (sessionId: string, host: { membershipId: string; userId: string }) => ({ ...meeting, ...guest, sessionId, hostMembershipId: host.membershipId, hostUserId: host.userId, guestInvite: 'file' as const })
@@ -1831,7 +1852,7 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
   let check: SlotsResult
   // Their host said yes to one time, not to any (D-105).
   if (!host && b.needsApproval) return { ok: false, reason: 'closed' }
-  // The host may go over their own daily limit; guests can't move onto a day that's full (D-090).
+  // The host may go over their own limits; guests can't move to a day, week or month that's full (D-090, D-160).
   let limit: StartOptions['limit']
   if (host) check = await timesToMoveTo(b, now, newStart)
   else {
@@ -1849,8 +1870,8 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
   const newEnd = new Date(newStart.getTime() + (b.endsAt.getTime() - b.startsAt.getTime()))
   let moved: Booking
   try {
-    const at = await Promise.all(hosts.map(async (membershipId) => ({ membershipId, timezone: (await hostContext(membershipId))?.timezone ?? 'UTC' })))
-    const result = await withinDailyLimit(limit, at, newStart, now, (tx) => tx
+    const at = await Promise.all(hosts.map(async (membershipId) => ({ membershipId, ...(await hostContext(membershipId))! })))
+    const result = await withinLimits(limit, at, newStart, now, (tx) => tx
       .update(bookings)
       // The guest didn't choose this time, so they can always cancel it for a full refund.
       .set({ startsAt: newStart, endsAt: newEnd, moves: sql`${bookings.moves} + 1`, ...remindersFrom(newStart, now), ...(host ? { refundCutoffHours: 0 } : {}) })

@@ -10,7 +10,13 @@ import { timeZoneLabel } from '@/lib/time-zones'
 import { describeRanges, parseDateHours, parseWeeklyHours, subtract, zonedParts, zonedTime, type Interval } from '@/lib/slots'
 import { busyTimes } from '@/lib/google/calendar'
 import { calendarAllowed, isGoogleCalendarConfigured, lookupConnection } from '@/lib/google/server'
-import { BusinessOfferForm, DateHoursForm, TimeOffForm, WeeklyHoursForm } from './forms'
+import { Badge } from '@/components/ui/badge'
+import { PRO, TEAM } from '@/lib/billing/plans'
+import { workspacePlan } from '@/lib/billing/server'
+import { hasLimit } from '@/lib/booking/limits'
+import { ownLimits } from '@/lib/booking/server'
+import { PLAN_PATH } from '@/lib/settings-paths'
+import { BusinessOfferForm, DateHoursForm, LimitsForm, TimeOffForm, WeeklyHoursForm } from './forms'
 import { listCalendars, type CalendarSummary } from '@/lib/google/calendar'
 import { DEFAULT_WEEKLY_HOURS, describeHours, hoursForBusiness } from '@/lib/slots'
 import { adminDb } from '@/db/server'
@@ -86,6 +92,8 @@ export default async function AvailabilityPage() {
     .from(bookings)
     .where(and(eq(bookings.hostUserId, user.id), holding(now), lt(bookings.startsAt, until), gt(bookings.endsAt, now)))
   open = subtract(open, booked)
+  const [{ limits }, { most, full }] = await Promise.all([workspacePlan(business.id), ownLimits(user.id, timezone, now, until, now)])
+  const plan = personal ? PRO.name : TEAM.name
   if (connection?.status === 'active') {
     try {
       const busy: Interval[] = await busyTimes(user.id, connection.busyCalendarIds, now, until)
@@ -109,8 +117,11 @@ export default async function AvailabilityPage() {
   const dateText = (date: string) => dateFmt.format(new Date(`${date}T00:00:00Z`))
   const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric' })
   const week = Array.from({ length: PREVIEW_DAYS }, (_, i) => {
-    const day = dayFmt.format(zonedTime(today.year, today.month, today.day + i, 12 * 60, timezone))
-    return { day, ranges: open.filter((iv) => dayFmt.format(iv.start) === day).map((iv) => timeRange(iv.start, iv.end, timezone)) }
+    const noon = zonedTime(today.year, today.month, today.day + i, 12 * 60, timezone)
+    const day = dayFmt.format(noon)
+    // They have as many bookings as they take that day, week or month (D-160).
+    if (full(noon)) return { day, ranges: [], none: 'Limit reached' }
+    return { day, none: 'Nothing open', ranges: open.filter((iv) => dayFmt.format(iv.start) === day).map((iv) => timeRange(iv.start, iv.end, timezone)) }
   })
 
   return (
@@ -193,6 +204,20 @@ export default async function AvailabilityPage() {
         </Card>
       </div>
 
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">Booking limits {!limits.bookingLimits && <Badge variant="accent">{plan}</Badge>}</CardTitle>
+          <CardDescription>
+            The most you’ll take in all{multiBusiness ? ', in every business you work with' : ''}. Once you reach one, guests can’t book the rest of that day, week (Sunday to Saturday) or month. You still can.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {limits.bookingLimits || hasLimit(most)
+            ? <LimitsForm most={most} />
+            : <p className="text-sm">Available with {plan}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></p>}
+        </CardContent>
+      </Card>
+
       <Card className="@container">
         <CardHeader>
           <CardTitle>Next {PREVIEW_DAYS} days</CardTitle>
@@ -204,12 +229,12 @@ export default async function AvailabilityPage() {
         </CardHeader>
         <CardContent>
           <dl className="grid text-sm max-@3xl:divide-y @3xl:grid-cols-7 @3xl:gap-3">
-            {week.map(({ day, ranges }, i) => (
+            {week.map(({ day, ranges, none }, i) => (
               <div key={day} className="flex gap-3 py-2.5 max-@3xl:first:pt-0 max-@3xl:last:pb-0 @3xl:grid @3xl:content-start @3xl:gap-2 @3xl:py-0">
                 <dt className="w-24 shrink-0 font-medium @3xl:w-auto @3xl:border-b @3xl:pb-2">{i === 0 ? 'Today' : day}</dt>
                 {ranges.length > 0
                   ? <dd className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 tabular-nums @3xl:grid @3xl:text-xs">{ranges.map((r) => <span key={r} className="whitespace-nowrap">{r}</span>)}</dd>
-                  : <dd className="text-muted-foreground @3xl:text-xs">Nothing open</dd>}
+                  : <dd className="text-muted-foreground @3xl:text-xs">{none}</dd>}
               </div>
             ))}
           </dl>

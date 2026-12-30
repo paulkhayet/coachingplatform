@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isTimeZone } from '@/lib/time-zones'
+import { MOST_FIELDS } from './limits'
 
 // Validation for booking pages and guest bookings. Mirrors the database checks in 0006_booking_pages.
 
@@ -15,6 +16,11 @@ export const LOCATION_TYPES = [
 
 const minutes = (min: number, max: number, label: string) => z.coerce.number().int(`${label} must be whole minutes`).min(min, `${label} must be at least ${min}`).max(max, `${label} can be at most ${max}`)
 
+const most = (max: number) => z.string().trim().transform((s) => (s === '' ? null : Number(s))).pipe(z.number('Use a whole number, or leave it blank').int('Use a whole number, or leave it blank').min(1, 'Use at least 1, or leave it blank for no limit').max(max, `Use at most ${max}, or leave it blank for no limit`).nullable())
+
+/** The most bookings in a day (D-090), a week or a month (D-160). Blank means no limit. */
+export const mostSchema = z.object({ maxPerDay: most(MOST_FIELDS[0].max), maxPerWeek: most(MOST_FIELDS[1].max), maxPerMonth: most(MOST_FIELDS[2].max) })
+
 export const bookingPageSchema = z.object({
   title: z.string().trim().min(2, 'Give it a name').max(80, 'Keep the name under 80 characters'),
   slug: z.string().trim().toLowerCase().regex(PAGE_SLUG_PATTERN, 'Use lowercase letters, numbers and dashes, starting and ending with a letter or number'),
@@ -26,8 +32,7 @@ export const bookingPageSchema = z.object({
   windowDays: minutes(1, 365, 'Booking window'),
   bufferBeforeMinutes: minutes(0, 240, 'Buffer before'),
   bufferAfterMinutes: minutes(0, 240, 'Buffer after'),
-  // Blank means no limit.
-  maxPerDay: z.string().trim().transform((s) => (s === '' ? null : Number(s))).pipe(z.number('Use a whole number, or leave it blank').int('Use a whole number, or leave it blank').min(1, 'Use at least 1, or leave it blank for no limit').max(100, 'Use at most 100, or leave it blank for no limit').nullable()),
+  ...mostSchema.shape,
   active: z.boolean(),
 })
 

@@ -16,7 +16,8 @@ import { keepChoices } from '@/lib/forms'
 import { cn } from '@/lib/utils'
 import { MINUTES_PER_DAY, WEEKDAYS, formatClock, parseClock, weekdayOf } from '@/lib/slots'
 import type { TimeRange, WeeklyWindow } from '@/db/schema'
-import { addTimeOff, saveAvailability, saveBusinessOffer, saveDateHours, type AvailabilityState } from './actions'
+import { MOST_FIELDS, type Most } from '@/lib/booking/limits'
+import { addTimeOff, saveAvailability, saveBusinessOffer, saveDateHours, saveLimits, type AvailabilityState, type LimitsState } from './actions'
 
 // Monday first, the way most people read a work week.
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -116,6 +117,21 @@ export function WeeklyHoursForm({ initial, timezone }: { initial: WeeklyWindow[]
         </div>
       </div>
       <SaveRow state={state} pending={pending} label="Save hours" />
+    </form>
+  )
+}
+
+/** The most bookings you take in all (D-160). */
+export function LimitsForm({ most }: { most: Most | null }) {
+  const [state, action, pending] = useActionState<LimitsState, FormData>(saveLimits, {})
+  return (
+    <form action={action} onReset={keepChoices} className="grid grid-cols-1 gap-5" noValidate>
+      <div className="grid items-start gap-4 sm:grid-cols-3">
+        {MOST_FIELDS.map(({ name, max, after }) => (
+          <TextField key={name} id={name} type="number" min={1} max={max} label={`Most ${after}`} placeholder="No limit" defaultValue={most?.[name] ?? ''} error={state.errors?.[name]} />
+        ))}
+      </div>
+      <SaveRow state={state} pending={pending} label="Save limits" variant="outline" />
     </form>
   )
 }

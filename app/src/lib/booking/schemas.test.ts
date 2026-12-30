@@ -13,6 +13,8 @@ const page = {
   bufferBeforeMinutes: '0',
   bufferAfterMinutes: '15',
   maxPerDay: '',
+  maxPerWeek: '',
+  maxPerMonth: '',
   active: true,
 }
 

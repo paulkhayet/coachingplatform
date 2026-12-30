@@ -55,6 +55,8 @@ export interface PlanLimits {
   zoom: boolean
   /** Reminder emails to guests, when and with what words the host chooses (D-104). Confirmations are sent on every plan. */
   reminders: boolean
+  /** The most bookings in a week or a month (D-160). A most per day is on every plan. */
+  bookingLimits: boolean
   /** Event types where guests choose from several lengths (D-100). */
   severalLengths: boolean
   /** Links with a set number of sessions for one client (D-137). */
@@ -75,8 +77,8 @@ export const CLIENT_LINKS: boolean = false
 
 /** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
 export function planLimits(plan: PlanId, seats = 1): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, severalLengths: false, clientLinks: false, analytics: false, hideBranding: false, brandColor: false }
-  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, severalLengths: true, clientLinks: CLIENT_LINKS, analytics: true, hideBranding: true, brandColor: true }
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, bookingLimits: false, severalLengths: false, clientLinks: false, analytics: false, hideBranding: false, brandColor: false }
+  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, bookingLimits: true, severalLengths: true, clientLinks: CLIENT_LINKS, analytics: true, hideBranding: true, brandColor: true }
 }
 
 /** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
@@ -88,6 +90,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     { feature: 'Charging for bookings, with your own Stripe', free: `Yes, and we keep ${FREE_FEE_PERCENT}%`, paid: 'Yes, and we keep nothing' },
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, reminders and follow-ups, when you choose' },
+    { feature: 'A most bookings you’ll take', free: 'In a day', paid: 'In a day, a week or a month, for one event type or everything you do' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     ...(CLIENT_LINKS ? [{ feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' }] : []),
     { feature: 'Analytics', free: 'No', paid: `Yes: visitors, how many book, and your most popular times${personal ? '' : ', for the team and each person'}` },
@@ -101,6 +104,7 @@ const BLOCKED = {
   bookingPages: ['The free plan includes one active event type.', 'Turn any others off,'],
   emails: ['Automatic emails are part of {plan}.', 'Remove the new ones to save,'],
   reminders: ['Reminder emails are part of {plan}.', 'Leave them as they were to save,'],
+  bookingLimits: ['Weekly and monthly limits are part of {plan}.', 'Leave them blank to save,'],
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
   clientLinks: ['Client links are part of {plan}.', ''],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],

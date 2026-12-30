@@ -9,7 +9,7 @@ export const PARTS = {
   length: { label: 'Length and price', settings: ['durationMinutes', 'lengths', 'priceCents', 'refundCutoffHours'] },
   where: { label: 'Where', settings: ['locationType', 'locationDetail'] },
   hours: { label: 'Hours', settings: ['hours'] },
-  rules: { label: 'Scheduling rules', settings: ['minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay'] },
+  rules: { label: 'Scheduling rules', settings: ['minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'maxPerWeek', 'maxPerMonth'] },
   guests: { label: 'Guests', settings: ['allowOthers', 'needsApproval'] },
   questions: { label: 'Questions', settings: ['questions', 'askNotes'] },
   reminders: { label: 'Reminder emails', settings: ['reminders', 'reminderNote'] },

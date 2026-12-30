@@ -5,6 +5,10 @@ import { listCalendars } from '@/lib/google/calendar'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { requireWorkspace } from '@/lib/workspace'
+import { upgradeMessage } from '@/lib/billing/plans'
+import { workspacePlan } from '@/lib/billing/server'
+import { hasLimit } from '@/lib/booking/limits'
+import { mostSchema } from '@/lib/booking/schemas'
 import { isTimeZone } from '@/lib/time-zones'
 import { weekdayOf, weeklyHoursSchema, zonedParts, zonedTime } from '@/lib/slots'
 
@@ -50,6 +54,30 @@ export async function saveAvailability(_prev: AvailabilityState, formData: FormD
 }
 
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, 'Choose a date and time')
+
+export interface LimitsState extends AvailabilityState {
+  errors?: Record<string, string>
+}
+
+/** The most bookings you take in all (D-160), in every business you work with. Blank ones are no limit. */
+export async function saveLimits(_prev: LimitsState, formData: FormData): Promise<LimitsState> {
+  const { user, business } = await requireWorkspace()
+  const parsed = mostSchema.safeParse(Object.fromEntries(Object.keys(mostSchema.shape).map((k) => [k, String(formData.get(k) ?? '')])))
+  if (!parsed.success) return { errors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) }
+  // Anyone can take their limits off, whatever their plan is now.
+  if (hasLimit(parsed.data) && !(await workspacePlan(business.id)).limits.bookingLimits) return { message: upgradeMessage('bookingLimits', business.kind === 'personal') }
+  const supabase = await createClient()
+  const { error } = await supabase.from('availability_limits').upsert({
+    user_id: user.id,
+    max_per_day: parsed.data.maxPerDay,
+    max_per_week: parsed.data.maxPerWeek,
+    max_per_month: parsed.data.maxPerMonth,
+    updated_at: new Date().toISOString(),
+  })
+  if (error) return { message: 'We couldn’t save that. Try again in a moment.' }
+  revalidatePath(PATH)
+  return { ok: true, message: hasLimit(parsed.data) ? 'Limits saved.' : 'You have no limits now.' }
+}
 
 /** Adds time off. The form's date-times are read in the person's schedule time zone. */
 export async function addTimeOff(_prev: AvailabilityState, formData: FormData): Promise<AvailabilityState> {

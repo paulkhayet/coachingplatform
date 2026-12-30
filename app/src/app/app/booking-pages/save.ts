@@ -50,7 +50,7 @@ const extraSchema = z.object({
 })
 
 export function read(formData: FormData) {
-  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'places', 'hours', 'reminders', 'reminderNote', 'emails', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
+  const raw = Object.fromEntries(['title', 'slug', 'description', 'durationMinutes', 'locationType', 'locationDetail', 'minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'maxPerWeek', 'maxPerMonth', 'places', 'hours', 'reminders', 'reminderNote', 'emails', 'price', 'refundCutoffHours', 'questions', 'lengths'].map((k) => [k, String(formData.get(k) ?? '')]))
   // The button that was pressed says so: “Create event type”, or “Save and turn on” (D-129).
   const active = formData.get('active') === 'on'
   const askNotes = formData.get('askNotes') === 'on'
@@ -124,6 +124,8 @@ export const settings = (d: Read, had: readonly AutoEmail[] = []) => ({
   bufferBeforeMinutes: d.bufferBeforeMinutes,
   bufferAfterMinutes: d.bufferAfterMinutes,
   maxPerDay: d.maxPerDay,
+  maxPerWeek: d.maxPerWeek,
+  maxPerMonth: d.maxPerMonth,
 }) satisfies Partial<typeof bookingPagesTable.$inferInsert>
 
 const names = getTableColumns(bookingPagesTable)
@@ -199,16 +201,17 @@ export async function saveHosts(supabase: Awaited<ReturnType<typeof createClient
 }
 
 /**
- * Plan limits (D-072). On the free plan: one active page, no Zoom, one length (D-100), no reminders (D-104).
+ * Plan limits (D-072). On the free plan: one active page, no Zoom, one length (D-100), no reminders (D-104), and only
+ * daily limits (D-160).
  * Questions are on every plan (D-134). When editing, only a change counts, so a page set up before a downgrade
  * keeps working as it is. Turning on one that exists already can turn another off (`swap`, D-130); a new one
  * is made turned off instead.
  */
-export async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string; emails?: { id: string }[] }, pageId?: string, host?: ChosenHosts): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
+export async function planErrors({ business: { id: businessId }, membership }: Workspace, d: { locationType: string; active: boolean; lengths: LengthOption[]; reminders?: number[]; reminderNote?: string; emails?: { id: string }[]; maxPerWeek?: number | null; maxPerMonth?: number | null }, pageId?: string, host?: ChosenHosts): Promise<{ errors: FieldErrors; message?: string; swap?: ActivePage | null }> {
   const { limits, personal } = await workspacePlan(businessId)
   if (limits.zoom && limits.bookingPages === null) return { errors: {} }
   const [before] = pageId
-    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, emails: bookingPagesTable.emails, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
+    ? await adminDb().select({ priceCents: bookingPagesTable.priceCents, locationType: bookingPagesTable.locationType, active: bookingPagesTable.active, reminders: bookingPagesTable.reminders, reminderNote: bookingPagesTable.reminderNote, emails: bookingPagesTable.emails, maxPerWeek: bookingPagesTable.maxPerWeek, maxPerMonth: bookingPagesTable.maxPerMonth, durationMinutes: bookingPagesTable.durationMinutes, lengths: bookingPagesTable.lengths })
       .from(bookingPagesTable).where(and(eq(bookingPagesTable.id, pageId), eq(bookingPagesTable.businessId, businessId)))
     : []
   const errors: FieldErrors = {}
@@ -223,6 +226,7 @@ export async function planErrors({ business: { id: businessId }, membership }: W
   // Nothing is sent on the free plan, so a copy can keep what it had.
   if (!limits.reminders && d.reminders && (remindersToSave(d.reminders)?.join() !== before?.reminders?.join() || d.reminderNote !== (before?.reminderNote ?? ''))) errors.reminders = upgradeMessage('reminders', personal)
   if (!limits.reminders && d.emails?.some((e) => !before?.emails.some((had) => had.id === e.id))) errors.emails = upgradeMessage('emails', personal)
+  if (!limits.bookingLimits) for (const key of ['maxPerWeek', 'maxPerMonth'] as const) if (d[key] && d[key] !== before?.[key]) errors[key] = upgradeMessage('bookingLimits', personal)
   const inTheWay = d.active && !before?.active ? await pagesInTheWay(businessId, pageId) : null
   const swap = before ? swapsWith(inTheWay, membership) : null
   return { errors, message: inTheWay && !swap ? upgradeMessage('bookingPages', personal) : undefined, swap }

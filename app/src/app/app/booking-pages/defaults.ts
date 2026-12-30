@@ -22,6 +22,8 @@ export interface PageDefaults {
   bufferAfterMinutes: number
   /** As typed; blank means no limit. */
   maxPerDay: string
+  maxPerWeek: string
+  maxPerMonth: string
   /** Dollars as typed, e.g. "45"; blank means free. */
   price: string
   refundCutoffHours: number
@@ -56,6 +58,8 @@ export const NEW_PAGE: PageDefaults = {
   bufferBeforeMinutes: 0,
   bufferAfterMinutes: 0,
   maxPerDay: '',
+  maxPerWeek: '',
+  maxPerMonth: '',
   price: '',
   refundCutoffHours: 24,
   lengths: [],
@@ -97,6 +101,8 @@ export type PageRow = {
   buffer_before_minutes: number
   buffer_after_minutes: number
   max_per_day: number | null
+  max_per_week: number | null
+  max_per_month: number | null
   active: boolean
   price_cents: number | null
   refund_cutoff_hours: number
@@ -136,6 +142,8 @@ export const defaultsFrom = (p: PageRow): PageDefaults => ({
   bufferBeforeMinutes: p.buffer_before_minutes,
   bufferAfterMinutes: p.buffer_after_minutes,
   maxPerDay: String(p.max_per_day ?? ''),
+  maxPerWeek: String(p.max_per_week ?? ''),
+  maxPerMonth: String(p.max_per_month ?? ''),
   price: dollars(p.price_cents),
   lengths: parseLengths(p.lengths).map((o) => ({ minutes: String(o.minutes), price: dollars(o.priceCents) })),
   refundCutoffHours: p.refund_cutoff_hours,
@@ -160,7 +168,7 @@ export function fillIn(formData: FormData, d: PageDefaults, locked: readonly Tem
     length: () => put({ durationMinutes: d.durationMinutes, lengths: JSON.stringify(d.lengths), price: d.price, refundCutoffHours: d.refundCutoffHours }),
     where: () => put({ locationType: d.locationType, locationDetail: d.locationDetail }),
     hours: () => put({ hours: d.hours ? JSON.stringify(d.hours) : '' }),
-    rules: () => put({ minNoticeMinutes: d.minNoticeMinutes, windowDays: d.windowDays, bufferBeforeMinutes: d.bufferBeforeMinutes, bufferAfterMinutes: d.bufferAfterMinutes, maxPerDay: d.maxPerDay }),
+    rules: () => put({ minNoticeMinutes: d.minNoticeMinutes, windowDays: d.windowDays, bufferBeforeMinutes: d.bufferBeforeMinutes, bufferAfterMinutes: d.bufferAfterMinutes, maxPerDay: d.maxPerDay, maxPerWeek: d.maxPerWeek, maxPerMonth: d.maxPerMonth }),
     guests: () => { tick('allowOthers', d.allowOthers); tick('needsApproval', d.needsApproval) },
     questions: () => { put({ questions: JSON.stringify(d.questions) }); tick('askNotes', d.askNotes) },
     reminders: () => put({ reminders: JSON.stringify(d.reminders), reminderNote: d.reminderNote }),

@@ -18,7 +18,7 @@ export function EventTypeDetails({ page, host, group, ask, numbers }: { page: Pa
     ['Hosted by', host],
     ['Price', priceText(options) ? priceSummary(d.lengths.length ? d.lengths.map((l) => l.price) : [d.price], String(d.refundCutoffHours)) : 'Free'],
     ['Hours', d.hours ? describeHours(d.hours) : 'The host’s usual hours'],
-    ['Booking rules', rulesSummary({ minNoticeMinutes: String(d.minNoticeMinutes), windowDays: String(d.windowDays), bufferBeforeMinutes: String(d.bufferBeforeMinutes), bufferAfterMinutes: String(d.bufferAfterMinutes), maxPerDay: d.maxPerDay })],
+    ['Booking rules', rulesSummary({ minNoticeMinutes: String(d.minNoticeMinutes), windowDays: String(d.windowDays), bufferBeforeMinutes: String(d.bufferBeforeMinutes), bufferAfterMinutes: String(d.bufferAfterMinutes), maxPerDay: d.maxPerDay, maxPerWeek: d.maxPerWeek, maxPerMonth: d.maxPerMonth })],
     ['Guests', guestsSummary({ places: d.places, others: d.allowOthers, accepts: d.needsApproval ? 'a host accepts' : null, listed: d.listed })],
     ['Guests are asked for', questionsSummary(questions.length, d.askNotes)],
     ['Reminders', remindersSummary(d.reminders)],

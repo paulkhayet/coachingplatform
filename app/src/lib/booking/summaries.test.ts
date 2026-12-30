@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { daysText, guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary } from './summaries'
 
-const rules = { minNoticeMinutes: '240', windowDays: '30', bufferBeforeMinutes: '0', bufferAfterMinutes: '0', maxPerDay: '' }
+const rules = { minNoticeMinutes: '240', windowDays: '30', bufferBeforeMinutes: '0', bufferAfterMinutes: '0', maxPerDay: '', maxPerWeek: '', maxPerMonth: '' }
 
 describe('what folded settings say', () => {
   it('scheduling rules', () => {
     expect(rulesSummary(rules)).toBe('4 hours’ notice, up to 30 days ahead')
     expect(rulesSummary({ ...rules, minNoticeMinutes: '1440', windowDays: '1', bufferAfterMinutes: '10', maxPerDay: '3' })).toBe('1 day’s notice, up to 1 day ahead, 10 minutes free after, at most 3 a day')
+    expect(rulesSummary({ ...rules, maxPerDay: '3', maxPerWeek: '10', maxPerMonth: '30' })).toBe('4 hours’ notice, up to 30 days ahead, at most 3 a day, 10 a week and 30 a month')
     expect(rulesSummary({ ...rules, minNoticeMinutes: '0', bufferBeforeMinutes: '5', bufferAfterMinutes: '5' })).toBe('No notice needed, up to 30 days ahead, 5 minutes free before and after')
     // Half-typed fields are left out rather than shown as NaN.
     expect(rulesSummary({ ...rules, windowDays: '', bufferBeforeMinutes: 'x' })).toBe('4 hours’ notice')
