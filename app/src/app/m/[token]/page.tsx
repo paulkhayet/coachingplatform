@@ -64,7 +64,7 @@ export default async function ManageBookingPage({ params, searchParams }: { para
   const time = <LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />
   // With a client link (D-137), that's where they book, and where a cancelled session is waiting.
   const sessions = booking.clientLinkId ? clientLinkUrl(booking.clientLinkId) : undefined
-  const back = <Link href={sessions ?? bookingPath(view.business.slug)} className="text-muted-foreground hover:text-foreground justify-self-center text-center text-sm break-words hover:underline">{sessions ? 'All your sessions' : view.business.name}</Link>
+  const back = <Link href={(!view.oneOff && sessions) || bookingPath(view.business.slug)} className="text-muted-foreground hover:text-foreground justify-self-center text-center text-sm break-words hover:underline">{sessions && !view.oneOff ? 'All your sessions' : view.business.name}</Link>
 
   // Not a booking yet (D-105): the host hasn't answered, or they've accepted and it isn't paid for.
   if (booking.needsApproval && (booking.status === 'requested' || booking.status === 'pending_payment' || booking.status === 'expired')) {

@@ -245,7 +245,8 @@ export default async function BookingDetailPage({ params, searchParams }: { para
             {b.other_guests.length > 0 && <Detail label={b.status === 'confirmed' || (cancelled && !neverBooked) ? 'Also invited' : 'Wants to bring'}>{b.other_guests.map((email) => <a key={email} href={`mailto:${email}`} className="text-primary block break-all hover:underline">{email}</a>)}</Detail>}
             {!personal && <Detail label={hosts.length > 1 ? 'Hosts' : 'Host'}>{new Intl.ListFormat('en').format(hosts)}</Detail>}
             {payment && <Detail label="Payment">{b.payment_status === 'refund_failed' && <TriangleAlert className="text-warning mr-1 inline size-4 align-text-bottom" aria-hidden="true" />}{payment}</Detail>}
-            {link && <Detail label="Booked with their client link">{link.endedAt ? 'Turned off since' : leftText(link)}</Detail>}
+            {link?.oneOff && <Detail label="Booked with">Your one-off link</Detail>}
+            {link && !link.oneOff && <Detail label="Booked with their client link">{link.endedAt ? 'Turned off since' : leftText(link)}</Detail>}
             {(b.answers ?? []).map((a) => <Detail key={a.questionId} label={a.label} wide>{formatAnswer(a.value)}</Detail>)}
             {b.guest_notes && <Detail label={`Note from ${firstName}`} wide>{b.guest_notes}</Detail>}
             {b.cancellation_note && <Detail label={`Message sent to ${b.places ? 'everyone' : firstName}`} wide>{b.cancellation_note}</Detail>}

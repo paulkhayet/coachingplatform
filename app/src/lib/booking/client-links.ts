@@ -38,7 +38,7 @@ export function clientLinkIdFromToken(token: string) {
 }
 
 const COLUMNS = {
-  id: clientLinks.id, businessId: clientLinks.businessId, guestName: clientLinks.guestName, guestEmail: clientLinks.guestEmail,
+  id: clientLinks.id, oneOff: clientLinks.oneOff, businessId: clientLinks.businessId, guestName: clientLinks.guestName, guestEmail: clientLinks.guestEmail,
   total: clientLinks.sessions, createdAt: clientLinks.createdAt, endedAt: clientLinks.endedAt, page: bookingPages, title: bookingPages.title,
   businessName: businesses.name, businessSlug: businesses.slug, timezone: businesses.timezone, kind: businesses.kind, logoPath: businesses.logoPath, photoPath: profiles.avatarPath, brandColor: businesses.brandColor,
 }
@@ -48,7 +48,7 @@ const find = (db: Exec = adminDb()) => db.select(COLUMNS).from(clientLinks)
   .leftJoin(profiles, and(eq(businesses.kind, 'personal'), eq(profiles.id, businesses.createdBy))).$dynamic()
 
 type Found = Awaited<ReturnType<typeof find>>[number]
-export type ClientLink = Found & SessionsLeft & { /** How many are booked, or have been. */ used: number }
+export type ClientLink = Omit<Found, 'guestName' | 'guestEmail'> & { /** Blank for a one-off, which is for whoever opens it (D-167). */ guestName: string; guestEmail: string } & SessionsLeft & { /** How many are booked, or have been. */ used: number }
 
 /** How many sessions each link has used, counting ones that are held while they pay or the host decides. */
 async function usedOn(ids: string[], db: Exec = adminDb()) {
@@ -61,7 +61,7 @@ async function usedOn(ids: string[], db: Exec = adminDb()) {
 async function withLeft(found: Found[]): Promise<ClientLink[]> {
   const used = await usedOn(found.map((l) => l.id))
   // A host can lower the number to below what's booked.
-  return found.map((l) => ({ ...l, used: used.get(l.id) ?? 0, left: l.total === null ? null : Math.max(0, l.total - (used.get(l.id) ?? 0)) }))
+  return found.map((l) => ({ ...l, guestName: l.guestName ?? '', guestEmail: l.guestEmail ?? '', used: used.get(l.id) ?? 0, left: l.total === null ? null : Math.max(0, l.total - (used.get(l.id) ?? 0)) }))
 }
 
 export async function clientLink(id: string): Promise<ClientLink | null> {
@@ -69,9 +69,9 @@ export async function clientLink(id: string): Promise<ClientLink | null> {
   return link ?? null
 }
 
-/** A business's links, newest first. `host` leaves out the ones someone else runs. */
-export const clientLinksFor = async (businessId: string, host?: string): Promise<ClientLink[]> =>
-  withLeft(await find().where(and(eq(clientLinks.businessId, businessId), host ? eq(bookingPages.hostMembershipId, host) : undefined)).orderBy(desc(clientLinks.createdAt)))
+/** A business's links, newest first. `host` leaves out the ones someone else runs. One-offs (D-167) are apart from the ones for a client. */
+export const clientLinksFor = async (businessId: string, host?: string, oneOff = false): Promise<ClientLink[]> =>
+  withLeft(await find().where(and(eq(clientLinks.businessId, businessId), eq(clientLinks.oneOff, oneOff), host ? eq(bookingPages.hostMembershipId, host) : undefined)).orderBy(desc(clientLinks.createdAt)))
 
 /** Its last day has passed (D-138). */
 export const isOver = (link: Pick<ClientLink, 'page'>, now = new Date()) => link.page.bookableUntil !== null && link.page.bookableUntil <= now
@@ -87,6 +87,14 @@ export const comingUpOn = (id: string, now = new Date()) => adminDb()
   .select({ id: bookings.id, start: bookings.startsAt, end: bookings.endsAt, timezone: bookings.guestTimezone, status: bookings.status, needsApproval: bookings.needsApproval, holdExpiresAt: bookings.holdExpiresAt }).from(bookings)
   .where(and(eq(bookings.clientLinkId, id), holding(now), gt(bookings.endsAt, now))).orderBy(bookings.startsAt)
 
+/** What each one-off has booked (D-167): for each link, its booking that's on, asked for or being paid for. */
+export async function bookedWith(ids: string[], now = new Date()) {
+  if (!ids.length) return new Map<string, { id: string; guest: string; start: Date; status: string }>()
+  const rows = await adminDb().select({ link: bookings.clientLinkId, id: bookings.id, guest: bookings.guestName, start: bookings.startsAt, status: bookings.status }).from(bookings)
+    .where(and(inArray(bookings.clientLinkId, ids), holding(now)))
+  return new Map(rows.map(({ link, ...b }) => [link!, b]))
+}
+
 /** The phone number they last gave, so they only type it once. */
 export async function lastPhone(id: string) {
   const [last] = await adminDb().select({ phone: bookings.guestPhone }).from(bookings).where(and(eq(bookings.clientLinkId, id), sql`${bookings.guestPhone} is not null`)).orderBy(desc(bookings.createdAt)).limit(1)
@@ -95,8 +103,10 @@ export async function lastPhone(id: string) {
 
 /** Everything a host decides about a link (D-138). */
 export interface ClientLinkDetails {
-  guestName: string
-  guestEmail: string
+  /** Anyone can book it, once, so it has nobody's name on it (D-167). */
+  oneOff?: boolean
+  guestName: string | null
+  guestEmail: string | null
   /** Null for no limit. */
   sessions: number | null
   /** What an event type has too. */
@@ -113,7 +123,7 @@ export async function makeClientLink(businessId: string, createdBy: string, { se
     const [page] = await tx.insert(bookingPages).values({
       ...settings, businessId, hostMembershipId: host.id, needsEveryone: host.everyone, active: true, unlisted: true, forClientLink: true,
       // Never seen: only the link itself opens it.
-      slug: `client-${randomUUID().replaceAll('-', '')}`,
+      slug: `${who.oneOff ? 'meeting' : 'client'}-${randomUUID().replaceAll('-', '')}`,
     }).returning({ id: bookingPages.id })
     await saveHosts(tx, page.id, businessId, host.people)
     const [link] = await tx.insert(clientLinks).values({ ...who, businessId, bookingPageId: page.id, createdBy }).returning({ id: clientLinks.id })

@@ -11,9 +11,9 @@ import { getOrCreateConnectedAccount, getStripeAccount } from '@/lib/stripe/conn
 import { processStripeEvent } from '@/lib/stripe/events'
 import type { Workspace } from '@/lib/workspace'
 import { ZoomReconnectNeeded, saveZoomConnection } from '@/lib/zoom/server'
-import { bookAction } from '@/app/b/[business]/[page]/actions'
+import { bookAction, bookOneOff } from '@/app/b/[business]/[page]/actions'
 import { bookWithClientLink } from '@/app/c/[token]/actions'
-import { changeClientLink, clientLink, clientLinkIdFromToken, clientLinksFor, clientLinkUrl, comingUpOn, isOver, lastDayOf, makeClientLink, sendClientLink, type ClientLinkDetails } from '@/lib/booking/client-links'
+import { bookedWith, changeClientLink, clientLink, clientLinkIdFromToken, clientLinksFor, clientLinkUrl, comingUpOn, isOver, lastDayOf, makeClientLink, sendClientLink, type ClientLinkDetails } from '@/lib/booking/client-links'
 import { pagesInTheWay } from '@/lib/billing/server'
 import { DB_URL, as, createUser, resetDatabase } from './helpers'
 
@@ -2120,6 +2120,82 @@ describe.skipIf(!DB_URL)('scheduler', () => {
       expect(await left(id)).toBe(0)
       expect(await use(id, '2031-07-23T10:00:00Z')).toEqual({ ok: false, reason: 'sessions' })
       expect((await comingUpOn(id, now)).map((b) => b.start.toISOString().slice(5, 10))).toEqual(days)
+    })
+
+    describe('one-off meetings (D-167)', () => {
+      const oneOff = (own: Partial<ClientLinkDetails['settings']> = {}) =>
+        makeClientLink(lea.account, lea.id, { oneOff: true, guestName: null, guestEmail: null, sessions: 1, settings: { ...settings, ...own }, host: { id: lea.host, people: [], everyone: false } })
+      const at = (day: string, from: string, to: string) => ({ start: `2031-06-${day}T${from}:00.000Z`, end: `2031-06-${day}T${to}:00.000Z` })
+      const book = async (id: string, start: string, email = 'gus@example.com') => bookCall(await pubOf(id), { ...input(start), name: 'Gus Guest', email }, { answers: [], clientLinkId: id, oneOff: true }, now)
+
+      it('can be booked once, by whoever comes first, and again only if that’s cancelled', async () => {
+        const id = await oneOff()
+        const all = await Promise.all(['09:00', '10:00', '11:00'].map((t, i) => book(id, `2031-06-03T${t}:00Z`, `g${i}@example.com`)))
+        expect(all.filter((r) => r.ok)).toHaveLength(1)
+        const first = (all.find((r) => r.ok) as { bookingId: string }).bookingId
+        expect((await bookedWith([id], now)).get(id)).toMatchObject({ id: first, guest: 'Gus Guest', status: 'confirmed' })
+        expect(await book(id, '2031-06-04T10:00:00Z')).toEqual({ ok: false, reason: 'sessions' })
+        expect(emailTo(lea.email)!.text).toContain('your one-off link')
+        // Nothing about sessions, for either of them.
+        for (const to of [lea.email, (await saved(first)).guest_email]) expect(emailTo(to)!.text).not.toMatch(/sessions? left|next session|Client link/)
+        await cancelBooking(first, 'guest', now)
+        expect((await book(id, '2031-06-04T10:00:00Z')).ok).toBe(true)
+      })
+
+      it('is offered at the times picked for it, whatever the usual hours, and never when they’re busy or off', async () => {
+        // A Saturday morning, and an evening.
+        const id = await oneOff({ openTimes: [at('07', '08:00', '10:00'), at('10', '19:00', '20:00')] })
+        const starts = async () => (await availableStarts((await pubOf(id)).page, now, new Date('2031-07-02'), now)).starts.map((d) => d.toISOString().slice(8, 16))
+        expect(await starts()).toEqual(['07T08:00', '07T08:30', '07T09:00', '07T09:30', '10T19:00', '10T19:30'])
+        expect(await book(id, '2031-06-03T10:00:00Z')).toEqual({ ok: false, reason: 'taken' })
+        await sql`INSERT INTO public.availability_time_off (user_id, starts_at, ends_at) VALUES (${lea.id}, '2031-06-10T00:00Z', '2031-06-11T00:00Z')`
+        expect(await starts()).toEqual(['07T08:00', '07T08:30', '07T09:00', '07T09:30'])
+        await sql`DELETE FROM public.availability_time_off WHERE user_id = ${lea.id}`
+        const r = await book(id, '2031-06-07T09:00:00Z') as { bookingId: string }
+        expect(r).toMatchObject({ ok: true })
+        // The guest can move it to another of the times. The host can too, or to their usual hours.
+        expect(await rescheduleBooking(r.bookingId, new Date('2031-06-04T10:00:00Z'), now)).toEqual({ ok: false, reason: 'taken' })
+        expect(await rescheduleBooking(r.bookingId, new Date('2031-06-10T19:30:00Z'), now)).toEqual({ ok: true })
+        expect(await rescheduleBooking(r.bookingId, new Date('2031-06-07T08:00:00Z'), now, { userId: lea.id })).toEqual({ ok: true })
+        expect(await rescheduleBooking(r.bookingId, new Date('2031-06-04T10:00:00Z'), now, { userId: lea.id })).toEqual({ ok: true })
+      })
+
+      it('asks for a name and email, and ends on the usual confirmation page', async () => {
+        const id = await oneOff()
+        const token = tokenOf(id)
+        const [start] = await openTimes(id)
+        const send = (more: Record<string, string>) => {
+          const form = new FormData()
+          for (const [k, v] of Object.entries({ start: start.toISOString(), timezone: 'UTC', ...more })) form.set(k, v)
+          return bookOneOff(token, {}, form)
+        }
+        expect(await send({})).toMatchObject({ errors: { name: expect.any(String), email: expect.any(String) } })
+        // The two kinds of link can't be mixed up.
+        expect(await submit(token, start)).toEqual({ message: 'This link isn’t valid.' })
+        expect(await bookOneOff(tokenOf(await make()), {}, new FormData())).toEqual({ message: 'This link isn’t valid.' })
+        await expect(send({ name: 'Gus Guest', email: 'gus@example.com' })).rejects.toMatchObject({ digest: expect.stringMatching(/\/meeting-[0-9a-f]+\/booked\//) })
+        expect(await send({ name: 'Ola Late', email: 'ola@example.com' })).toMatchObject({ taken: true, message: 'Someone has just booked this meeting.' })
+      })
+
+      it('goes back to the confirmation page after paying, and to its own link without', async () => {
+        await sells()
+        const id = await oneOff({ priceCents: 5000 })
+        outside.checkout.mockResolvedValueOnce({ id: 'cs_one', url: 'https://checkout.stripe.com/c/pay/cs_one' })
+        expect(await book(id, '2031-06-03T10:00:00Z')).toMatchObject({ ok: true })
+        const params = outside.checkout.mock.calls.at(-1)![0] as { success_url: string; cancel_url: string }
+        expect(params.success_url).toMatch(/\/meeting-[0-9a-f]+\/booked\/[0-9a-f-]+\?session_id=/)
+        expect(params.cancel_url).toContain(`/c/${tokenOf(id)}?payment=cancelled`)
+        expect((await bookedWith([id], now)).get(id)?.status).toBe('pending_payment')
+      })
+
+      it('keeps to its own list, and the database keeps to one booking', async () => {
+        const [id, theirs] = [await oneOff(), await make()]
+        expect((await clientLinksFor(lea.account, undefined, true)).map((l) => l.id)).toEqual([id])
+        expect((await clientLinksFor(lea.account)).map((l) => l.id)).toEqual([theirs])
+        await expect(sql`UPDATE public.client_links SET sessions = 2 WHERE id = ${id}`).rejects.toThrow(/client_links_one_off/)
+        await expect(sql`UPDATE public.client_links SET guest_name = null WHERE id = ${theirs}`).rejects.toThrow(/client_links_one_off/)
+        await expect(sql`UPDATE public.booking_pages SET open_times = '[]' WHERE id = ${lea.page}`).rejects.toThrow(/booking_pages_open_times/)
+      })
     })
 
     it('can have no limit', async () => {

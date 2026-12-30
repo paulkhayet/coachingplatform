@@ -13,7 +13,7 @@ import { report } from '@/lib/report'
 export async function bookWithClientLink(token: string, _prev: GuestBookingState, formData: FormData): Promise<GuestBookingState> {
   const id = clientLinkIdFromToken(token)
   const link = id && await clientLink(id)
-  if (!link) return { message: 'This link isn’t valid.' }
+  if (!link || link.oneOff) return { message: 'This link isn’t valid.' }
   // Reloads the page, which says so and why.
   if (link.endedAt || link.left === 0 || isOver(link)) return { message: REASONS.sessions, taken: true }
   const pub = await clientLinkPage(link)

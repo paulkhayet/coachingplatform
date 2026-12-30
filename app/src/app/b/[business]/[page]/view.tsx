@@ -38,11 +38,12 @@ function Fact({ icon: Icon, children }: { icon: React.ComponentType<{ className?
   return <span className="flex items-start gap-2.5"><Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0">{children}</span></span>
 }
 
-/** Someone booking with a client link (D-137): we know who they are, and they may be back for the next session. */
+/** Someone booking with a client link (D-137): we know who they are, and they may be back for the next session. Or with a one-off (D-167), which anyone can book. */
 export interface ClientView {
-  name: string
+  /** Nobody in particular for a one-off, so they're asked. */
+  name?: string
   /** What's left on their link. */
-  left: string
+  left?: string
   /** The last day they can book, if there is one. */
   lastDay: string | null
   /** The number they gave last time. */
@@ -79,7 +80,7 @@ export async function BookingPageView({ pub, prefill = { name: '', email: '' }, 
           : <Link href={bookingPath(pub.business.slug)} className="text-muted-foreground hover:text-foreground min-w-0 text-sm font-medium break-words hover:underline">{pub.business.name}</Link>}
       </div>
       <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance break-words">{pub.page.title}</h1>
-      {client && <Badge variant="accent" className="justify-self-start">{client.left}</Badge>}
+      {client?.left && <Badge variant="accent" className="justify-self-start">{client.left}</Badge>}
     </div>
   )
   const description = <>
@@ -139,7 +140,8 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
     : nothing && found.some((f) => f.calendarUnavailable)
       ? 'Times can’t be shown right now. Please try again in a few minutes.'
       : nothing
-        ? client?.lastDay && to.getTime() + 1 === pub.page.bookableUntil?.getTime()
+        ? pub.page.openTimes ? `None of the times offered are open any more. Please contact ${pub.business.name} for another.`
+        : client?.lastDay && to.getTime() + 1 === pub.page.bookableUntil?.getTime()
           ? `There are no open times left up to ${client.lastDay}. Please contact ${pub.business.name}.`
           : `There are no open times in the next ${Math.min(pub.page.windowDays, MAX_LOOKAHEAD_DAYS)} days. Please check back later.`
         : null
@@ -162,7 +164,7 @@ async function Times({ pub, prefill = { name: '', email: '' }, paymentCancelled,
   return (
     <BookingFlow
       key={client?.key}
-      client={client && { name: client.name, phone: client.phone }}
+      client={client?.name ? { name: client.name, phone: client.phone } : undefined}
       info={info}
       facts={facts(carried?.host)}
       description={description}

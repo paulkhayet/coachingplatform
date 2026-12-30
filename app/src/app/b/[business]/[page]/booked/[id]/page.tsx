@@ -8,6 +8,7 @@ import { DetailRow, Details, GuestCard, StatusHeader } from '@/components/bookin
 import { LocalTime } from '@/components/booking/local-time'
 import { Button } from '@/components/ui/button'
 import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, movedLink, syncCheckout } from '@/lib/booking/server'
+import { clientLinkUrl } from '@/lib/booking/client-links'
 import { parseAfterLinks } from '@/lib/booking/after-booking'
 import { Measure } from '@/components/booking/measure'
 import { bookingPath } from '@/lib/booking/links'
@@ -40,6 +41,8 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
   const { booking } = view
 
   const home = bookingPath(business)
+  // A one-off (D-167) that wasn't booked after all is still waiting on its own link.
+  const again = (view.oneOff && booking.clientLinkId && clientLinkUrl(booking.clientLinkId)) || home
   const back = <Link href={home} className="text-muted-foreground hover:text-foreground justify-self-center text-center text-sm break-words hover:underline">Back to {view.business.name}</Link>
   const what = `${booking.title} with ${view.hostName}${view.hostName === view.business.name ? '' : ` (${view.business.name})`}.`
 
@@ -60,7 +63,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
     return (
       <GuestCard>
         <StatusHeader icon={CalendarX2} title="This time wasn’t booked">{booking.needsApproval && !booking.approvedAt ? 'The host didn’t answer in time, so the request ran out.' : 'Payment wasn’t completed in time, so the time was released.'}</StatusHeader>
-        <Button asChild className="justify-self-center"><Link href={home}>Choose another time</Link></Button>
+        <Button asChild className="justify-self-center"><Link href={again}>Choose another time</Link></Button>
       </GuestCard>
     )
   }

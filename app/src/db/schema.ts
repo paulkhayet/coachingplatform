@@ -4,6 +4,7 @@ import { authUsers } from 'drizzle-orm/supabase'
 import type { AfterLink } from '@/lib/booking/after-booking'
 import type { AutoEmail } from '@/lib/booking/auto-emails'
 import type { EmailMessage } from '@/lib/booking/emails'
+import type { OpenTime } from '@/lib/booking/open-times'
 
 // Every business-owned table carries business_id and is protected by row-level security
 // (see drizzle/*_rls.sql). The browser only ever talks to Postgres through those policies.
@@ -795,6 +796,8 @@ export const bookingPages = pgTable(
     unlisted: boolean('unlisted').notNull().default(false),
     /** Not an event type: one client link's own settings (D-138). Only its link opens it, and only whoever runs it can see it (see migration). */
     forClientLink: boolean('for_client_link').notNull().default(false),
+    /** The exact times its host picked for it, instead of any usual hours (D-167). Only on links. */
+    openTimes: jsonb('open_times').$type<OpenTime[]>(),
     /** Its host's copy of a template (D-157). Null for everything else, and once the template is taken back. */
     templateId: uuid('template_id').references((): AnyPgColumn => eventTypeTemplates.id, { onDelete: 'set null' }),
     /** Nothing can start from this moment on: midnight after a client link's last day (D-138). */
@@ -806,6 +809,7 @@ export const bookingPages = pgTable(
   },
   (t) => [
     check('booking_pages_for_client_link', sql`not ${t.forClientLink} or (${t.unlisted} and ${t.places} is null and ${t.archivedAt} is null)`),
+    check('booking_pages_open_times', sql`${t.openTimes} is null or (${t.forClientLink} and jsonb_typeof(${t.openTimes}) = 'array')`),
     check('booking_pages_needs_everyone', sql`not ${t.needsEveryone} or ${t.hostMembershipId} is null`),
     check('booking_pages_guest_picks', sql`not ${t.guestPicks} or (${t.hostMembershipId} is null and not ${t.needsEveryone} and ${t.places} is null and not ${t.forClientLink})`),
     check('booking_pages_archived_off', sql`${t.archivedAt} is null or not ${t.active}`),
@@ -874,8 +878,11 @@ export const clientLinks = pgTable(
     bookingPageId: uuid('booking_page_id')
       .notNull()
       .references(() => bookingPages.id, { onDelete: 'cascade' }),
-    guestName: text('guest_name').notNull(),
-    guestEmail: text('guest_email').notNull(),
+    /** A one-off meeting (D-167): whoever opens it can book it, once. */
+    oneOff: boolean('one_off').notNull().default(false),
+    /** Who it's for. Nobody in particular for a one-off. */
+    guestName: text('guest_name'),
+    guestEmail: text('guest_email'),
     /** Null means as many as they like. */
     sessions: integer('sessions'),
     /** Not used since links got their own settings (D-138). */
@@ -889,6 +896,7 @@ export const clientLinks = pgTable(
     index('client_links_business_idx').on(t.businessId, t.createdAt),
     uniqueIndex('client_links_page_key').on(t.bookingPageId),
     index('client_links_created_by_idx').on(t.createdBy),
+    check('client_links_one_off', sql`case when ${t.oneOff} then ${t.sessions} is not distinct from 1 else ${t.guestName} is not null and ${t.guestEmail} is not null end`),
     check('client_links_sessions', sql`${t.sessions} between 1 and 100`),
     check('client_links_minutes', sql`${t.minutes} is null or ${t.minutes} between 5 and 480`),
     check('client_links_guest_name_length', sql`char_length(${t.guestName}) between 1 and 120`),

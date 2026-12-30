@@ -25,7 +25,7 @@ export default async function ClientLinkPage({ params, searchParams }: { params:
   const { business, membership } = workspace
   const [{ id }, { saved }] = await Promise.all([params, searchParams])
   const link = z.uuid().safeParse(id).success ? await clientLink(id) : null
-  if (!link || link.businessId !== business.id || !canRunLink(membership, link)) notFound()
+  if (!link || link.oneOff || link.businessId !== business.id || !canRunLink(membership, link)) notFound()
   const supabase = await createClient()
   const [{ data: row }, hosted, { hostChoice, fields }] = await Promise.all([
     supabase.from('booking_pages').select('*').eq('id', link.page.id).maybeSingle<PageRow>(),

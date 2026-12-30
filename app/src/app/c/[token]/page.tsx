@@ -8,14 +8,19 @@ import { LocalMoment, LocalTime } from '@/components/booking/local-time'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { clientLink, clientLinkIdFromToken, comingUpOn, isOver, lastDayOf, lastPhone } from '@/lib/booking/client-links'
+import { clientLink, clientLinkIdFromToken, comingUpOn, isOver, lastDayOf, lastPhone, type ClientLink } from '@/lib/booking/client-links'
 import { mayCall } from '@/lib/booking/hosting'
-import { clientLinkPage, manageUrl, releaseHold, syncCheckout } from '@/lib/booking/server'
+import { clientLinkPage, manageUrl, releaseHold, syncCheckout, type PublicPage } from '@/lib/booking/server'
 import { leftText } from '@/lib/booking/sessions-left'
 import { KEEPS_FAILING, report } from '@/lib/report'
+import { bookOneOff } from '@/app/b/[business]/[page]/actions'
 import { bookWithClientLink } from './actions'
 
-export const metadata: Metadata = { title: 'Book your sessions', robots: { index: false } }
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const id = clientLinkIdFromToken((await params).token)
+  const link = id ? await clientLink(id) : null
+  return { title: link?.oneOff ? `${link.title} · ${link.businessName}` : 'Book your sessions', robots: { index: false } }
+}
 // Times, and what's left, change with every booking.
 export const dynamic = 'force-dynamic'
 
@@ -40,6 +45,7 @@ export default async function ClientLinkPage({ params, searchParams }: { params:
   const link = await clientLink(id)
   if (!link) notFound()
   const [all, pub] = await Promise.all([comingUpOn(link.id), clientLinkPage(link)])
+  if (link.oneOff) return <OneOff {...{ link, pub, token, unpaid }} booked={all[0]?.status} />
   const paying = all.filter((b) => b.status === 'pending_payment' && !b.needsApproval)
   if (session_id && paying.some((b) => b.id === booked)) {
     return (
@@ -106,5 +112,23 @@ export default async function ClientLinkPage({ params, searchParams }: { params:
         </section>
       )}
     </div>
+  )
+}
+
+/** A single meeting, for whoever has the link (D-167). They get the same confirmation page as anyone who books, and nobody sees who took it. */
+function OneOff({ link, pub, token, unpaid, booked }: { link: ClientLink; pub: PublicPage | null; token: string; unpaid: boolean; booked?: string }) {
+  if (pub && !link.endedAt && !isOver(link) && link.left !== 0) {
+    return <BookingPageView pub={pub} paymentCancelled={unpaid} client={{ lastDay: null, key: String(link.used), action: bookOneOff.bind(null, token) }} />
+  }
+  const contact = `Contact ${link.businessName} to find a time.`
+  return (
+    <GuestCard>
+      {link.left === 0
+        // Someone who's paying may not finish, and then it opens again.
+        ? booked === 'pending_payment' ? <StatusHeader icon={Loader} tone="waiting" title="Someone is booking this">If they don’t finish, it can be booked again in about half an hour. If that’s you, go back to the payment page to finish.</StatusHeader>
+          : <StatusHeader icon={CircleCheck} tone="success" title="This meeting is booked">If you booked it, the email we sent you has the details, and a link to move or cancel it. If you didn’t, contact {link.businessName}.</StatusHeader>
+        : link.endedAt ? <StatusHeader icon={CalendarX2} title="This link is turned off">{contact}</StatusHeader>
+        : <StatusHeader icon={CalendarX2} title="This can’t be booked right now">{contact}</StatusHeader>}
+    </GuestCard>
   )
 }

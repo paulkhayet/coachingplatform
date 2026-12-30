@@ -94,7 +94,7 @@ const gone = { message: 'You can’t change this link any more. Refresh the page
 async function mine(id: string) {
   const workspace = await requireWorkspace()
   const link = z.uuid().safeParse(id).success ? await clientLink(id) : null
-  return link && link.businessId === workspace.business.id && canRunLink(workspace.membership, link) ? { ...workspace, link } : null
+  return link && !link.oneOff && link.businessId === workspace.business.id && canRunLink(workspace.membership, link) ? { ...workspace, link } : null
 }
 
 /** Fewer sessions than they've booked is fine: those stay, and there are none left. */

@@ -85,6 +85,12 @@ export const NEW_PAGE: PageDefaults = {
 /** A client link that starts blank (D-138). Sessions are usually an hour, and often weeks ahead. */
 export const NEW_CLIENT_LINK: PageDefaults = { ...NEW_PAGE, durationMinutes: 60, windowDays: MAX_LOOKAHEAD_DAYS, listed: false }
 
+/** A one-off meeting that starts blank (D-167). */
+export const NEW_ONE_OFF: PageDefaults = { ...NEW_PAGE, windowDays: MAX_LOOKAHEAD_DAYS, listed: false }
+
+/** A one-off that starts from an event type, price and all. */
+export const forOneOff = (d: PageDefaults): PageDefaults => ({ ...d, slug: '', places: '', listed: false, maxPerDay: '', maxPerWeek: '', maxPerMonth: '', windowDays: Math.min(d.windowDays, MAX_LOOKAHEAD_DAYS) })
+
 /**
  * A client link that starts from an event type. Its price and approval stay behind, because the host has usually
  * been paid and has said yes, and so does its booking window if it's too short for a run of weekly sessions.
@@ -123,6 +129,7 @@ export type PageRow = {
   unlisted: boolean
   places: number | null
   bookable_until: string | null
+  open_times?: unknown
   hours: unknown
   reminders: number[] | null
   reminder_note: string | null

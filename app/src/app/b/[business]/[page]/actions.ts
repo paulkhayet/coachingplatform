@@ -4,7 +4,8 @@ import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import type { FieldErrors } from '@/lib/validation'
 import { REASONS, readGuestForm } from '@/lib/booking/guest-form'
-import { BOOKED_COOKIE, bookCall, bookingView, findPublicPage, guestToken, manageUrl, movedLink } from '@/lib/booking/server'
+import { BOOKED_COOKIE, bookCall, bookingView, clientLinkPage, findPublicPage, guestToken, manageUrl, movedLink, type PublicPage } from '@/lib/booking/server'
+import { clientLink, clientLinkIdFromToken, isOver } from '@/lib/booking/client-links'
 import type { BookedInfo, RequestInfo } from '@/components/booking/booked-details'
 import { personFrom } from '@/lib/booking/hosting'
 import { parseAfterLinks, type AfterLink } from '@/lib/booking/after-booking'
@@ -52,11 +53,31 @@ async function overLimit(email: string, pageId: string, others: string[]): Promi
   return null
 }
 
+/**
+ * Books a one-off meeting (D-167), for whoever has its link. The signed token is all it takes to open it, and it can only be
+ * used once, so it has the same limits as a public page.
+ */
+export async function bookOneOff(token: string, _prev: GuestBookingState, formData: FormData): Promise<GuestBookingState> {
+  const id = clientLinkIdFromToken(token)
+  const link = id && await clientLink(id)
+  if (!link || !link.oneOff) return { message: 'This link isn’t valid.' }
+  // Reloads the page, which says why.
+  if (link.endedAt || link.left === 0 || isOver(link)) return { message: ONE_OFF_GONE, taken: true }
+  const pub = await clientLinkPage(link)
+  return pub ? book(pub, formData, { oneOff: link.id }) : { message: 'This can’t be booked right now.', taken: true }
+}
+
 export async function bookAction(businessSlug: string, pageSlug: string, embedded: boolean, _prev: GuestBookingState, formData: FormData): Promise<GuestBookingState> {
   // Its link may have been changed while this guest had the page open (D-099).
   const moved = await movedLink(businessSlug, pageSlug)
   const pub = await findPublicPage(moved?.business ?? businessSlug, moved?.page ?? pageSlug)
-  if (!pub) return { message: 'This booking page isn’t available any more.' }
+  return pub ? book(pub, formData, { embedded }) : { message: 'This booking page isn’t available any more.' }
+}
+
+const ONE_OFF_GONE = 'Someone has just booked this meeting.'
+
+/** What both have in common, once it's known what's being booked. */
+async function book(pub: PublicPage, formData: FormData, { embedded = false, oneOff }: { embedded?: boolean; /** The one-off link they're using. */ oneOff?: string }): Promise<GuestBookingState> {
   // Who they chose to meet, where they can (D-150). Nobody means whoever's free.
   const wanted = String(formData.get('with') ?? '')
   const person = pub.page.guestPicks ? personFrom(wanted, pub.hosts) : undefined
@@ -76,16 +97,16 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
   try {
     const over = await overLimit(guest.email, pub.page.id, others)
     if (over) return { message: tooMany[over], values }
-    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers: [...carried?.answers ?? [], ...answers], others, host: carried?.host?.id ?? person?.id, routed: carried?.host && { token: carried.token } })
+    result = await bookCall({ ...pub, page: pageForLength(pub.page, length) }, guest, { answers: [...carried?.answers ?? [], ...answers], others, host: carried?.host?.id ?? person?.id, routed: carried?.host && { token: carried.token }, clientLinkId: oneOff, oneOff: Boolean(oneOff) })
   } catch (error) {
     report('Booking failed', error)
     return { message: 'Something went wrong with your booking. Please try again.', values }
   }
-  if (!result.ok) return { message: REASONS[result.reason], taken: result.reason === 'taken', values }
+  if (!result.ok) return { message: result.reason === 'sessions' ? ONE_OFF_GONE : REASONS[result.reason], taken: result.reason === 'taken' || result.reason === 'sessions', values }
   if (carried) await answersBooked(carried.id, result.bookingId).catch((error) => report('Linking a form’s answers to a booking failed', error))
   // For Analytics (D-146). A booking is fine without it, so nobody waits for it and it can't stop one.
   const visitor = { headers: await headers() }
-  inBackground('Counting a booked visit failed', visitorId().then((userId) => countVisit({ businessId: pub.business.id, pageId: pub.page.id, bookingId: result.bookingId }, { ...visitor, userId })))
+  if (!oneOff) inBackground('Counting a booked visit failed', visitorId().then((userId) => countVisit({ businessId: pub.business.id, pageId: pub.page.id, bookingId: result.bookingId }, { ...visitor, userId })))
   const confirmation = `${bookingPath(pub.business.slug, pub.page.slug)}/booked/${result.bookingId}`
   // Only this browser gets to see the details there (D-079). Everyone else has to have the email.
   const token = guestToken(result.bookingId)

@@ -27,6 +27,8 @@ export const LIMITS = {
   /** Booking attempts with one client link (D-137), and how many of those links one person makes or sends again. */
   bookingsPerClientLink: { max: 40, seconds: DAY },
   clientLinksPerPerson: { max: 50, seconds: DAY },
+  /** One-off meetings one person makes (D-167). Nothing is sent, so there's room for a busy day. */
+  oneOffsPerPerson: { max: 200, seconds: DAY },
   /** People that guests on one internet address add to their bookings (D-101). Each of them gets emails they didn't ask for. */
   othersPerAddress: { max: 20, seconds: DAY },
   /** The same for one page, however many addresses it comes from. */

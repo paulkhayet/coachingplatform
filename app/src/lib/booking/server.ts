@@ -51,6 +51,7 @@ import { createZoomMeeting, deleteZoomMeeting, getZoomConnection, updateZoomMeet
 import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
 import { holding, lapsed } from './holds'
 import { bestFirst, fairestFirst, personKey, placeOf, splitHosts, teamsOf, whoHosts, type PageHost, type Person, type Place } from './hosting'
+import { parseOpenTimes } from './open-times'
 import { parseLengths } from './lengths'
 import { bookingPath } from './links'
 import type { Measuring } from './measure'
@@ -329,9 +330,10 @@ export type SlotsResult = { starts: Date[]; calendarUnavailable: boolean }
  * payment holds in every business they work with, plus Google Calendar busy times). `unknown` when their
  * calendar can't be read: an unknown time is never treated as free. `recent` accepts what Google said up to
  * a minute ago, for showing times to guests (D-079). `hours` are the event type's own, if it has any (D-103).
- * `anyHours` is round the clock instead (D-163), when time off counts as something they're doing.
+ * `anyHours` is round the clock instead (D-163), when time off counts as something they're doing. So it does with the
+ * `exact` times someone picked for a one-off meeting (D-167).
  */
-async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false, hours, anyHours = false }: { ignoreBookingId?: string; recent?: boolean; hours?: WeeklyWindow[] | null; anyHours?: boolean } = {}): Promise<{ open: Interval[]; busy: Interval[]; userId: string; timezone: string; most: Most | null } | 'unknown' | null> {
+async function memberTime(membershipId: string, open: { from: Date; to: Date }, busyRange: { from: Date; to: Date }, now: Date, { ignoreBookingId, recent = false, hours, anyHours = false, exact, orExact }: { ignoreBookingId?: string; recent?: boolean; hours?: WeeklyWindow[] | null; anyHours?: boolean } & ExactTimes = {}): Promise<{ open: Interval[]; busy: Interval[]; userId: string; timezone: string; most: Most | null } | 'unknown' | null> {
   const db = adminDb()
   const host = await hostContext(membershipId)
   if (!host) return null
@@ -370,6 +372,7 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
   }
 
   if (anyHours) return { open: roundTheClock(host.businessTimezone, open.from, open.to), busy: [...busy, ...timeOff], userId: host.userId, timezone: host.timezone, most: host.most }
+  if (exact) return { open: exact, busy: [...busy, ...timeOff], userId: host.userId, timezone: host.timezone, most: host.most }
   const openHours = hoursForBusiness({
     personTimezone: schedule.timezone,
     defaultHours: parseWeeklyHours(schedule.weeklyHours),
@@ -382,8 +385,12 @@ async function memberTime(membershipId: string, open: { from: Date; to: Date }, 
     timeOff,
     dateHours: parseDateHours(dates),
   })
+  if (orExact) return { open: merge([...openHours, ...orExact]), busy: [...busy, ...timeOff], userId: host.userId, timezone: host.timezone, most: host.most }
   return { open: openHours, busy, userId: host.userId, timezone: host.timezone, most: host.most }
 }
+
+/** The times picked for a one-off meeting (D-167): only those for its guest, or those as well as the usual hours for a host who moves it. */
+type ExactTimes = { exact?: Interval[] | null; orExact?: Interval[] | null }
 
 /** Leaves out a booking, and its rows for any other hosts (D-095). */
 const notPartOf = (bookingId?: string) => (bookingId ? and(ne(bookings.id, bookingId), or(isNull(bookings.mainBookingId), ne(bookings.mainBookingId, bookingId))) : undefined)
@@ -438,7 +445,7 @@ type PageStartOptions = { ignoreBookingId?: string; hosts?: string[]; recent?: b
 export async function availableStartsFor(page: PageToBook, lengths: number[], from: Date, to: Date, now = new Date(), opts: PageStartOptions = {}): Promise<HostSlots[]> {
   const hosts = await hostsOf(page)
   const teams = opts.hosts ? [opts.hosts] : teamsOf(page, hosts)
-  const found = await teamStarts(page, lengths, teams, from, to, now, { ...opts, limit: page, hours: hoursOf(page, hosts), anyHours: page.anyHours })
+  const found = await teamStarts(page, lengths, teams, from, to, now, { ...opts, limit: page, hours: hoursOf(page, hosts), anyHours: page.anyHours, exact: parseOpenTimes(page.openTimes) })
   return found.map((results) => {
     const starts = [...new Set(results.flatMap((r) => r.starts.map(Number)))].sort((a, b) => a - b).map((t) => new Date(t))
     return { starts, calendarUnavailable: starts.length === 0 && results.some((r) => r.calendarUnavailable), teams: results }
@@ -451,7 +458,7 @@ const freeTeams = ({ teams }: HostSlots, start: Date) => teams.filter((t) => t.s
 type SlotRules = Pick<BookingPage, 'bufferBeforeMinutes' | 'bufferAfterMinutes' | 'minNoticeMinutes'>
 
 /** `limit` is the event type a guest is booking, whose limits apply along with its hosts' own (D-090, D-160). */
-type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: PageLimit; hours?: HoursOf; anyHours?: boolean }
+type StartOptions = { ignoreBookingId?: string; recent?: boolean; limit?: PageLimit; hours?: HoursOf; anyHours?: boolean } & ExactTimes
 
 /** An event type to find times for. With `byHost`, someone on the host's side is booking it, so nobody's limits apply (see hostRules). With `anyHours`, neither do their hours (D-163). */
 type PageToBook = BookingPage & { byHost?: boolean; anyHours?: boolean }
@@ -559,8 +566,8 @@ async function teamStarts(page: SlotRules, lengths: number[], teams: string[][],
  * When a member is free for this business between `from` and `to` (D-058): the owner's team view.
  * Only free ranges come back, never what makes someone busy. Null if they haven't set hours. `hours` are an event type's own (D-103).
  */
-export async function freeTimes(membershipId: string, from: Date, to: Date, now = new Date(), hours?: WeeklyWindow[] | null): Promise<Interval[] | 'unknown' | null> {
-  const time = await memberTime(membershipId, { from, to }, { from, to }, now, { hours })
+export async function freeTimes(membershipId: string, from: Date, to: Date, now = new Date(), hours?: WeeklyWindow[] | null, orExact?: Interval[] | null): Promise<Interval[] | 'unknown' | null> {
+  const time = await memberTime(membershipId, { from, to }, { from, to }, now, { hours, orExact })
   if (time === 'unknown' || time === null) return time
   return subtract(time.open, time.busy)
 }
@@ -628,6 +635,8 @@ export interface GuestExtras {
   routed?: { token: string }
   /** The client link they're booking with (D-137), whose page this is. */
   clientLinkId?: string
+  /** That link is a one-off (D-167), which ends on the usual confirmation page. */
+  oneOff?: boolean
 }
 
 /** The admin connection, or a transaction on it (so callers inside a transaction don't need a second connection). */
@@ -850,7 +859,7 @@ export async function bookCall(pub: PublicPage, input: GuestBookingInput, extras
     const session = await createCheckout(
       { id: bookingId, businessId: pub.business.id, account: account!, email: input.email, priceCents: page.priceCents!, minutes: page.durationMinutes, businessName: pub.business.name,
         name: `${page.title} with ${await namesOn(pub, bookingId, hostMembershipId)}` },
-      { success: `${linkUrl ? `${linkUrl}?booked=${bookingId}&` : `${pageUrl}/booked/${bookingId}?`}session_id={CHECKOUT_SESSION_ID}`, cancel: `${linkUrl ?? pageUrl}?payment=cancelled&hold=${bookingId}${extras.routed ? `&form=${extras.routed.token}` : person ? `&with=${personKey(person, pub.hosts)}` : ''}` },
+      { success: `${linkUrl && !extras.oneOff ? `${linkUrl}?booked=${bookingId}&` : `${pageUrl}/booked/${bookingId}?`}session_id={CHECKOUT_SESSION_ID}`, cancel: `${linkUrl ?? pageUrl}?payment=cancelled&hold=${bookingId}${extras.routed ? `&form=${extras.routed.token}` : person ? `&with=${personKey(person, pub.hosts)}` : ''}` },
       new Date(now.getTime() + CHECKOUT_MINUTES * 60_000),
       `checkout:${bookingId}`,
     )
@@ -1037,8 +1046,8 @@ async function context(bookingId: string) {
     .where(eq(bookings.id, bookingId))
     .limit(1)
   if (!row) return row
-  const { limits } = await workspacePlan(row.booking.businessId)
-  return { ...row, group: await groupOf(row.booking), sessions: row.booking.clientLinkId ? await clientLink(row.booking.clientLinkId) : null, hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: limits.hideBranding, color: limits.brandColor ? row.business.brandColor : null }
+  const [{ limits }, link] = await Promise.all([workspacePlan(row.booking.businessId), row.booking.clientLinkId ? clientLink(row.booking.clientLinkId) : null])
+  return { ...row, group: await groupOf(row.booking), sessions: link?.oneOff ? null : link, oneOff: Boolean(link?.oneOff), hosts: listNames((row.hostNames ?? []).filter((name) => name !== null)) || row.business.name, hideBranding: limits.hideBranding, color: limits.brandColor ? row.business.brandColor : null }
 }
 
 type Ctx = NonNullable<Awaited<ReturnType<typeof context>>>
@@ -1075,6 +1084,7 @@ function details(c: Ctx, forGuest: boolean): CallDetails {
     hideBranding: c.hideBranding,
     calendarFile: forGuest ? guestGetsFile(c.booking) : hostGetsFile(c.booking),
     sessions: c.sessions && !c.sessions.endedAt && !isOver(c.sessions) ? { left: c.sessions.left, total: c.sessions.total, url: forGuest ? clientLinkUrl(c.sessions.id) : undefined } : undefined,
+    oneOff: c.oneOff,
   }
 }
 
@@ -1618,7 +1628,8 @@ export async function closeRequest(bookingId: string, by: 'guest' | 'business', 
   return true
 }
 
-const bookAgainUrl = (c: Ctx) => (c.booking.clientLinkId && clientLinkUrl(c.booking.clientLinkId)) || `${siteUrl}${bookingPath(c.business.slug)}`
+/** A one-off only opens again once what was booked with it is cancelled (D-167). */
+const bookAgainUrl = (c: Ctx) => (c.booking.clientLinkId && !(c.oneOff && c.booking.status === 'confirmed') && clientLinkUrl(c.booking.clientLinkId)) || `${siteUrl}${bookingPath(c.business.slug)}`
 
 /** The request a host's emailed link is about, and which host has it. Null if it isn't theirs to answer any more. */
 export async function requestFromLink(token: string) {
@@ -1830,7 +1841,7 @@ async function timesPerHost(b: Moving, now: Date, only?: Date, to?: string) {
   const times = only && (only <= now || only > last) ? [] : await Promise.all(teams.map(async (hosts) => {
     // It's in the way of nobody but whoever has it.
     const theirs = hosts[0] === b.hostMembershipId
-    const result = await hostStarts(rules, hosts, only ?? now, only ?? last, now, { ignoreBookingId: theirs ? b.id : undefined, recent: !only, hours: hoursOf(page, sharing) })
+    const result = await hostStarts(rules, hosts, only ?? now, only ?? last, now, { ignoreBookingId: theirs ? b.id : undefined, recent: !only, hours: hoursOf(page, sharing), orExact: page && parseOpenTimes(page.openTimes) })
     return { hosts, ...result, starts: result.starts.filter((s) => s > now && !(theirs && s.getTime() === b.startsAt.getTime())) }
   }))
   return { page, sharing, times }
@@ -1985,7 +1996,7 @@ async function handOver(b: Booking, candidates: string[], now: Date, theirs: boo
   const [page] = b.bookingPageId ? await db.select().from(bookingPages).where(eq(bookingPages.id, b.bookingPageId)).limit(1) : []
   const sharing = page ? await hostsOf(page) : []
   for (const membershipId of candidates) {
-    const free = await freeTimes(membershipId, b.startsAt, b.endsAt, now, hoursOf(page, sharing)(membershipId))
+    const free = await freeTimes(membershipId, b.startsAt, b.endsAt, now, hoursOf(page, sharing)(membershipId), page && parseOpenTimes(page.openTimes))
     if (!Array.isArray(free) || !free.some((f) => f.start <= b.startsAt && f.end >= b.endsAt)) continue
     const host = await hostContext(membershipId)
     if (!host) continue
@@ -2241,7 +2252,7 @@ export async function bookingView(bookingId: string) {
   const c = await context(bookingId)
   if (!c || c.booking.coachingClientId || isWholeGroup(c)) return null
   const page = c.booking.bookingPageId ? (await adminDb().select().from(bookingPages).where(eq(bookingPages.id, c.booking.bookingPageId)).limit(1))[0] : undefined
-  return { booking: c.booking as Booking, business: c.business, hostName: c.hosts, page }
+  return { booking: c.booking as Booking, business: c.business, hostName: c.hosts, page, oneOff: c.oneOff }
 }
 
 /**

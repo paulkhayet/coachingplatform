@@ -52,6 +52,8 @@ export interface CallDetails {
   calendarFile?: boolean
   /** Booked with a client link (D-137): what's left on it, and the link itself in emails to whoever it's for. */
   sessions?: SessionsLeft & { url?: string }
+  /** Booked with a one-off link (D-167). */
+  oneOff?: boolean
 }
 
 /** Both versions of an email. How it looks is in lib/email/layout.ts. */
@@ -168,7 +170,7 @@ export function hostNewBooking(d: CallDetails & { guestEmail: string | null; /**
   const subject = `New booking: ${d.title} with ${d.guestName}`
   // Replies to this email go to the guest.
   const sendLink = d.hostSendsLink && d.guestEmail ? [`${d.guestName} needs a meeting link from you. Reply to this email with one before you meet, and it goes straight to them. To have links made for you, connect Google Calendar in Settings → Integrations.`] : []
-  return { subject, ...render(d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : d.sessions ? 'They booked it with their client link.' : 'Someone booked time with you through your booking page.', ...sendLink], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...(d.sessions ? [['Client link', leftText(d.sessions)] as [string, string]] : []), ...d.extras], { label: 'See this booking', url: d.url }, fileFooter(d).trim() || undefined) }
+  return { subject, ...render(d.addedBy ? `${d.title} with ${d.guestName}` : `${d.guestName} booked ${d.title}`, [d.addedBy ? `${d.addedBy} booked this for ${d.guestName}.` : d.sessions ? 'They booked it with their client link.' : d.oneOff ? 'They booked it with your one-off link, which is now used up.' : 'Someone booked time with you through your booking page.', ...sendLink], [...detailRows(d), ['Guest', d.guestEmail ? `${d.guestName} <${d.guestEmail}>` : d.guestName], ...(d.sessions ? [['Client link', leftText(d.sessions)] as [string, string]] : []), ...d.extras], { label: 'See this booking', url: d.url }, fileFooter(d).trim() || undefined) }
 }
 
 /** Their own link to book the sessions they've agreed with the host (D-137). */
