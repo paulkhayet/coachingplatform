@@ -16,7 +16,9 @@ import { deliverEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
 import { allow } from '@/lib/rate-limit'
 import { groupsOf, groupsToChoose } from '../team/groups/data'
+import { isPart } from '@/lib/booking/template-parts'
 import { typeAccess, type TypeRow } from './access'
+import { defaultsFrom, fillIn, type PageRow } from './defaults'
 import { hostSettings, sharedHosts, swapsWith } from './hosts'
 import { senderLook } from './look'
 import { columns, planErrors, read, readHosts, saveHosts, type BookingPageState } from './save'
@@ -31,6 +33,7 @@ function dbError(error: { code?: string; message?: string } | null, raw: Record<
   if (error?.message === 'A group has that link') return { errors: { slug: 'One of your team’s groups has that link. Try another.' }, values: raw }
   if (error?.message === 'Only people in a group can add to it') return { message: 'You’re not in that group, so you can’t put this in it.', values: raw }
   if (error?.message === 'You can\'t give this event type to that person') return { errors: { host: 'Choose people from its group, or yourself.' }, values: raw }
+  if (error?.message?.includes('template')) return { message: 'The template this comes from has just changed. Reload the page, then try again.', values: raw }
   if (error?.code === '42501') return { message: 'You can’t set this up with those hosts. Host it yourself, or ask an owner or administrator.', values: raw }
   if (error?.code === '23505') return { errors: { slug: 'You already have an event type with that link, maybe an archived one. Try another.' }, values: raw }
   return { message: 'We couldn’t save this. Try again in a moment.', values: raw }
@@ -73,7 +76,9 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
   const workspace = await requireWorkspace()
   const { business } = workspace
   const supabase = await createClient()
-  const [access, { data: page }] = await Promise.all([typeAccess(workspace), z.uuid().safeParse(id).success ? supabase.from('booking_pages').select('id, host_membership_id, group_id').eq('id', id).eq('business_id', business.id).eq('for_client_link', false).maybeSingle<TypeRow>() : { data: null }])
+  const [access, { data: page }] = await Promise.all([typeAccess(workspace), z.uuid().safeParse(id).success ? supabase.from('booking_pages').select('*, template:event_type_templates(title, locked, locked_columns)').eq('id', id).eq('business_id', business.id).eq('for_client_link', false).maybeSingle<PageRow & { template: { title: string; locked: string[]; locked_columns: string[] } | null }>() : { data: null }])
+  // What a template keeps the same isn't sent, or taken from the form (D-157).
+  if (page?.template) fillIn(formData, defaultsFrom(page), page.template.locked.filter(isPart))
   const { values: base, errors, data: parsed } = read(formData)
   if (!page || !access.canEdit(page)) return { message: NOT_YOURS, values: base }
   const hosts = await readHosts(formData, await access.hosts({ ...page, hosts: (await sharedHosts(business.id)).get(id) ?? [] }), { guestsChoose: !parsed?.places })
@@ -85,7 +90,7 @@ export async function updateBookingPage(id: string, _prev: BookingPageState, for
   const { data, error } = await supabase
     .from('booking_pages')
     // Saving never turns one off, even from a tab that was open before someone turned it on.
-    .update({ ...columns(parsed), ...groupChoice(formData), ...(parsed.active && !limited.swap ? { active: true } : {}), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone, guest_picks: hosts.host.guestPicks } : {}), updated_at: new Date().toISOString() })
+    .update({ ...Object.fromEntries(Object.entries(columns(parsed)).filter(([column]) => !page.template?.locked_columns.includes(column))), ...groupChoice(formData), ...(parsed.active && !limited.swap ? { active: true } : {}), ...(hosts.host ? { host_membership_id: hosts.host.id, needs_everyone: hosts.host.everyone, guest_picks: hosts.host.guestPicks } : {}), updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('business_id', business.id)
     .eq('for_client_link', false)
@@ -139,7 +144,7 @@ async function setActive(id: string, active: boolean): Promise<BookingPageState>
   const supabase = await createClient()
   let swap: ActivePage | null = null
   if (active) {
-    const { data: page } = await supabase.from('booking_pages').select('id, host_membership_id, group_id, active').eq('id', id).eq('business_id', business.id).eq('for_client_link', false).maybeSingle<TypeRow & { active: boolean }>()
+    const { data: page } = await supabase.from('booking_pages').select('id, host_membership_id, group_id, template_id, active').eq('id', id).eq('business_id', business.id).eq('for_client_link', false).maybeSingle<TypeRow & { active: boolean }>()
     if (!page || !(await typeAccess({ business, membership })).canEdit(page)) return notAllowed
     const inTheWay = page.active ? null : await pagesInTheWay(business.id, id)
     swap = swapsWith(inTheWay, membership)

@@ -7,7 +7,7 @@ import { coachOptions, type CoachOption } from './hosts'
 
 // Who can change an event type, for what the pages offer and say. The database decides again when anything is saved.
 
-export type TypeRow = { id: string; host_membership_id: string | null; group_id: string | null }
+export type TypeRow = { id: string; host_membership_id: string | null; group_id: string | null; /** It's someone's copy of a template, so it stays theirs (D-157). */ template_id: string | null }
 
 /** Who can be chosen as hosts. `alone` lists who can be the only one, when that isn't all of them. */
 export interface HostOptions { options: CoachOption[]; alone?: string[] }
@@ -49,7 +49,7 @@ export async function typeAccess({ business, membership }: Pick<Workspace, 'busi
     gives: (page) => !personal && (manages || editable.has(page.id) || (shares && page.host_membership_id === membership.id)),
     hosts: async (page) => {
       // A personal account has one host: its owner.
-      if (personal) return null
+      if (personal || page?.template_id) return null
       const runs = page ? led.filter((g) => g.id === page.group_id) : led
       const theirs = page ? page.host_membership_id === membership.id : true
       if (!manages && !(page && editable.has(page.id)) && !runs.length && !(shares && theirs)) return null

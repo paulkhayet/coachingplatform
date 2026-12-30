@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ExternalLink } from 'lucide-react'
 import { CopyButton } from '@/components/copy-button'
@@ -21,6 +22,7 @@ import { hostsOf, paymentAccount } from '@/lib/booking/server'
 import { meetForHost } from '@/lib/google/server'
 import { zoomForHost } from '@/lib/zoom/server'
 import { bookingPath, embedCode } from '@/lib/booking/links'
+import { PARTS, isPart, type TemplatePart } from '@/lib/booking/template-parts'
 import { EmbedCode } from './embed-code'
 import { PRO, TEAM } from '@/lib/billing/plans'
 import { pagesInTheWay, workspacePlan } from '@/lib/billing/server'
@@ -30,6 +32,13 @@ import { hostLabels, hostSettings, swapsWith, usualHours } from '../hosts'
 import { LimitText, SwappedOff } from '../limit-text'
 import { senderLook } from '../look'
 import { MissingConnections } from '../missing-connections'
+
+/** "Name, description, length, and price stay" */
+const staying = (parts: TemplatePart[]) => {
+  const words = parts.flatMap((p) => (p === 'where' ? ['place'] : PARTS[p].label.toLowerCase().split(' and ')))
+  const text = new Intl.ListFormat('en-US').format(words)
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)} ${words.length === 1 && !words[0].endsWith('s') ? 'stays' : 'stay'}`
+}
 
 export const metadata: Metadata = { title: 'Edit event type' }
 
@@ -76,6 +85,8 @@ export default async function EditBookingPage({ params, searchParams }: { params
     : { data: null }
   const publicPath = bookingPath(business.slug, p.slug)
   const personal = business.kind === 'personal'
+  const { data: template } = p.template_id ? await supabase.from('event_type_templates').select('id, locked').eq('id', p.template_id).maybeSingle<{ id: string; locked: string[] }>() : { data: null }
+  const kept = template?.locked.filter(isPart) ?? []
   const colleagues = access.gives(p) ? await accessFor(p, business.id, access.groups) : null
   const people = p.active && p.guest_picks ? await hostsOf({ id: p.id, hostMembershipId: null }) : []
 
@@ -107,8 +118,14 @@ export default async function EditBookingPage({ params, searchParams }: { params
         </Alert>
       )}
       <MissingConnections page={p} personal={personal} />
+      {template && (
+        <Alert>
+          <AlertTitle>{p.host_membership_id === membership.id ? 'This is your copy of a template' : 'This is a copy of a template'}</AlertTitle>
+          <AlertDescription><p>{kept.length ? `${staying(kept)} the same for everyone who has it. You can change the rest.` : 'You can change all of it.'}{access.manages && <> <Link href={`/app/booking-pages/templates/${template.id}`} className="text-primary font-medium hover:underline">Open the template</Link></>}</p></AlertDescription>
+        </Alert>
+      )}
       {/* Starts again after each save, with nothing left over from a mistake before it. */}
-      <BookingPageForm key={p.updated_at} action={updateBookingPage.bind(null, p.id)} defaults={defaultsFrom(p)} usualHours={await usualHours(user.id, membership.id)} look={await senderLook({ business, user })} hostName={user.fullName} businessSlug={business.slug} groups={{ options: groupsToChoose(access.groups, { manages: access.manages, membershipId: membership.id }, p.group_id), current: p.group_id ?? '' }} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!meet.connected} connectZoom={!zoom.connected} status={p.active ? 'on' : 'off'} full={!canTurnOn} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
+      <BookingPageForm key={p.updated_at} kept={kept} action={updateBookingPage.bind(null, p.id)} defaults={defaultsFrom(p)} usualHours={await usualHours(user.id, membership.id)} look={await senderLook({ business, user })} hostName={user.fullName} businessSlug={business.slug} groups={{ options: groupsToChoose(access.groups, { manages: access.manages, membershipId: membership.id }, p.group_id), current: p.group_id ?? '' }} submitLabel="Save changes" saved={Boolean(saved ?? live)} paymentsReady={paymentsReady} hostChoice={hostChoice} zoomAvailable={zoom.available} meetAvailable={meet.available} connectGoogle={!meet.connected} connectZoom={!zoom.connected} status={p.active ? 'on' : 'off'} full={!canTurnOn} upgradeTo={plan.plan !== 'free' ? undefined : personal ? PRO.name : TEAM.name} />
       {colleagues && colleagues.people.length > 0 && <AccessForm pageId={p.id} {...colleagues} />}
       {p.active && <EmbedCode code={embedCode(siteUrl, business.slug, p.slug, p.title)} link={`schedulefa.st${publicPath}`} people={people.length > 1 ? people.map((h) => ({ query: `?with=${personKey(h, people)}`, name: h.name })) : []} />}
     </div>

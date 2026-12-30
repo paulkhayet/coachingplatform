@@ -470,6 +470,13 @@
       "when": 1798596382691,
       "tag": "0066_event_type_access",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798596716157,
+      "tag": "0067_templates",
+      "breakpoints": true
     }
   ]
 }

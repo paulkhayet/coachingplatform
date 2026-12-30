@@ -126,7 +126,8 @@ export const settings = (d: Read) => ({
 const names = getTableColumns(bookingPagesTable)
 
 /** The same, for Supabase, which goes by the names in the database. */
-export const columns = (d: Read) => Object.fromEntries(Object.entries(settings(d)).map(([k, v]) => [names[k as keyof typeof names].name, v]))
+export const columns = (d: Read) => byColumn(settings(d))
+export const byColumn = (settings: object) => Object.fromEntries(Object.entries(settings).map(([k, v]) => [names[k as keyof typeof names].name, v]))
 
 const hostSchema = z.object({
   id: z.uuid(),

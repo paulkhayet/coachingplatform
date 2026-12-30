@@ -8,6 +8,7 @@ import { teamGroups } from '@/db/schema'
 import { workspacePlan } from '@/lib/billing/server'
 import { upgradeMessage } from '@/lib/billing/plans'
 import { PAGE_SLUG_PATTERN } from '@/lib/booking/schemas'
+import { teamChanged } from '@/lib/booking/templates'
 import { canAssignHosts } from '@/lib/roles'
 import { createClient } from '@/lib/supabase/server'
 import { fieldErrors, type FieldErrors } from '@/lib/validation'
@@ -79,6 +80,7 @@ export async function createGroup(_prev: GroupState, formData: FormData): Promis
     return problem((error as { cause?: { code?: string; message?: string } }).cause ?? (error as { code?: string }))
   }
   const filled = await fill(business.id, id, ids(formData, 'people'), ids(formData, 'leads'), ids(formData, 'types'))
+  await teamChanged(business.id)
   revalidatePath('/app', 'layout')
   redirect(`/app/team/groups/${id}?${filled ? 'made' : 'partly'}=1`)
 }
@@ -93,7 +95,9 @@ export async function saveGroup(id: string, _prev: GroupState, formData: FormDat
   const { data, error } = await supabase.from('team_groups').update(parsed.data).eq('id', id).eq('business_id', business.id).select('id')
   if (error) return problem(error)
   if (!data.length) return { message: 'This group isn’t here any more.' }
-  if (!(await fill(business.id, id, ids(formData, 'people'), manages ? ids(formData, 'leads') : null, manages ? ids(formData, 'types') : null))) return { message: 'Its name and link are saved, but not everyone in it. Try again.' }
+  const filled = await fill(business.id, id, ids(formData, 'people'), manages ? ids(formData, 'leads') : null, manages ? ids(formData, 'types') : null)
+  await teamChanged(business.id)
+  if (!filled) return { message: 'Its name and link are saved, but not everyone in it. Try again.' }
   revalidatePath('/app', 'layout')
   return { ok: true, message: 'Saved' }
 }
@@ -105,6 +109,7 @@ export async function deleteGroup(id: string): Promise<GroupState> {
   const supabase = await createClient()
   const { error } = await supabase.from('team_groups').delete().eq('id', id).eq('business_id', business.id)
   if (error) return { message: 'That didn’t work. Try again in a moment.' }
+  await teamChanged(business.id)
   revalidatePath('/app', 'layout')
   redirect('/app/team')
 }

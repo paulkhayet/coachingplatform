@@ -12,6 +12,7 @@ import { BUSINESS_COOKIE, requireWorkspace } from '@/lib/workspace'
 import { canManageTeam } from '@/lib/roles'
 import { releaseMember } from '@/lib/booking/server'
 import { coachOptions } from '../booking-pages/hosts'
+import { teamChanged } from '@/lib/booking/templates'
 import { newOwnerEmail } from '@/lib/booking/emails'
 import { sendEmail } from '@/lib/email/server'
 import { siteUrl } from '@/lib/env'
@@ -76,6 +77,7 @@ export async function changeRole(_prev: TeamState, formData: FormData): Promise<
     const { data, error } = await supabase.from('memberships').update({ role, financial: false, ...(role === 'coach' ? { coaches: true } : {}) })
       .eq('id', membershipId).eq('business_id', business.id).eq('status', 'active').neq('role', 'owner').select('id')
     if (error || !data.length) return { message: 'We couldn’t change that. Try again in a moment.' }
+    await teamChanged(business.id)
     revalidatePath('/app', 'layout')
     return { ok: true, message: 'Role changed.' }
   }

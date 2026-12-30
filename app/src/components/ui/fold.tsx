@@ -7,13 +7,15 @@ export function Folds({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 /** One of them. The browser's own <details>, so what's inside is still part of the form, and still found by searching the page. */
-export function Fold({ title, badge, summary, wrong = false, open, startOpen, onOpenChange, children }: {
+export function Fold({ title, badge, summary, wrong = false, disabled = false, open, startOpen, onOpenChange, children }: {
   title: string
   badge?: React.ReactNode
   /** What it's set to, while it's folded. */
   summary?: React.ReactNode
   /** Something in here needs fixing. */
   wrong?: boolean
+  /** What's inside can be seen, but not changed. */
+  disabled?: boolean
   /** Leave both out when nothing else needs to open it. */
   open?: boolean
   /** Open at first, and theirs to close. */
@@ -21,6 +23,7 @@ export function Fold({ title, badge, summary, wrong = false, open, startOpen, on
   onOpenChange?: (open: boolean) => void
   children: React.ReactNode
 }) {
+  const Inside = disabled ? 'fieldset' : 'div'
   return (
     <details open={open ?? startOpen} onToggle={onOpenChange && ((e) => onOpenChange(e.currentTarget.open))} className="group/fold">
       <summary className="hover:bg-muted/50 flex cursor-pointer list-none items-center gap-4 px-5 py-3.5 text-sm transition-colors [&::-webkit-details-marker]:hidden focus-ring-inset">
@@ -33,7 +36,7 @@ export function Fold({ title, badge, summary, wrong = false, open, startOpen, on
         {badge}
         <ChevronDown aria-hidden="true" className="text-muted-foreground size-4 shrink-0 transition-transform duration-150 group-open/fold:rotate-180" />
       </summary>
-      <div className="grid grid-cols-1 gap-5 px-5 pt-2 pb-6">{children}</div>
+      <Inside disabled={disabled || undefined} className={cn('grid min-w-0 grid-cols-1 gap-5 px-5 pt-2 pb-6', disabled && 'opacity-70')}>{children}</Inside>
     </details>
   )
 }

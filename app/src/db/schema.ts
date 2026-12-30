@@ -1,4 +1,4 @@
-import { boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { authUsers } from 'drizzle-orm/supabase'
 import type { EmailMessage } from '@/lib/booking/emails'
@@ -656,6 +656,53 @@ export const oldGroupLinks = pgTable('old_group_links', {
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.businessId, t.slug] }), index('old_group_links_group_idx').on(t.groupId)])
 
+/**
+ * An event type that's set up once and given to people, who each get a copy with their own link (D-157). `settings` has a
+ * booking page's own fields, by their names here. Copies keep whatever is in `locked_columns` the same as the template.
+ * Only the server writes these.
+ */
+export const eventTypeTemplates = pgTable('event_type_templates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  /** Each copy's link starts with this, and ends with the person's name. */
+  slug: text('slug').notNull(),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull(),
+  /** The parts that stay the same for everyone, as they're ticked on the form. */
+  locked: text('locked').array().notNull(),
+  /** The same as booking_pages columns, for the rule that keeps them the same (see migration). */
+  lockedColumns: text('locked_columns').array().notNull(),
+  /** Given to the whole team, whoever joins it later included. */
+  everyone: boolean('everyone').notNull().default(false),
+  createdBy: uuid('created_by').references(() => authUsers.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('event_type_templates_id_business_key').on(t.id, t.businessId),
+  index('event_type_templates_business_idx').on(t.businessId),
+  index('event_type_templates_created_by_idx').on(t.createdBy),
+  check('event_type_templates_settings_object', sql`jsonb_typeof(${t.settings}) = 'object'`),
+])
+
+/** Who a template is given to: one person, or a group and whoever joins it later. */
+export const eventTypeTemplateTargets = pgTable('event_type_template_targets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  templateId: uuid('template_id').notNull(),
+  businessId: uuid('business_id').notNull(),
+  membershipId: uuid('membership_id'),
+  groupId: uuid('group_id'),
+}, (t) => [
+  foreignKey({ columns: [t.templateId, t.businessId], foreignColumns: [eventTypeTemplates.id, eventTypeTemplates.businessId], name: 'event_type_template_targets_template_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [t.membershipId, t.businessId], foreignColumns: [memberships.id, memberships.businessId], name: 'event_type_template_targets_membership_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [t.groupId, t.businessId], foreignColumns: [teamGroups.id, teamGroups.businessId], name: 'event_type_template_targets_group_fk' }).onDelete('cascade'),
+  uniqueIndex('event_type_template_targets_person_key').on(t.templateId, t.membershipId).where(sql`${t.membershipId} is not null`),
+  uniqueIndex('event_type_template_targets_group_key').on(t.templateId, t.groupId).where(sql`${t.groupId} is not null`),
+  index('event_type_template_targets_membership_idx').on(t.membershipId),
+  index('event_type_template_targets_group_idx').on(t.groupId),
+  index('event_type_template_targets_business_idx').on(t.businessId),
+  check('event_type_template_targets_one', sql`num_nonnulls(${t.membershipId}, ${t.groupId}) = 1`),
+])
+
 /** A public page guests use to book a call with one coach (D-049, first slice of P-21). */
 export const bookingPages = pgTable(
   'booking_pages',
@@ -710,6 +757,8 @@ export const bookingPages = pgTable(
     unlisted: boolean('unlisted').notNull().default(false),
     /** Not an event type: one client link's own settings (D-138). Only its link opens it, and only whoever runs it can see it (see migration). */
     forClientLink: boolean('for_client_link').notNull().default(false),
+    /** Its host's copy of a template (D-157). Null for everything else, and once the template is taken back. */
+    templateId: uuid('template_id').references((): AnyPgColumn => eventTypeTemplates.id, { onDelete: 'set null' }),
     /** Nothing can start from this moment on: midnight after a client link's last day (D-138). */
     bookableUntil: timestamp('bookable_until', { withTimezone: true }),
     // Put away by its owner (D-082): off, and out of the way, but its bookings and link are kept.
@@ -733,6 +782,9 @@ export const bookingPages = pgTable(
     check('booking_pages_lengths_array', sql`jsonb_typeof(${t.lengths}) = 'array'`),
     uniqueIndex('booking_pages_business_slug_key').on(t.businessId, t.slug),
     index('booking_pages_host_idx').on(t.hostMembershipId),
+    // One copy each.
+    uniqueIndex('booking_pages_template_host_key').on(t.templateId, t.hostMembershipId).where(sql`${t.templateId} is not null`),
+    check('booking_pages_template_copy', sql`${t.templateId} is null or (${t.hostMembershipId} is not null and not ${t.forClientLink})`),
     index('booking_pages_group_idx').on(t.groupId).where(sql`${t.groupId} is not null`),
     check('booking_pages_slug_format', sql`${t.slug} ~ '^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$'`),
     check('booking_pages_title_length', sql`char_length(${t.title}) between 2 and 80`),

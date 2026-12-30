@@ -26,6 +26,7 @@ import type { ReminderSample, SenderLook } from '@/lib/booking/reminder-sample'
 import { MAX_REMINDERS, MAX_REMINDER_NOTE, REMINDER_TIMES, reminderLabel } from '@/lib/booking/reminders'
 import { LOCATION_TYPES, pageSlugify } from '@/lib/booking/schemas'
 import { daysText, guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary, type Rules } from '@/lib/booking/summaries'
+import { holdsPlaces, type TemplatePart } from '@/lib/booking/template-parts'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { keepChoices } from '@/lib/forms'
 import { PLAN_PATH } from '@/lib/settings-paths'
@@ -140,7 +141,7 @@ function Rule({ id, label, hint, error, children }: { id: string; label: React.R
   )
 }
 
-export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle: noGoogle, connectZoom: noZoom, upgradeTo, status, full = false, client, look, hostName, groups }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** Whoever is filling this in hasn’t connected Google Calendar, which matters when they host it. */ connectGoogle: boolean; /** The same for Zoom. */ connectZoom: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts; /** How their emails look, for the reminder preview. */ look: SenderLook; /** Who hosts, when there's nobody to choose from. */ hostName: string; /** The team's groups it can go in, and the one it's in (D-152). */ groups?: { options: { id: string; name: string }[]; current: string } }) {
+export function BookingPageForm({ action, defaults, usualHours, businessSlug, submitLabel, saved = false, paymentsReady, hostChoice, zoomAvailable, meetAvailable, connectGoogle: noGoogle, connectZoom: noZoom, upgradeTo, status, full = false, client, look, hostName, groups, kept = [], template }: { action: (prev: BookingPageState, fd: FormData) => Promise<BookingPageState>; defaults: PageDefaults; /** Where hours of its own start from. */ usualHours: WeeklyWindow[]; businessSlug?: string; submitLabel: React.ReactNode; /** It has just been saved. */ saved?: boolean; paymentsReady: boolean; hostChoice?: HostChoice; zoomAvailable: boolean; meetAvailable: boolean; /** Whoever is filling this in hasn’t connected Google Calendar, which matters when they host it. */ connectGoogle: boolean; /** The same for Zoom. */ connectZoom: boolean; /** On Free: the plan that adds charging for bookings and questions of their own. */ upgradeTo?: string; status: 'new' | 'on' | 'off'; /** Their plan can't have another one on, so this one can only be saved turned off. */ full?: boolean; client?: ClientParts; /** How their emails look, for the reminder preview. */ look: SenderLook; /** Who hosts, when there's nobody to choose from. */ hostName: string; /** The team's groups it can go in, and the one it's in (D-152). */ groups?: { options: { id: string; name: string }[]; current: string }; /** It's someone's copy of a template, which keeps these parts the same for everyone (D-157). */ kept?: TemplatePart[]; /** It's a template itself: who gets it, and what goes beside the button. */ template?: { choices: React.ReactNode; bottom: React.ReactNode } }) {
   const words = client ? CLIENT : GUESTS
   const { Who, who, them } = words
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
@@ -157,7 +158,8 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const locationDetail = locationDetails[locationType] ?? (locationType === 'phone' ? 'I’ll call you.' : '')
   const [pick, setPick] = useState(hostChoice && firstPick(hostChoice))
   // The person filling this in hosts it by themselves, so it's their calendar, hours and answers.
-  const mine = !hostChoice || (pick?.mode === 'one' && pick.hostId === hostChoice.me)
+  const mine = !template && (!hostChoice || (pick?.mode === 'one' && pick.hostId === hostChoice.me))
+  const keeps = (part: TemplatePart) => kept.includes(part)
   const [connectGoogle, connectZoom] = [mine && noGoogle, mine && noZoom]
   const [ownHours, setOwnHours] = useState(Boolean(defaults.hours))
   const { days, update, toggle, weekly } = useDays(defaults.hours ?? usualHours)
@@ -227,6 +229,8 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
     }
   }
   const badge = locked && <Badge variant="accent">{upgradeTo}</Badge>
+  /** For a folded part the template keeps the same. */
+  const same = (part: TemplatePart) => (keeps(part) ? { disabled: true, badge: <Badge variant="outline" className="max-sm:hidden">From the template</Badge> } : {})
 
   // One length has its price under Price; several have theirs beside each length. Changing between them keeps it.
   const offerSeveral = () => {
@@ -247,14 +251,14 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
         <CardContent className="@container grid grid-cols-1 gap-5">
           {client?.start}
           <div className={cn('grid grid-cols-1 gap-5', !client && '@xl:grid-cols-2')}>
-            <TextField id="title" label={client ? 'What they’re booking' : 'Name'} value={title} onChange={(ev) => setTitle(ev.target.value)} placeholder={client ? 'Coaching session' : '30-minute meeting'} maxLength={client && 80} error={e.title} autoFocus={!client && !defaults.title} />
+            <TextField id="title" label={client ? 'What they’re booking' : 'Name'} value={title} onChange={(ev) => setTitle(ev.target.value)} placeholder={client ? 'Coaching session' : '30-minute meeting'} maxLength={client && 80} error={e.title} autoFocus={!client && !defaults.title} disabled={keeps('name')} />
             {businessSlug && <TextField id="slug" label="Link" before={<span className="inline-block max-w-40 truncate align-bottom max-sm:max-w-44">{bookingPath(businessSlug)}/</span>} value={shownSlug} placeholder="30min" autoCapitalize="none" spellCheck={false} error={e.slug}
-              hint={defaults.slug && shownSlug !== defaults.slug ? 'Your old link will keep working. It’ll go to this one.' : undefined}
+              hint={template ? `Each person’s link ends with their name, like ${(shownSlug || '30min').slice(0, 24)}-ana-lopez.` : defaults.slug && shownSlug !== defaults.slug ? 'Your old link will keep working. It’ll go to this one.' : undefined}
               onChange={(ev) => { setSlugEdited(true); setSlug(ev.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')) }} />}
           </div>
           <div className="grid grid-cols-1 gap-5 @xl:grid-cols-2">
-            <LengthPicker words={words} minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={changeLengths} onSeveral={group || locked ? undefined : offerSeveral} errors={e} />
-            <div className="grid min-w-0 content-start gap-2">
+            <fieldset disabled={keeps('length')} className="grid min-w-0 content-start"><LengthPicker words={words} minutes={minutes} onMinutes={setMinutes} lengths={lengths} onLengths={changeLengths} onSeveral={group || locked || keeps('length') ? undefined : offerSeveral} errors={e} /></fieldset>
+            <fieldset disabled={keeps('where')} className="grid min-w-0 content-start gap-2">
               <Field id="locationType" label="Where" error={e.locationType}>
                 <NativeSelect id="locationType" name="locationType" value={locationType} onChange={(ev) => setLocationType(ev.target.value)}>
                   {LOCATION_TYPES.filter((l) => offered(l.value)).map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
@@ -276,10 +280,10 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
                   {e.locationDetail ? <FieldError id="where-note">{e.locationDetail}</FieldError> : <Hint id="where-note">{locationHint(locationType, words)}</Hint>}
                 </div>
               )}
-            </div>
+            </fieldset>
           </div>
           <Field id="description" label="Description" optional error={e.description}>
-            <Textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder={`What it’s for, and anything ${who} should bring.`} aria-invalid={!!e.description || undefined} />
+            <Textarea id="description" name="description" defaultValue={v('description')} rows={3} maxLength={1000} placeholder={`What it’s for, and anything ${who} should bring.`} aria-invalid={!!e.description || undefined} disabled={keeps('name')} />
           </Field>
           {hostChoice && pick && <HostPicker choice={hostChoice} pick={pick} onPick={(change) => setPick((now) => now && { ...now, ...change })} usualHours={usualHours} offered={offered} guestsChoose={!client && !group} error={e.host} />}
           {groups && groups.options.length > 0 && (
@@ -294,7 +298,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
       </Card>
 
       <Folds>
-        <Fold title="Hours" summary={ownHours ? `Its own: ${daysText(weekly.map((w) => w.day))}` : `${mine ? 'Your' : 'The host’s'} usual hours`} {...fold('hours')}>
+        <Fold title="Hours" summary={ownHours ? `Its own: ${daysText(weekly.map((w) => w.day))}` : `${mine ? 'Your' : 'The host’s'} usual hours`} {...fold('hours')} {...same('hours')}>
           <input type="hidden" name="hours" value={ownHours ? JSON.stringify(weekly) : ''} />
           <div className="grid gap-2.5">
             <Choice type="radio" name="hoursMode" checked={!ownHours} onChange={() => setOwnHours(false)}>Use {mine ? 'your' : 'the host’s'} usual hours</Choice>
@@ -309,7 +313,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           )}
         </Fold>
 
-        <Fold title="Scheduling rules" summary={rulesSummary(rules)} {...fold('rules')}>
+        <Fold title="Scheduling rules" summary={rulesSummary(rules)} {...fold('rules')} {...same('rules')}>
           <NoticeField who={who} value={rules.minNoticeMinutes} onChange={(minNoticeMinutes) => setRules((r) => ({ ...r, minNoticeMinutes }))} error={e.minNoticeMinutes} />
           <Rule id="windowDays" label="Booking window" hint={client ? `How far ahead they can book, up to ${MAX_LOOKAHEAD_DAYS} days.` : 'How far ahead guests can book.'} error={e.windowDays}><Input min={1} max={client ? MAX_LOOKAHEAD_DAYS : 365} after="days" {...rule('windowDays')} /></Rule>
           <Rule id="bufferBeforeMinutes" label="Buffer before" hint="Free time needed before each booking." error={e.bufferBeforeMinutes}><Input min={0} max={240} step={5} after="minutes" {...rule('bufferBeforeMinutes')} /></Rule>
@@ -318,20 +322,20 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
         </Fold>
 
         <Fold title={client ? 'Who comes' : 'Guests'} summary={guestsSummary({ places: group ? places : '', others, accepts: approval ? (mine ? 'you accept' : 'a host accepts') : null, listed, client: Boolean(client) })} {...fold('guests')}>
-          {!client && <Choice name="groupEvent" checked={group} onChange={(ev) => {
+          {!client && <Choice name="groupEvent" disabled={holdsPlaces(kept)} checked={group} onChange={(ev) => {
               setGroup(ev.target.checked)
               // One length for everyone who comes.
               if (ev.target.checked && several) changeLengths(lengths.slice(0, 1))
             }} hint="For classes, workshops and open sessions. Guests see how many places are left, never who else is coming.">Let several guests book the same time</Choice>}
-          {group && <TextField id="places" label="Most guests at a time" type="number" min={MIN_PLACES} max={MAX_PLACES} value={places} onChange={(ev) => setPlaces(ev.target.value)} error={e.places} fieldClassName="ml-6.5 max-w-40" />}
+          {group && <TextField id="places" label="Most guests at a time" type="number" min={MIN_PLACES} max={MAX_PLACES} value={places} onChange={(ev) => setPlaces(ev.target.value)} disabled={holdsPlaces(kept)} error={e.places} fieldClassName="ml-6.5 max-w-40" />}
           {!group && <>
-            <Choice name="allowOthers" checked={others} onChange={(ev) => setOthers(ev.target.checked)} hint={<>They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only {client ? 'your client' : 'the guest who booked'} can move or cancel it.</>}>Let {them} bring others</Choice>
-            <Choice name="needsApproval" checked={approval} onChange={(ev) => setApproval(ev.target.checked)} hint={<>{Who} send a request, and it’s only booked once {mine ? 'you' : 'a host'} accept{mine ? '' : 's'}. We hold the time for up to {ANSWER_DAYS} days while {mine ? 'you' : 'they'} decide.</>}>Accept each booking {hostChoice ? 'first' : 'yourself'}</Choice>
+            <Choice name="allowOthers" disabled={keeps('guests')} checked={others} onChange={(ev) => setOthers(ev.target.checked)} hint={<>They can add up to {MAX_OTHERS} people, who are emailed the invitation and any changes. Only {client ? 'your client' : 'the guest who booked'} can move or cancel it.</>}>Let {them} bring others</Choice>
+            <Choice name="needsApproval" disabled={keeps('guests')} checked={approval} onChange={(ev) => setApproval(ev.target.checked)} hint={<>{Who} send a request, and it’s only booked once {mine ? 'you' : 'a host'} accept{mine ? '' : 's'}. We hold the time for up to {ANSWER_DAYS} days while {mine ? 'you' : 'they'} decide.</>}>Accept each booking {hostChoice || template ? 'first' : 'yourself'}</Choice>
           </>}
           {!client && <Choice name="listed" checked={listed} onChange={(ev) => setListed(ev.target.checked)} hint="Untick this to leave it off the page that lists your event types. Anyone with its own link can still book it.">Show on your booking page</Choice>}
         </Fold>
 
-        <Fold title="Price" summary={client && !priced ? 'Nothing to pay when they book' : priceSummary(several ? lengths.map((l) => l.price) : [price], refundHours)} {...fold('price')}>
+        <Fold title="Price" summary={client && !priced ? 'Nothing to pay when they book' : priceSummary(several ? lengths.map((l) => l.price) : [price], refundHours)} {...fold('price')} {...same('length')}>
           {several
             ? <div className="grid gap-1.5"><p className="text-sm">Each length has its own price, which you set next to the lengths above. {client ? `Leave them blank if they’ve paid you already, or pay you another way. Otherwise they pay by card ${whenPaid}, each time.` : `Guests pay by card ${whenPaid}.`}</p>{e.priceCents && <FieldError>{e.priceCents}</FieldError>}</div>
             : (
@@ -346,7 +350,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           {priced && !paymentsReady && <Alert variant="warning"><AlertDescription>{Who} can’t book and pay until Stripe is connected and ready in Settings → Integrations.</AlertDescription></Alert>}
         </Fold>
 
-        <Fold title={client ? 'Questions' : 'Questions for guests'} summary={questionsSummary(questions.length, note, { known: Boolean(client) })} {...fold('questions')}>
+        <Fold title={client ? 'Questions' : 'Questions for guests'} summary={questionsSummary(questions.length, note, { known: Boolean(client) })} {...fold('questions')} {...same('questions')}>
           <Hint className="-mb-2 text-sm">{client ? 'We already have their name and email. They answer these each time they book.' : 'Guests always give their name and email.'}</Hint>
           <Choice name="askNotes" checked={note} onChange={(ev) => setNote(ev.target.checked)} hint="“Anything else you’d like to share?”">Let {them} add a note</Choice>
           <input type="hidden" name="questions" value={JSON.stringify(questions)} />
@@ -354,7 +358,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           {e.questions && <FieldError>{e.questions}</FieldError>}
         </Fold>
 
-        <Fold title="Reminder emails" badge={badge} summary={locked ? 'None' : remindersSummary(reminders)} {...fold('reminders')}>
+        <Fold title="Reminder emails" badge={badge} summary={locked ? 'None' : remindersSummary(reminders)} {...fold('reminders')} {...same('reminders')}>
           <input type="hidden" name="reminders" value={JSON.stringify(reminders)} />
           {locked ? (
             <p className="text-sm">
@@ -389,6 +393,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           {e.reminders && <FieldError>{e.reminders}</FieldError>}
         </Fold>
       </Folds>
+      {template?.choices}
 
       {locked && <Hint className="px-1">Several lengths and reminders are part of {upgradeTo}. <Link href={PLAN_PATH} className="text-primary hover:underline">See what’s included</Link></Hint>}
 
@@ -397,7 +402,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
         <div className="bg-card grid gap-3 rounded-xl border p-3 pl-4 shadow-lg shadow-black/8 sm:pl-5 dark:shadow-black/40">
           {state.message && <Alert variant="destructive" className="-ml-2"><AlertDescription>{state.message}</AlertDescription></Alert>}
           <div className="flex items-center justify-between gap-4">
-            {client?.bottom ?? <p className="flex items-baseline gap-2 text-sm">
+            {client?.bottom ?? template?.bottom ?? <p className="flex items-baseline gap-2 text-sm">
               <span aria-hidden="true" className={cn('size-2 shrink-0 -translate-y-px rounded-full', status === 'on' || (status === 'new' && turnsOn) ? 'bg-success' : 'bg-warning')} />
               {status === 'on' ? 'Guests can book it'
                 : status === 'new' && turnsOn ? 'Guests can book it once it’s created'

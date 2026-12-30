@@ -48,6 +48,7 @@ type Row = {
   needs_approval: boolean
   unlisted: boolean
   group_id: string | null
+  template_id: string | null
 }
 
 const locationLabels = { google_meet: 'Google Meet', video_link: 'Video call', zoom: 'Zoom', phone: 'Phone call', in_person: 'In person' } satisfies Record<Row['location_type'], string>
@@ -80,6 +81,7 @@ function EventType({ page, group, host, publicPath, canEdit, othersOn, justOff }
             host && (host === 'You' ? 'Hosted by you' : host),
             page.needs_approval && (host && host !== 'You' ? 'The host accepts each booking' : 'You accept each booking'),
             group && `In ${group}`,
+            page.template_id && 'From a template',
             page.unlisted && 'Hidden from your booking page',
             page.hours !== null && describeHours(parseWeeklyHours(page.hours)),
           ]}</Dots>
@@ -107,7 +109,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
   const [access, { data: all, error }, hostLabel, { archived: justArchived, swapped }] = await Promise.all([
     typeAccess({ business, membership }),
     supabase.from('booking_pages')
-      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval, unlisted, group_id')
+      .select('id, title, slug, description, duration_minutes, lengths, location_type, price_cents, active, host_membership_id, needs_everyone, archived_at, places, hours, needs_approval, unlisted, group_id, template_id')
       .eq('business_id', business.id)
       .eq('for_client_link', false)
       .order('created_at')
@@ -129,7 +131,7 @@ export default async function BookingPagesPage({ searchParams }: { searchParams:
       <PageHeader title="Event types" actions={<Button asChild><Link href="/app/booking-pages/new"><Plus /> New event type</Link></Button>}>
         {manager && !personal ? 'What people can book with you or your team. Each one has its own link.' : 'What people can book with you. Each one has its own link.'}
       </PageHeader>
-      <EventTypeTabs current="types" />
+      <EventTypeTabs current="types" templates={manager && !personal && plan.plan === 'team'} />
       {justOff && <SwappedOff off={justOff.title} on={activePages[0].title} />}
       {putAway && <Alert variant="success"><AlertDescription>“{putAway.title}” is archived, and its link no longer takes bookings. Bookings you already have aren’t affected.</AlertDescription></Alert>}
       {error ? (

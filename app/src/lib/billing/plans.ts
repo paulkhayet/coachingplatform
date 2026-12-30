@@ -106,6 +106,7 @@ const BLOCKED = {
   brandColor: ['Your own color is part of {plan}.', ''],
   people: ['Adding people is part of {plan}.', ''],
   groups: ['Groups are part of {plan}.', ''],
+  templates: ['Templates are part of {plan}.', ''],
 } as const
 
 /** Shown wherever the free plan stops someone. Personal accounts are pointed at Pro, businesses at Team. */

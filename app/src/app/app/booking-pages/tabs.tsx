@@ -1,10 +1,14 @@
 import { Segments } from '@/components/ui/segments'
 import { CLIENT_LINKS } from '@/lib/billing/plans'
 
-/** Event types, and links made for one client (D-137). With client links hidden there's only one, so no tabs (D-139). */
-export const EventTypeTabs = ({ current }: { current: 'types' | 'links' }) => CLIENT_LINKS && (
-  <Segments label="Event types and client links" items={[
-    { label: 'Event types', href: '/app/booking-pages', current: current === 'types' },
-    { label: 'Client links', href: '/app/booking-pages/client-links', current: current === 'links' },
-  ]} />
-)
+type Tab = 'types' | 'links' | 'templates'
+
+/** Event types, links made for one client (D-137), and templates for a team (D-157). With nothing beside event types, no tabs (D-139). */
+export function EventTypeTabs({ current, templates = false }: { current: Tab; templates?: boolean }) {
+  const items: { tab: Tab; label: string; href: string }[] = [
+    { tab: 'types', label: 'Event types', href: '/app/booking-pages' },
+    ...(CLIENT_LINKS ? [{ tab: 'links' as const, label: 'Client links', href: '/app/booking-pages/client-links' }] : []),
+    ...(templates ? [{ tab: 'templates' as const, label: 'Templates', href: '/app/booking-pages/templates' }] : []),
+  ]
+  return items.length > 1 && <Segments label="Kinds of event type" items={items.map(({ tab, label, href }) => ({ label, href, current: tab === current }))} />
+}

@@ -229,7 +229,17 @@ export async function listPublicPages(businessSlug: string, groupSlug?: string) 
   const group = groupSlug === undefined ? null : groups.find((g) => g.slug === groupSlug)
   if (group === undefined) return null
   const pages = rows.flatMap((r) => (r.page?.slug && (!group || r.page.groupId === group.id) ? [r.page] : []))
-  return { business: rows[0].business, photoPath: rows[0].photoPath, pages, people: await peopleToChoose(pages), group, /** Groups with something to book. */ groups: groups.filter((g) => pages.some((p) => p.groupId === g.id)) }
+  return { business: rows[0].business, photoPath: rows[0].photoPath, pages: await sayWhose(pages), people: await peopleToChoose(pages), group, /** Groups with something to book. */ groups: groups.filter((g) => pages.some((p) => p.groupId === g.id)) }
+}
+
+/** Adds whose it is where two have the same name, such as copies of a template (D-157). */
+async function sayWhose<P extends { title: string; hostMembershipId: string | null }>(pages: P[]): Promise<(P & { whose?: string })[]> {
+  const same = pages.filter((p) => p.hostMembershipId && pages.some((q) => q !== p && q.title.trim().toLowerCase() === p.title.trim().toLowerCase()))
+  if (!same.length) return pages
+  const rows = await adminDb().select({ id: memberships.id, name: profiles.fullName }).from(memberships).innerJoin(profiles, eq(profiles.id, memberships.userId))
+    .where(inArray(memberships.id, same.map((p) => p.hostMembershipId!)))
+  const nameOf = new Map(rows.map((r) => [r.id, r.name]))
+  return pages.map((p) => (same.includes(p) ? { ...p, whose: nameOf.get(p.hostMembershipId!) ?? undefined } : p))
 }
 
 /** Who guests can choose from (D-150), and the event types each can be chosen for. */

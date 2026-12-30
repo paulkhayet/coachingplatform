@@ -73,7 +73,7 @@ export async function BookingListing({ found, query }: { found: Listed; query: R
               <ul className="-mx-3">
                 {s.pages.map((p) => (
                   <Row key={p.slug} href={`${bookingPath(business.slug, p.slug)}${prefillQuery(details, person && p.guestPicks ? personKey(person, found.people) : undefined)}`} title={p.title} text={p.description}>
-                    {lengthText(lengthOptions(p))}{p.places ? ` · Group event for up to ${p.places} guests` : ''}
+                    {p.whose ? `With ${p.whose} · ` : ''}{lengthText(lengthOptions(p))}{p.places ? ` · Group event for up to ${p.places} guests` : ''}
                   </Row>
                 ))}
               </ul>

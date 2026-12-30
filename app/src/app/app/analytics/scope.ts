@@ -25,7 +25,7 @@ export async function analyticsScope(asked: AnalyticsQuery) {
   const supabase = await createClient()
   const [people, { data: pages }, shared, access] = await Promise.all([
     !personal && seesAll ? coachOptions(business.id) : [],
-    supabase.from('booking_pages').select('id, title, host_membership_id, group_id').eq('business_id', business.id).eq('for_client_link', false).order('title').returns<(TypeRow & { title: string })[]>(),
+    supabase.from('booking_pages').select('id, title, host_membership_id, group_id, template_id').eq('business_id', business.id).eq('for_client_link', false).order('title').returns<(TypeRow & { title: string })[]>(),
     personal ? new Map<string, string[]>() : sharedHosts(business.id),
     typeAccess({ business, membership }),
   ])

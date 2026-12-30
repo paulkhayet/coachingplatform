@@ -2,6 +2,7 @@ import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { parseLengths } from '@/lib/booking/lengths'
 import { parseQuestions } from '@/lib/booking/questions'
 import { DEFAULT_REMINDERS } from '@/lib/booking/reminders'
+import { holdsPlaces, type TemplatePart } from '@/lib/booking/template-parts'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { parseWeeklyHours } from '@/lib/slots'
 
@@ -110,6 +111,7 @@ export type PageRow = {
   needs_everyone: boolean
   guest_picks: boolean
   group_id: string | null
+  template_id: string | null
   archived_at: string | null
   updated_at: string
 }
@@ -143,3 +145,24 @@ export const defaultsFrom = (p: PageRow): PageDefaults => ({
   reminders: p.reminders ?? DEFAULT_REMINDERS,
   reminderNote: p.reminder_note ?? '',
 })
+
+/** Puts what a template keeps the same into a copy's form, as it's saved, whatever was sent (D-157). */
+export function fillIn(formData: FormData, d: PageDefaults, locked: readonly TemplatePart[]) {
+  const put = (fields: Partial<Record<string, string | number>>) => Object.entries(fields).forEach(([name, value]) => formData.set(name, String(value)))
+  const tick = (name: string, on: boolean) => (on ? formData.set(name, 'on') : formData.delete(name))
+  const parts: Record<TemplatePart, () => void> = {
+    name: () => put({ title: d.title, description: d.description }),
+    length: () => put({ durationMinutes: d.durationMinutes, lengths: JSON.stringify(d.lengths), price: d.price, refundCutoffHours: d.refundCutoffHours }),
+    where: () => put({ locationType: d.locationType, locationDetail: d.locationDetail }),
+    hours: () => put({ hours: d.hours ? JSON.stringify(d.hours) : '' }),
+    rules: () => put({ minNoticeMinutes: d.minNoticeMinutes, windowDays: d.windowDays, bufferBeforeMinutes: d.bufferBeforeMinutes, bufferAfterMinutes: d.bufferAfterMinutes, maxPerDay: d.maxPerDay }),
+    guests: () => { tick('allowOthers', d.allowOthers); tick('needsApproval', d.needsApproval) },
+    questions: () => { put({ questions: JSON.stringify(d.questions) }); tick('askNotes', d.askNotes) },
+    reminders: () => put({ reminders: JSON.stringify(d.reminders), reminderNote: d.reminderNote }),
+  }
+  for (const part of locked) parts[part]()
+  if (holdsPlaces(locked)) {
+    tick('groupEvent', d.places !== '')
+    put({ places: d.places })
+  }
+}
