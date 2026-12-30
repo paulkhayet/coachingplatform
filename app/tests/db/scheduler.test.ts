@@ -392,6 +392,19 @@ describe.skipIf(!DB_URL)('scheduler', () => {
     })
   })
 
+  it('only keeps secure pages for after booking (D-162)', async () => {
+    const [aft, set] = [await person('Aft Er'), (p: Person, change: Record<string, unknown>) => as(sql, p.id, (tx) => tx`UPDATE public.booking_pages SET ${tx(change)} WHERE id = ${p.page} RETURNING id`)]
+    const link = (url: string, label = 'Prepare') => sql.json([{ url, label }])
+    expect(await set(aft, { after_url: 'https://example.com/thanks', after_links: link('https://example.com/prepare') })).toHaveLength(1)
+    for (const url of ['http://example.com', 'javascript:alert(1)', 'https://exa mple.com', '']) {
+      await expect(set(aft, { after_url: url })).rejects.toMatchObject({ code: '23514' })
+      if (!url.includes(' ')) await expect(set(aft, { after_links: link(url) })).rejects.toMatchObject({ code: '23514' })
+    }
+    await expect(set(aft, { after_links: link('https://example.com', '') })).rejects.toMatchObject({ code: '23514' })
+    await expect(set(aft, { after_links: sql.json(['https://example.com']) })).rejects.toMatchObject({ code: '23514' })
+    await expect(set(aft, { after_links: sql.json(Array(4).fill({ url: 'https://example.com', label: 'Prepare' })) })).rejects.toMatchObject({ code: '23514' })
+  })
+
   it('tells guests the cancellation policy they booked under, whatever it says later (D-161)', async () => {
     const pol = await person('Pol Icy')
     const policy = 'Please give a day’s notice.\nLate cancellations count as a session.'

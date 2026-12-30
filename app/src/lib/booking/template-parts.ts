@@ -12,6 +12,7 @@ export const PARTS = {
   rules: { label: 'Scheduling rules', settings: ['minNoticeMinutes', 'windowDays', 'bufferBeforeMinutes', 'bufferAfterMinutes', 'maxPerDay', 'maxPerWeek', 'maxPerMonth'] },
   guests: { label: 'Guests', settings: ['allowOthers', 'needsApproval', 'cancelPolicy'] },
   questions: { label: 'Questions', settings: ['questions', 'askNotes'] },
+  after: { label: 'After booking', settings: ['afterUrl', 'afterLinks'] },
   reminders: { label: 'Reminder emails', settings: ['reminders', 'reminderNote'] },
   emails: { label: 'Automatic emails', settings: ['emails'] },
 } as const satisfies Record<string, { label: string; settings: readonly Setting[] }>

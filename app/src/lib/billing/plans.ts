@@ -57,7 +57,7 @@ export interface PlanLimits {
   reminders: boolean
   /** The most bookings in a week or a month (D-160). A most per day is on every plan. */
   bookingLimits: boolean
-  /** The host's own cancellation policy (D-161). */
+  /** The host's own cancellation policy (D-161), and what guests see after booking (D-162). */
   guestExtras: boolean
   /** Event types where guests choose from several lengths (D-100). */
   severalLengths: boolean
@@ -93,6 +93,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     ...(zoom ? [{ feature: 'A Zoom link for each booking', free: 'No', paid: 'Yes' }] : []),
     { feature: 'Emails to guests', free: 'Confirmations', paid: 'Confirmations, reminders and follow-ups, when you choose' },
     { feature: 'A most bookings you’ll take', free: 'In a day', paid: 'In a day, a week or a month, for one event type or everything you do' },
+    { feature: 'After guests book', free: 'Our confirmation page', paid: 'Your own page, or your links on ours' },
     { feature: 'Your own cancellation policy', free: 'No', paid: 'Yes, on booking pages and in emails' },
     { feature: 'Event types where guests choose the length', free: 'No', paid: 'Yes, and each length can have its own price' },
     ...(CLIENT_LINKS ? [{ feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' }] : []),
@@ -108,6 +109,7 @@ const BLOCKED = {
   emails: ['Automatic emails are part of {plan}.', 'Remove the new ones to save,'],
   reminders: ['Reminder emails are part of {plan}.', 'Leave them as they were to save,'],
   bookingLimits: ['Weekly and monthly limits are part of {plan}.', 'Leave them blank to save,'],
+  afterBooking: ['Choosing what guests see after booking is part of {plan}.', 'Go back to our confirmation page to save,'],
   cancelPolicy: ['Your own cancellation policy is part of {plan}.', 'Leave it blank to save,'],
   severalLengths: ['Offering several lengths is part of {plan}.', 'Offer just one to save,'],
   clientLinks: ['Client links are part of {plan}.', ''],

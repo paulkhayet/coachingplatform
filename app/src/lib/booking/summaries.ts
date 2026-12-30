@@ -1,3 +1,4 @@
+import { siteOf, webAddress } from './after-booking'
 import { whenLabel, type AutoEmail } from './auto-emails'
 import { MOST_FIELDS } from './limits'
 import { reminderLabel } from './reminders'
@@ -58,6 +59,12 @@ export function guestsSummary({ places, others, accepts, listed = true, client =
   if (places !== '') return sentence([`up to ${count(number(places), 'guest')} at a time`, rule, hidden])
   if (client) return sentence([others ? 'your client, who can bring others' : 'just your client', accepts ? `${accepts} each booking` : 'booked right away', rule])
   return sentence([others ? 'one guest, who can bring others' : 'one guest at a time', accepts ? `${accepts} each booking` : 'booked right away', rule, hidden])
+}
+
+/** "Our confirmation page, with 2 links" */
+export function afterSummary({ own, url, links }: { own: boolean; url: string; links: readonly unknown[] }) {
+  const page = webAddress(url)
+  return own ? (page ? `Goes to ${siteOf(page)}` : 'Goes to your own page') : links.length ? `Our confirmation page, with ${count(links.length, 'link')}` : 'Our confirmation page'
 }
 
 /** "$45, refunded up to 24 hours before". Prices are as typed; blank ones are free. */

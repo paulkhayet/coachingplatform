@@ -26,7 +26,7 @@ import type { AutoEmail } from '@/lib/booking/auto-emails'
 import type { ReminderSample, SenderLook } from '@/lib/booking/reminder-sample'
 import { MAX_REMINDERS, MAX_REMINDER_NOTE, REMINDER_TIMES, reminderLabel } from '@/lib/booking/reminders'
 import { LOCATION_TYPES, MAX_CANCEL_POLICY, pageSlugify } from '@/lib/booking/schemas'
-import { daysText, guestsSummary, priceSummary, questionsSummary, emailsSummary, remindersSummary, rulesSummary, type Rules } from '@/lib/booking/summaries'
+import { afterSummary, daysText, guestsSummary, priceSummary, questionsSummary, emailsSummary, remindersSummary, rulesSummary, type Rules } from '@/lib/booking/summaries'
 import { holdsPlaces, type TemplatePart } from '@/lib/booking/template-parts'
 import { MAX_LOOKAHEAD_DAYS } from '@/lib/booking/when'
 import { keepChoices } from '@/lib/forms'
@@ -37,6 +37,7 @@ import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
 import { DayRows, useDays } from '../availability/forms'
 import { MOST_FIELDS } from '@/lib/booking/limits'
 import type { PageDefaults } from './defaults'
+import { AfterBookingEditor } from './after-booking'
 import { EmailsEditor } from './emails-editor'
 import { HostPicker, firstPick, pickedHosts, type HostChoice } from './host-picker'
 import { QuestionsEditor } from './questions-editor'
@@ -68,7 +69,7 @@ export interface ClientParts {
   bottom: React.ReactNode
 }
 
-type Part = 'hours' | 'rules' | 'guests' | 'price' | 'questions' | 'reminders' | 'emails'
+type Part = 'hours' | 'rules' | 'guests' | 'price' | 'questions' | 'after' | 'reminders' | 'emails'
 /** The folded part each mistake is in, so it can be opened. The rest are always on show. */
 const PART_OF: Record<string, Part> = {
   hours: 'hours',
@@ -76,6 +77,7 @@ const PART_OF: Record<string, Part> = {
   places: 'guests', cancelPolicy: 'guests',
   priceCents: 'price', refundCutoffHours: 'price',
   questions: 'questions',
+  afterUrl: 'after', afterLinks: 'after',
   reminders: 'reminders', reminderNote: 'reminders',
   emails: 'emails',
 }
@@ -149,7 +151,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const words = client ? CLIENT : GUESTS
   const { Who, who, them } = words
   const [state, formAction, pending] = useActionState<BookingPageState, FormData>(action, {})
-  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders' | 'reminderNote' | 'emails' | 'locationDetail'>) => state.values?.[k] ?? String(defaults[k])
+  const v = (k: Exclude<keyof PageDefaults, 'questions' | 'lengths' | 'hours' | 'reminders' | 'reminderNote' | 'emails' | 'afterLinks' | 'locationDetail'>) => state.values?.[k] ?? String(defaults[k])
   const [title, setTitle] = useState(defaults.title)
   const [slug, setSlug] = useState(defaults.slug)
   const [slugEdited, setSlugEdited] = useState(Boolean(defaults.slug))
@@ -174,6 +176,7 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
   const [approval, setApproval] = useState(defaults.needsApproval)
   const [listed, setListed] = useState(defaults.listed)
   const [policy, setPolicy] = useState(defaults.cancelPolicy)
+  const [after, setAfter] = useState({ own: defaults.afterUrl !== '', url: defaults.afterUrl, links: defaults.afterLinks })
   const [price, setPrice] = useState(defaults.price)
   const [refundHours, setRefundHours] = useState(String(defaults.refundCutoffHours))
   const [questions, setQuestions] = useState<BookingQuestion[]>(defaults.questions)
@@ -374,6 +377,15 @@ export function BookingPageForm({ action, defaults, usualHours, businessSlug, su
           <QuestionsEditor questions={questions} onChange={setQuestions} />
           {e.questions && <FieldError>{e.questions}</FieldError>}
         </Fold>
+
+        {/* A client link always goes back to its own page, for the next session. */}
+        {!client && (
+          <Fold title="After booking" badge={badge} summary={afterSummary(after)} {...fold('after')} {...same('after')}>
+            {locked && !after.own && !after.links.length && !e.afterUrl && !e.afterLinks
+              ? <p className="text-sm">With {upgradeTo}, you can send guests to a page of your own, or add your links to ours.</p>
+              : <AfterBookingEditor value={after} onChange={setAfter} needsApproval={approval && !group} errors={e} />}
+          </Fold>
+        )}
 
         <Fold title="Reminder emails" badge={badge} summary={locked ? 'None' : remindersSummary(reminders)} {...fold('reminders')} {...same('reminders')}>
           <input type="hidden" name="reminders" value={JSON.stringify(reminders)} />

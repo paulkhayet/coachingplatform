@@ -1,6 +1,7 @@
 import { boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { authUsers } from 'drizzle-orm/supabase'
+import type { AfterLink } from '@/lib/booking/after-booking'
 import type { AutoEmail } from '@/lib/booking/auto-emails'
 import type { EmailMessage } from '@/lib/booking/emails'
 
@@ -783,6 +784,9 @@ export const bookingPages = pgTable(
     reminderNote: text('reminder_note'),
     /** Emails it sends guests by itself, in the host's own words (D-158). */
     emails: jsonb('emails').$type<AutoEmail[]>().notNull().default([]),
+    /** Where guests go once they've booked (D-162): a page of the host's own, or null for ours, which can have links of theirs. */
+    afterUrl: text('after_url'),
+    afterLinks: jsonb('after_links').$type<AfterLink[]>().notNull().default([]),
     /** Left off its owner's public page (D-137). Its own link still works. */
     unlisted: boolean('unlisted').notNull().default(false),
     /** Not an event type: one client link's own settings (D-138). Only its link opens it, and only whoever runs it can see it (see migration). */
@@ -803,6 +807,9 @@ export const bookingPages = pgTable(
     check('booking_pages_archived_off', sql`${t.archivedAt} is null or not ${t.active}`),
     check('booking_pages_price', sql`${t.priceCents} is null or ${t.priceCents} between 50 and 1000000`),
     check('booking_pages_refund_cutoff', sql`${t.refundCutoffHours} between 0 and 720`),
+    // Members can write these without going through our form, and guests are sent there.
+    check('booking_pages_after_url', sql`${t.afterUrl} ~ '^https://[^[:space:]]+$' and char_length(${t.afterUrl}) <= 2000`),
+    check('booking_pages_after_links', sql`jsonb_typeof(${t.afterLinks}) = 'array' and jsonb_array_length(${t.afterLinks}) <= 3 and jsonb_array_length(${t.afterLinks}) = jsonb_array_length(jsonb_path_query_array(${t.afterLinks}, 'strict $[*] ? (@.url like_regex "^https://" && @.label like_regex "^.{1,60}$")', '{}', true)) and char_length(${t.afterLinks}::text) <= 8000`),
     check('booking_pages_cancel_policy', sql`char_length(${t.cancelPolicy}) between 1 and 600`),
     check('booking_pages_questions_array', sql`jsonb_typeof(${t.questions}) = 'array'`),
     check('booking_pages_reminders', sql`${t.reminders} is null or (cardinality(${t.reminders}) <= 3 and array_position(${t.reminders}, null) is null and 30 <= all (${t.reminders}) and 43200 >= all (${t.reminders}))`),

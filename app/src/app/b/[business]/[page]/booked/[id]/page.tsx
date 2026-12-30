@@ -8,6 +8,7 @@ import { DetailRow, Details, GuestCard, StatusHeader } from '@/components/bookin
 import { LocalTime } from '@/components/booking/local-time'
 import { Button } from '@/components/ui/button'
 import { BOOKED_COOKIE, bookingIdFromToken, bookingView, manageUrl, movedLink, syncCheckout } from '@/lib/booking/server'
+import { parseAfterLinks } from '@/lib/booking/after-booking'
 import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor } from '@/lib/booking/meeting'
 import { formatCents } from '@/lib/booking/policy'
@@ -50,6 +51,8 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
       </GuestCard>
     )
   }
+  // Straight from paying: on to the host's own page, if they have one (D-162). Later visits show the booking.
+  if (session_id && booking.status === 'confirmed' && booking.paymentStatus === 'paid' && view.page?.afterUrl) redirect(view.page.afterUrl)
   // Nobody answered, or paid, by the time a request had to be (D-105).
   const ranOut = booking.needsApproval && (booking.status === 'expired' || (booking.status !== 'confirmed' && booking.status !== 'cancelled' && booking.holdExpiresAt! <= new Date()))
   if (booking.status === 'expired' || ranOut) {
@@ -106,7 +109,7 @@ export default async function BookedPage({ params, searchParams }: { params: Pro
           : <StatusHeader icon={CircleCheck} tone="success" title="You’re booked">{what} A confirmation is on its way to {booking.guestEmail}. {CHECK_SPAM}</StatusHeader>}
         {cancelled
           ? <Details><LocalTime start={booking.startsAt.toISOString()} end={booking.endsAt.toISOString()} zone={booking.guestTimezone} />{note}</Details>
-          : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} cancelOnly={cancelOnlyFor(booking)} note={note} />}
+          : <BookedDetails booking={booking} hostName={view.hostName} token={token} manageUrl={manageUrl(booking.id)} cancelOnly={cancelOnlyFor(booking)} note={note} links={parseAfterLinks(view.page?.afterLinks)} />}
       </GuestCard>
       {back}
     </div>

@@ -1,8 +1,10 @@
 import { AddToCalendar } from '@/components/booking/add-to-calendar'
+import { AfterLinks } from '@/components/booking/after-links'
 import { Details } from '@/components/booking/guest-frame'
 import { MeetingDetail } from '@/components/booking/meeting-detail'
 import { LocalMoment, LocalTime } from '@/components/booking/local-time'
 import { Button } from '@/components/ui/button'
+import type { AfterLink } from '@/lib/booking/after-booking'
 import { changeLabel, guestMeetingDetail, type CancelOnly } from '@/lib/booking/meeting'
 import type { BookingPageInput } from '@/lib/booking/schemas'
 
@@ -44,8 +46,10 @@ export function RequestDetails({ booking, hostName, request, manageUrl, embedded
 }
 
 /** What a guest needs once they're booked: when, where, their calendar, and how to change it. */
-export function BookedDetails({ booking, hostName, token, manageUrl, cancelOnly, note, embedded = false }: {
+export function BookedDetails({ booking, hostName, token, manageUrl, cancelOnly, note, links = [], embedded = false }: {
   booking: BookedInfo
+  /** The host's own (D-162). */
+  links?: AfterLink[]
   hostName: string
   token: string
   manageUrl?: string
@@ -64,6 +68,7 @@ export function BookedDetails({ booking, hostName, token, manageUrl, cancelOnly,
         <MeetingDetail booking={booking} hostName={hostName} />
         <AddToCalendar booking={booking} hostName={hostName} location={guestMeetingDetail(booking, hostName)} fileUrl={`/m/${token}/calendar.ics`} newTab={embedded} />
       </Details>
+      <AfterLinks links={links} />
       {manageUrl && <Button asChild variant="outline" className="justify-self-center"><a href={manageUrl} target={embedded ? '_blank' : undefined}>{changeLabel(cancelOnly)}</a></Button>}
     </>
   )

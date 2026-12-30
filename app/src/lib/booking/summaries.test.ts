@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { daysText, guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary } from './summaries'
+import { afterSummary, daysText, guestsSummary, priceSummary, questionsSummary, remindersSummary, rulesSummary } from './summaries'
 
 const rules = { minNoticeMinutes: '240', windowDays: '30', bufferBeforeMinutes: '0', bufferAfterMinutes: '0', maxPerDay: '', maxPerWeek: '', maxPerMonth: '' }
 
@@ -11,6 +11,10 @@ describe('what folded settings say', () => {
     expect(rulesSummary({ ...rules, minNoticeMinutes: '0', bufferBeforeMinutes: '5', bufferAfterMinutes: '5' })).toBe('No notice needed, up to 30 days ahead, 5 minutes free before and after')
     // Half-typed fields are left out rather than shown as NaN.
     expect(rulesSummary({ ...rules, windowDays: '', bufferBeforeMinutes: 'x' })).toBe('4 hours’ notice')
+  })
+  it('what comes after booking', () => {
+    const say = (own: boolean, url: string, links: number) => afterSummary({ own, url, links: Array(links).fill(null) })
+    expect([say(false, 'example.com', 0), say(false, '', 2), say(true, 'www.example.com/thanks', 1), say(true, 'exam', 0)]).toEqual(['Our confirmation page', 'Our confirmation page, with 2 links', 'Goes to example.com', 'Goes to your own page'])
   })
   it('days', () => {
     expect(daysText([1, 2, 3, 4, 5])).toBe('weekdays')

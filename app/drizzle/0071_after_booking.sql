@@ -1,0 +1,4 @@
+ALTER TABLE "booking_pages" ADD COLUMN "after_url" text;--> statement-breakpoint
+ALTER TABLE "booking_pages" ADD COLUMN "after_links" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "booking_pages" ADD CONSTRAINT "booking_pages_after_url" CHECK ("booking_pages"."after_url" ~ '^https://[^[:space:]]+$' and char_length("booking_pages"."after_url") <= 2000);--> statement-breakpoint
+ALTER TABLE "booking_pages" ADD CONSTRAINT "booking_pages_after_links" CHECK (jsonb_typeof("booking_pages"."after_links") = 'array' and jsonb_array_length("booking_pages"."after_links") <= 3 and jsonb_array_length("booking_pages"."after_links") = jsonb_array_length(jsonb_path_query_array("booking_pages"."after_links", 'strict $[*] ? (@.url like_regex "^https://" && @.label like_regex "^.{1,60}$")', '{}', true)) and char_length("booking_pages"."after_links"::text) <= 8000);

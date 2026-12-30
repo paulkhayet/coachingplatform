@@ -1,4 +1,5 @@
 import type { BookingQuestion, WeeklyWindow } from '@/db/schema'
+import { parseAfterLinks, type AfterLink } from '@/lib/booking/after-booking'
 import { parseLengths } from '@/lib/booking/lengths'
 import { parseQuestions } from '@/lib/booking/questions'
 import type { AutoEmail } from '@/lib/booking/auto-emails'
@@ -28,6 +29,8 @@ export interface PageDefaults {
   price: string
   refundCutoffHours: number
   cancelPolicy: string
+  afterUrl: string
+  afterLinks: AfterLink[]
   /** What guests choose from, as typed; empty when there's one length (D-100). */
   lengths: { minutes: string; price: string }[]
   questions: BookingQuestion[]
@@ -64,6 +67,8 @@ export const NEW_PAGE: PageDefaults = {
   price: '',
   refundCutoffHours: 24,
   cancelPolicy: '',
+  afterUrl: '',
+  afterLinks: [],
   lengths: [],
   questions: [],
   askNotes: true,
@@ -109,6 +114,8 @@ export type PageRow = {
   price_cents: number | null
   refund_cutoff_hours: number
   cancel_policy: string | null
+  after_url: string | null
+  after_links: unknown
   questions: unknown
   ask_notes: boolean
   allow_others: boolean
@@ -151,6 +158,8 @@ export const defaultsFrom = (p: PageRow): PageDefaults => ({
   lengths: parseLengths(p.lengths).map((o) => ({ minutes: String(o.minutes), price: dollars(o.priceCents) })),
   refundCutoffHours: p.refund_cutoff_hours,
   cancelPolicy: p.cancel_policy ?? '',
+  afterUrl: p.after_url ?? '',
+  afterLinks: parseAfterLinks(p.after_links),
   questions: parseQuestions(p.questions),
   askNotes: p.ask_notes,
   allowOthers: p.allow_others,
@@ -175,6 +184,7 @@ export function fillIn(formData: FormData, d: PageDefaults, locked: readonly Tem
     rules: () => put({ minNoticeMinutes: d.minNoticeMinutes, windowDays: d.windowDays, bufferBeforeMinutes: d.bufferBeforeMinutes, bufferAfterMinutes: d.bufferAfterMinutes, maxPerDay: d.maxPerDay, maxPerWeek: d.maxPerWeek, maxPerMonth: d.maxPerMonth }),
     guests: () => { put({ cancelPolicy: d.cancelPolicy }); tick('allowOthers', d.allowOthers); tick('needsApproval', d.needsApproval) },
     questions: () => { put({ questions: JSON.stringify(d.questions) }); tick('askNotes', d.askNotes) },
+    after: () => put({ afterUrl: d.afterUrl, afterLinks: JSON.stringify(d.afterLinks) }),
     reminders: () => put({ reminders: JSON.stringify(d.reminders), reminderNote: d.reminderNote }),
     emails: () => put({ emails: JSON.stringify(d.emails) }),
   }

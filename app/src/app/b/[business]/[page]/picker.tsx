@@ -11,6 +11,7 @@ import { Field, FieldError, Optional, TextField } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { siteOf } from '@/lib/booking/after-booking'
 import { CancelPolicy } from '@/components/booking/cancel-policy'
 import { BookedDetails, RequestDetails } from '@/components/booking/booked-details'
 import { bringIntoView } from '@/components/booking/bring-into-view'
@@ -145,6 +146,15 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
     if (chosen) bringIntoView(panel.current)
   }, [chosen, state.booked, state.payUrl])
 
+  // The host's own page takes over the whole window (D-162). Browsers can refuse that from inside another website, so
+  // the confirmation is there meanwhile, with a button that goes to the same place.
+  const next = state.booked?.next
+  useEffect(() => {
+    if (!next) return
+    const timer = setTimeout(() => window.open(next, '_top'), 1500)
+    return () => clearTimeout(timer)
+  }, [next])
+
   // If the time was taken meanwhile, reload the open times and go back to picking.
   useEffect(() => {
     if (state.taken) {
@@ -181,6 +191,7 @@ export function BookingFlow({ info, facts, description, people, person, lengths,
       ) : state.booked ? (
         <div className="mx-auto grid max-w-md gap-6 text-sm" role="status">
           <StatusHeader as="h2" icon={CircleCheck} tone="success" title="You’re booked">{state.booked.booking.title} with {state.booked.hostName}. A confirmation is on its way to {state.booked.email}. {CHECK_SPAM}</StatusHeader>
+          {state.booked.next && <Button asChild size="lg" className="justify-self-center"><a href={state.booked.next} target="_blank" rel="noopener">Continue to {siteOf(state.booked.next)} <ExternalLink /></a></Button>}
           <BookedDetails {...state.booked} embedded />
         </div>
       ) : state.payUrl ? (

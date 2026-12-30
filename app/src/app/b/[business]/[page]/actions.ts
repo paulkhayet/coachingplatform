@@ -7,6 +7,7 @@ import { REASONS, readGuestForm } from '@/lib/booking/guest-form'
 import { BOOKED_COOKIE, bookCall, bookingView, findPublicPage, guestToken, manageUrl, movedLink } from '@/lib/booking/server'
 import type { BookedInfo, RequestInfo } from '@/components/booking/booked-details'
 import { personFrom } from '@/lib/booking/hosting'
+import { parseAfterLinks, type AfterLink } from '@/lib/booking/after-booking'
 import { lengthOptions, pageForLength } from '@/lib/booking/lengths'
 import { bookingPath } from '@/lib/booking/links'
 import { cancelOnlyFor, type CancelOnly } from '@/lib/booking/meeting'
@@ -24,7 +25,7 @@ export interface GuestBookingState {
   /** What the guest typed, so the form can refill itself after an error (React resets forms on submit). */
   values?: Record<string, string | string[]>
   /** Set once they're booked on a page inside another website (D-096), which shows the confirmation itself. */
-  booked?: { booking: BookedInfo; email: string; hostName: string; token: string; manageUrl?: string; cancelOnly?: CancelOnly; /** Only a request so far (D-105). */ request?: RequestInfo }
+  booked?: { booking: BookedInfo; email: string; hostName: string; token: string; manageUrl?: string; cancelOnly?: CancelOnly; /** The host's own links, or the page to go on to (D-162). */ links?: AfterLink[]; next?: string; /** Only a request so far (D-105). */ request?: RequestInfo }
   /** The same, when they still have to pay: Stripe's page only opens on its own. */
   payUrl?: string
 }
@@ -91,10 +92,11 @@ export async function bookAction(businessSlug: string, pageSlug: string, embedde
     if (view && token) {
       const { title, startsAt, endsAt, guestTimezone, locationType, locationDetail, guestInvite, status, holdExpiresAt, priceCents } = view.booking
       const request = status === 'requested' && holdExpiresAt ? { answerBy: holdExpiresAt, price: priceCents ? formatCents(priceCents) : undefined } : undefined
-      return { booked: { booking: { title, startsAt, endsAt, guestTimezone, locationType, locationDetail: request ? null : locationDetail, guestInvite }, request, email: guest.email, hostName: view.hostName, token, manageUrl: manageUrl(result.bookingId), cancelOnly: cancelOnlyFor(view.booking) } }
+      return { booked: { booking: { title, startsAt, endsAt, guestTimezone, locationType, locationDetail: request ? null : locationDetail, guestInvite }, request, email: guest.email, hostName: view.hostName, token, manageUrl: manageUrl(result.bookingId), cancelOnly: cancelOnlyFor(view.booking), links: parseAfterLinks(pub.page.afterLinks), next: request ? undefined : pub.page.afterUrl ?? undefined } }
     }
   }
   if (token) (await cookies()).set(BOOKED_COOKIE, token, { path: confirmation, httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 24 * 3600 })
-  // Paid calls go to Stripe Checkout; free calls straight to the confirmation.
-  redirect(result.checkoutUrl ?? confirmation)
+  // Paid calls go to Stripe Checkout; free calls straight to the confirmation, or the host's own page (D-162). A request isn't a booking yet.
+  const asked = pub.page.needsApproval && !pub.page.places
+  redirect(result.checkoutUrl ?? (asked ? null : pub.page.afterUrl) ?? confirmation)
 }
