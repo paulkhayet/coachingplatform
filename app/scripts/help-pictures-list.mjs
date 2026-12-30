@@ -47,4 +47,6 @@ export const shots = [
   { name: 'scheduling-rules', as: ME, ...type('Project meeting', 'Scheduling rules') },
   { name: 'embed', as: ME, ...type('Project meeting', 'Add it to your website') },
   { name: 'requests', as: ME, path: '/app', width: 1280, clip: `card('Waiting for your answer')` },
+  { name: 'weekly-hours', as: ME, path: '/app/availability', clip: `card('Save hours')`, most: 620 },
+  { name: 'days-off', as: ME, path: '/app/availability', width: 1100, clip: `[card('Hours for one date'), card('Nobody can book you then')]` },
 ]
