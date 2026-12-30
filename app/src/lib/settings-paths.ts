@@ -9,4 +9,8 @@ export const ACCOUNT_PATH = '/app/settings/account'
 export const DELETE_ACCOUNT_PATH = '/account/delete'
 /** How to connect, use and remove Zoom. Zoom's App Marketplace links to it, so keep the address (D-140). */
 export const ZOOM_HELP_PATH = '/help/zoom'
+/** Telling a business's own software about its bookings (D-175). */
+export const WEBHOOKS_PATH = `${INTEGRATIONS_PATH}/webhooks`
+/** What we send, for whoever sets that software up. Their code may point to it, so keep the address. */
+export const WEBHOOKS_HELP_PATH = '/help/webhooks'
 export const SUPPORT_PATH = '/support'

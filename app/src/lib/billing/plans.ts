@@ -75,6 +75,8 @@ export interface PlanLimits {
   contacts: boolean
   /** Packages (D-172), payment links (D-173), invoices (D-174) and discount codes (D-171). Charging for event types is on every plan. */
   selling: boolean
+  /** Telling their own software about bookings (D-175). */
+  webhooks: boolean
   /** The Analytics page (D-145). */
   analytics: boolean
   /** Leaves “Powered by schedulefa.st” off booking pages and guest emails (D-083). */
@@ -93,8 +95,8 @@ export const CLIENT_LINKS: boolean = true
 
 /** What an account can do on each plan (D-072). Limits stop creating more; nothing existing breaks. */
 export function planLimits(plan: PlanId, seats = 1): PlanLimits {
-  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, bookingLimits: false, guestExtras: false, anyHours: false, severalLengths: false, clientLinks: false, oneOffs: false, polls: false, emailTimes: false, contacts: false, selling: false, analytics: false, measuring: false, hideBranding: false, brandColor: false }
-  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, bookingLimits: true, guestExtras: true, anyHours: true, severalLengths: true, clientLinks: CLIENT_LINKS, oneOffs: true, polls: true, emailTimes: true, contacts: true, selling: true, analytics: true, measuring: true, hideBranding: true, brandColor: true }
+  if (plan === 'free') return { people: 1, bookingPages: 1, feePercent: FREE_FEE_PERCENT, zoom: false, reminders: false, bookingLimits: false, guestExtras: false, anyHours: false, severalLengths: false, clientLinks: false, oneOffs: false, polls: false, emailTimes: false, contacts: false, selling: false, webhooks: false, analytics: false, measuring: false, hideBranding: false, brandColor: false }
+  return { people: plan === 'team' ? Math.max(1, seats) : 1, bookingPages: null, feePercent: 0, zoom: true, reminders: true, bookingLimits: true, guestExtras: true, anyHours: true, severalLengths: true, clientLinks: CLIENT_LINKS, oneOffs: true, polls: true, emailTimes: true, contacts: true, selling: true, webhooks: true, analytics: true, measuring: true, hideBranding: true, brandColor: true }
 }
 
 /** What paying adds, in the order it's shown on the Plan page. Has to match `planLimits`. */
@@ -121,6 +123,7 @@ export function planRows({ personal, zoom }: { personal: boolean; zoom: boolean 
     ...(CLIENT_LINKS ? [{ feature: 'Client links, each with its own settings and number of sessions', free: 'No', paid: 'Yes, as many as you like' }] : []),
     { feature: 'Contacts', free: 'No', paid: 'Yes: everyone who has booked, what they’ve booked, and your private notes' },
     { feature: 'Analytics', free: 'No', paid: `Yes: visitors, how many book, and your most popular times${personal ? '' : ', for the team and each person'}` },
+    { feature: 'Webhooks, to tell your own software about bookings', free: 'No', paid: 'Yes' },
     { feature: 'Your own Google Analytics and Meta Pixel on booking pages', free: 'No', paid: 'Yes, and guests are asked first where they have to be' },
     { feature: 'Your own color on booking pages and emails', free: 'No', paid: 'Yes' },
     { feature: '“Powered by schedulefa.st”', free: 'Shown', paid: 'Removed' },
@@ -140,6 +143,7 @@ const BLOCKED = {
   clientLinks: ['Client links are part of {plan}.', ''],
   oneOffs: ['One-off meetings are part of {plan}.', ''],
   polls: ['Meeting polls are part of {plan}.', ''],
+  webhooks: ['Webhooks are part of {plan}.', ''],
   selling: ['Packages, payment links, invoices and discount codes are part of {plan}.', ''],
   contacts: ['Contacts are part of {plan}.', ''],
   zoom: ['Zoom links are part of {plan}.', 'Choose another place to meet,'],

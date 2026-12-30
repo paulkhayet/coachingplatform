@@ -4,6 +4,7 @@ import { scheduleRan } from '@/lib/health'
 import { clearVisitKeys } from '@/lib/booking/visits'
 import { clearOldLimits } from '@/lib/rate-limit'
 import { report } from '@/lib/report'
+import { sendWebhooks } from '@/lib/webhooks/server'
 
 // Sends booking reminders and emails that couldn't go out before, repairs calendars and tidies up (D-056, D-079, D-092, D-123). Call it every 15 minutes with "Authorization: Bearer <CRON_SECRET>"
 // (Supabase pg_cron + pg_net, or Vercel Cron, which sends that header itself). Safe to call often:
@@ -44,11 +45,12 @@ async function run(request: Request) {
   // Before the calendars, so a new link is on them too.
   const zoom = await attempt('Zoom changes', () => retryZoomChanges(now))
   const calendars = await attempt('calendar changes', () => retryCalendarChanges(now))
+  const webhooks = await attempt('webhooks', () => sendWebhooks(now))
   await attempt('old limits', () => clearOldLimits())
   await attempt('old visits', () => clearVisitKeys(now))
   // For /api/health. What went wrong has been reported by now; this only says that it ran.
   await attempt('saying it ran', () => scheduleRan())
-  return Response.json({ ok, unsent, reminders, automatic, expiredHolds, lapsedRequests, zoom, calendars }, { status: ok ? 200 : 500 })
+  return Response.json({ ok, unsent, reminders, automatic, expiredHolds, lapsedRequests, zoom, calendars, webhooks }, { status: ok ? 200 : 500 })
 }
 
 export const GET = run

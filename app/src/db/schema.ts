@@ -1037,6 +1037,55 @@ export const invoices = pgTable('invoices', {
   check('invoices_status', sql`${t.status} in ('draft', 'open', 'paid', 'void', 'uncollectible') and (${t.status} = 'draft' or ${t.stripeInvoiceId} is not null)`),
 ])
 
+/** What a business's own software can be told about (D-175). */
+export type WebhookEvent = 'booking.created' | 'booking.moved' | 'booking.cancelled'
+
+/** An address of a business's own that we tell about its bookings (D-175). Server only. */
+export const webhooks = pgTable('webhooks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  url: text('url').notNull(),
+  events: text('events').array().$type<WebhookEvent[]>().notNull(),
+  /** What we sign with, encrypted. */
+  secret: text('secret').notNull(),
+  /** Since when nothing has got through. Null while it works. */
+  failingSince: timestamp('failing_since', { withTimezone: true }),
+  offAt: timestamp('off_at', { withTimezone: true }),
+  /** 'failing' and 'gone' (it said so itself) are ours to say, and 'asked' is someone's choice. */
+  offReason: text('off_reason').$type<'asked' | 'failing' | 'gone'>(),
+  createdBy: uuid('created_by').references(() => profiles.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('webhooks_business_idx').on(t.businessId),
+  index('webhooks_created_by_idx').on(t.createdBy),
+  check('webhooks_url_length', sql`char_length(${t.url}) between 9 and 2000`),
+  check('webhooks_events', sql`cardinality(${t.events}) > 0 and ${t.events} <@ array['booking.created', 'booking.moved', 'booking.cancelled']`),
+  check('webhooks_off', sql`(${t.offAt} is null) = (${t.offReason} is null) and ${t.offReason} in ('asked', 'failing', 'gone')`),
+])
+
+/** One thing to tell one address. What it says is kept only until it's been delivered or given up on. Server only. */
+export const webhookDeliveries = pgTable('webhook_deliveries', {
+  /** The same each time it's tried, so their software can tell when it has had it before. */
+  id: uuid('id').primaryKey().defaultRandom(),
+  webhookId: uuid('webhook_id').notNull().references(() => webhooks.id, { onDelete: 'cascade' }),
+  event: text('event').$type<WebhookEvent>().notNull(),
+  /** Who booked, for the list. */
+  about: text('about').notNull(),
+  body: text('body'),
+  attempts: integer('attempts').notNull().default(0),
+  /** Null once it's settled. */
+  nextTryAt: timestamp('next_try_at', { withTimezone: true }),
+  deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+  /** What came back last: "It answered 500". */
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('webhook_deliveries_webhook_idx').on(t.webhookId, t.createdAt),
+  index('webhook_deliveries_due_idx').on(t.nextTryAt).where(sql`${t.nextTryAt} is not null`),
+  index('webhook_deliveries_created_idx').on(t.createdAt),
+  check('webhook_deliveries_settled', sql`(${t.nextTryAt} is null) = (${t.body} is null)`),
+])
+
 /**
  * Times offered to several people, who say which of them they can make (D-170). The host then books one. The meeting's own
  * settings are a row in `booking_pages`, as with a client link. Server only.

@@ -230,6 +230,17 @@ export function invoicePaidEmail(d: { guestName: string; guestEmail: string; num
   }
 }
 
+/** An address a business's software used stopped answering, so we've stopped sending to it (D-175). */
+export function webhookOffEmail(d: { name: string | null; businessName: string; address: string; gone: boolean; url: string }): EmailMessage {
+  return {
+    subject: `We’ve stopped sending bookings to ${d.address}`,
+    ...render(`We’ve stopped sending bookings to ${d.address}`, [
+      `Hi ${d.name ?? 'there'}, ${d.gone ? `${d.address} told us it doesn’t want to hear about ${d.businessName}’s bookings any more, so we’ve turned its webhook off.` : `${d.address} hasn’t answered for three days, so we’ve turned off the webhook that tells it about ${d.businessName}’s bookings.`}`,
+      'Your bookings themselves are fine. Once that software works again, you can turn the webhook back on. It won’t hear about bookings it missed.',
+    ], [], { label: 'See the webhook', url: d.url }),
+  }
+}
+
 /** Someone answered a host's poll (D-170). */
 export function pollAnswerEmail(d: { guestName: string; guestEmail: string; title: string; /** What they can make, in the host's time zone. */ times: string[]; /** How it stands, like "4 answers". */ answers: string; /** The times that suit most people so far. */ best?: string; url: string }): EmailMessage {
   const rows: Row[] = [['From', `${d.guestName} <${d.guestEmail}>`], ['Can make', d.times.length ? d.times.join('\n') : 'None of the times'], ['So far', d.answers]]

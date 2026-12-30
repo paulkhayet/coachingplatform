@@ -47,6 +47,7 @@ import { stripe } from '@/lib/stripe/server'
 import { deliverEmail, isEmailConfigured, sendEmail } from '@/lib/email/server'
 import { bookingState } from '@/lib/email/unsent'
 import { KEEPS_FAILING, report } from '@/lib/report'
+import { tellSoftware } from '@/lib/webhooks/server'
 import { createZoomMeeting, deleteZoomMeeting, getZoomConnection, updateZoomMeeting } from '@/lib/zoom/server'
 import { calendarAttachment, calendarFile, type CalendarAttachment, type CalendarEntry, type CalendarMethod } from './calendar-file'
 import { holding, lapsed } from './holds'
@@ -1478,8 +1479,17 @@ async function addedByFor(b: Booking, host: Booking) {
 /** A host who booked it themselves only needs an email when it brings their calendar up to date. */
 const newsTo = (b: Booking, host: Booking) => b.addedBy !== host.hostUserId || hostGetsFile(host)
 
-/** Creates the booking's meeting link, puts it on the host's calendar and emails the guest and host. */
+/** Creates the booking's meeting link, puts it on the host's calendar and tells the guest, the host and the host's software. */
 export async function afterConfirmed(bookingId: string, together?: 'more' | 'last') {
+  try {
+    await tellConfirmed(bookingId, together)
+  } finally {
+    // Last, so it has the meeting link.
+    await tellSoftware('booking.created', bookingId)
+  }
+}
+
+async function tellConfirmed(bookingId: string, together?: 'more' | 'last') {
   const first = await context(bookingId)
   if (!first || first.booking.status !== 'confirmed') return
   if (first.booking.sessionId) return afterPlaceTaken(first, together)
@@ -1771,6 +1781,7 @@ async function cancelSession(id: string, cancelled: Pick<typeof bookings.$inferI
     }
     const c = await context(g.id)
     if (c && g.guestEmail) await sendEmail(g.guestEmail, attach(guestCancelled(details(c, true), 'business', decision, g.cancellationNote), guestFile(c, 'cancel', g.cancelledAt ?? new Date())), { replyTo: c.hostEmail, idempotencyKey: `cancel:${g.id}`, booking: c.booking })
+    await tellSoftware('booking.cancelled', g.id)
   })
   const s = await context(id)
   if (s) {
@@ -1809,6 +1820,14 @@ async function afterPlaceCancelled(b: Booking, decision: 'full' | 'none' | 'not_
 }
 
 export async function afterBookingCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid' = 'not_paid', userId?: string) {
+  try {
+    await tellCancelled(b, decision, userId)
+  } finally {
+    await tellSoftware('booking.cancelled', b.id)
+  }
+}
+
+async function tellCancelled(b: Booking, decision: 'full' | 'none' | 'not_paid', userId?: string) {
   if (b.sessionId) return afterPlaceCancelled(b, decision, userId)
   const by = b.cancelledBy ?? 'business'
   await removeFromGoogleCalendar(b)
@@ -1949,8 +1968,16 @@ export async function rescheduleBooking(bookingId: string, newStart: Date, now =
   return { ok: true }
 }
 
-/** Apply the committed time to the existing provider records and notify the original invitees. */
+/** Apply the committed time to the existing provider records and notify the original invitees, and the host's software. */
 export async function afterBookingMoved(moved: Booking, host?: HostMove) {
+  try {
+    await tellMoved(moved, host)
+  } finally {
+    await tellSoftware('booking.moved', moved.id)
+  }
+}
+
+async function tellMoved(moved: Booking, host?: HostMove) {
   let c = await context(moved.id)
   if (!c || c.booking.status !== 'confirmed' || c.booking.startsAt.getTime() !== moved.startsAt.getTime()) return
   // Zoom first, so a new link is in the calendar event and emails too. One that couldn't be made gets another chance.
@@ -2113,6 +2140,20 @@ async function clearOldMeeting(old: Booking) {
  * who chose the new host (D-151); without it, the old one has left.
  */
 async function afterHandedOver(before: Ctx, by?: HostMove) {
+  try {
+    await tellHandedOver(before, by)
+  } finally {
+    await tellNewHosts(before.booking.id)
+  }
+}
+
+/** Tells the host's software about a booking whose hosts have changed: each guest's, for a group event. */
+async function tellNewHosts(bookingId: string) {
+  const c = await context(bookingId)
+  if (c) await eachGuest(c, async (g) => tellSoftware('booking.moved', g.booking.id))
+}
+
+async function tellHandedOver(before: Ctx, by?: HostMove) {
   const old = before.booking
   await clearOldMeeting(old)
   const now = await context(old.id)
@@ -2188,6 +2229,7 @@ async function leaveTogether(b: Booking): Promise<boolean> {
       await moveInGoogleCalendar(other)
       await tellHost(other)
     })
+    await tellNewHosts(mainId)
   } catch (error) {
     report(`Finishing the change of hosts for booking ${mainId} failed`, error)
   }

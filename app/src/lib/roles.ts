@@ -14,3 +14,5 @@ export const canSeePayments = (role: MemberRole) => role === 'owner' || role ===
 export const canManagePayments = (m: { role: MemberRole; financial: boolean }) => m.role === 'owner' || (m.role === 'admin' && m.financial)
 /** Owners and administrators choose who hosts a booking page, including shared pages (D-061; mirrors can_manage_booking_page). */
 export const canAssignHosts = (role: MemberRole) => role === 'owner' || role === 'admin'
+/** Owners and administrators set up what hears about everyone's bookings: webhooks (D-175) and Zapier (D-176). */
+export const canConnectSoftware = (role: MemberRole) => role === 'owner' || role === 'admin'
