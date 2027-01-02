@@ -10,6 +10,11 @@ import type { MemberRole } from '@/db/schema'
  *  still checked by row-level security, and an unknown or stale value just falls back to the first business. */
 export const BUSINESS_COOKIE = 'sf_business'
 
+/** Opens one of someone's accounts from now on. Only for actions and route handlers, which can set a cookie. */
+export async function openWorkspace(id: string) {
+  (await cookies()).set(BUSINESS_COOKIE, id, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 60 * 60 * 24 * 365 })
+}
+
 export interface Workspace {
   user: { id: string; email: string; fullName: string; avatarPath: string | null }
   membership: { id: string; role: MemberRole; coaches: boolean; financial: boolean; title: string | null }

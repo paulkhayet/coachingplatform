@@ -13,8 +13,8 @@ describe('search engines (D-097)', () => {
   const blocked = (url: string) => [(rules as { disallow: string[] }).disallow].flat().some((rule) => (rule.endsWith('$') ? url === rule.slice(0, -1) : url.startsWith(rule)))
 
   it('stay out of the app, and nothing else', () => {
-    for (const url of ['/app', '/app/bookings', '/onboarding', '/onboarding/ready', '/api/cron/reminders', '/auth/confirm']) expect(blocked(url), url).toBe(true)
-    for (const url of ['/', '/privacy', '/sign-up', '/appleseed', '/appleseed/intro', '/onboarding-with-ada', '/apiary', '/brand/share.png', '/apple-touch-icon.png']) expect(blocked(url), url).toBe(false)
+    for (const url of ['/app', '/app/bookings', '/onboarding', '/onboarding/ready', '/checkout', '/checkout?plan=pro', '/api/cron/reminders', '/auth/confirm']) expect(blocked(url), url).toBe(true)
+    for (const url of ['/', '/privacy', '/sign-up', '/appleseed', '/appleseed/intro', '/onboarding-with-ada', '/checkout-ada', '/apiary', '/brand/share.png', '/apple-touch-icon.png']) expect(blocked(url), url).toBe(false)
   })
 
   it('are told about our own pages, which all exist', () => {

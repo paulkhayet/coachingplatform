@@ -149,6 +149,8 @@ If you leave them alone, each person’s [own hours](/help/weekly-hours) decide.
 
 It’s on as soon as you’re back. You pay once. It isn’t a subscription, so there’s nothing to renew or cancel.
 
+If you don’t have an account yet, you can start from our [pricing](/#pricing) instead. Choose Pro, or Team and how many people it’s for. You create your account, then pay.
+
 | | You pay, once |
 | Pro, for one person | ${price.pro} |
 | Team, for the first person | ${price.first} |

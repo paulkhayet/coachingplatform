@@ -9,7 +9,7 @@ import { formatCents } from '@/lib/booking/policy'
 const persons = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`
 
 /** Choose how many people a team is for, see what that costs, and go to Stripe to pay (D-086). */
-export function SeatsForm({ have, people, buy, upgrade = false, children }: {
+export function SeatsForm({ have, people, buy, upgrade = false, size: asked, children }: {
   /** Seats they already have; 0 on the free plan. Pro counts as one when upgrading. */
   have: number
   /** People on the team now. */
@@ -17,13 +17,15 @@ export function SeatsForm({ have, people, buy, upgrade = false, children }: {
   buy: (form: FormData) => Promise<void>
   /** For a personal account becoming a team's (D-133). */
   upgrade?: boolean
+  /** How many people they chose on the home page, if they came from there (D-190). */
+  size?: number | null
   /** Fields that go above the team size. */
   children?: React.ReactNode
 }) {
   const id = useId()
   const min = upgrade ? MIN_UPGRADE_SIZE : Math.max(have + 1, people)
   // Most teams are more than the owner: start at two.
-  const team = useTeamSize(Math.max(min, 2), min)
+  const team = useTeamSize(Math.max(min, asked ?? 2), min)
   const { size, valid } = team
   const adding = size - have
   const total = formatCents(seatsCents(have, size))

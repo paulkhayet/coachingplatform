@@ -5,7 +5,9 @@ import { CalendarDays, Check, ExternalLink } from 'lucide-react'
 import { StatusHeader } from '@/components/booking/guest-frame'
 import { CopyButton } from '@/components/copy-button'
 import { SiteCard, SitePage } from '@/components/site-frame'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { workspacePlan } from '@/lib/billing/server'
 import { bookingPath } from '@/lib/booking/links'
 import { hostSendsLink } from '@/lib/booking/meeting'
 import { siteUrl } from '@/lib/env'
@@ -17,9 +19,10 @@ import { requireWorkspace } from '@/lib/workspace'
 export const metadata: Metadata = { title: 'Your link is live' }
 
 /** The end of sign-up (D-077): the link, ready to copy, and the one thing worth doing next. */
-export default async function LinkReadyPage() {
+export default async function LinkReadyPage({ searchParams }: { searchParams: Promise<{ bought?: string }> }) {
   const { user, business } = await requireWorkspace()
   if (business.kind !== 'personal') redirect('/app')
+  const paid = (await searchParams).bought ? (await workspacePlan(business.id)).plan === 'pro' : null
   const path = bookingPath(business.slug)
   const url = `${siteUrl}${path}`
   const supabase = await createClient()
@@ -34,6 +37,8 @@ export default async function LinkReadyPage() {
   const suggest = calendarOpen && !connected
   return (
     <SitePage>
+      {paid === true && <Alert variant="success"><AlertDescription>Thank you! Pro is on, and it’s yours to keep.</AlertDescription></Alert>}
+      {paid === false && <Alert variant="info"><AlertDescription>We’re still waiting for Stripe to confirm your payment. Pro turns on by itself once it does.</AlertDescription></Alert>}
       <SiteCard className="text-sm">
         <StatusHeader icon={Check} tone="success" title="Your link is live">Send it to anyone. They can book a 30-minute meeting with you{schedule ? ' in your weekly hours' : ', weekdays 9 to 5'}.</StatusHeader>
         <div className="bg-muted/50 flex min-w-0 items-center justify-between gap-3 rounded-lg border py-2.5 pr-2.5 pl-4">

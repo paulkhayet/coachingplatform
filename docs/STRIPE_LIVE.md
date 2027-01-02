@@ -10,7 +10,7 @@ Two things use Stripe:
 | Step | Who | When |
 |---|---|---|
 | 1. Verify the business | You | Done. Checked 2026-12-26 |
-| 2. Finish the Connect setup | You | Done 2026-12-29, except the icon |
+| 2. Finish the Connect setup | You | Done 2026-12-31 |
 | 3. Put the test-connection fix on the live site | Claude | Done 2026-12-25 |
 | 4. Switch the site to live | You, with Claude | Done 2026-12-26, except moving Vercel to Pro |
 | 5. Check it works | Both | Buying works. Hosts connecting and a real card aren’t tested yet |
@@ -49,7 +49,7 @@ This lets hosts charge for bookings. The answers in Stripe’s [platform profile
   - guests pay the host directly, and the host is the seller
   - Stripe collects hosts’ details on its own pages, and covers losses from hosts who can’t pay
   - hosts pay Stripe’s fees. We add a 1% application fee for hosts on Free, and none for Pro or Team
-- [ ] Replace the icon in [Branding](https://dashboard.stripe.com/settings/branding). It’s still an old one with two arrows. Use `app/public/brand/app-icon-512.png`. The name and color are already right. Customers see the icon when they pay, and hosts when they connect.
+- [x] Replace the icon in [Branding](https://dashboard.stripe.com/settings/branding) with `app/public/brand/app-icon-512.png`. Done on 2026-12-31. The name and color are already right. Customers see the icon when they pay, and hosts when they connect.
 
 Selling Pro and Team doesn’t depend on this step. If step 1 is approved first, we can go live and let paid bookings follow.
 
@@ -139,7 +139,7 @@ Stripe prefers keys with fewer permissions. Full access is the simplest start, b
   2. In a personal account on Free, click **Get Pro**, enter the code and finish.
   3. The Plan page should say Pro is on.
 - [x] **Stripe can reach us.** The “Your account” webhook answered 200 on 2026-12-26. “Connected accounts” gets its first event when a host connects Stripe, so check it then. In Webhooks, open the “Your account” one. The purchase should show as delivered, with a 200 response. Do this even if Pro turned on, because the app also checks for itself when you come back from paying.
-- [ ] **Hosts can connect.** In an account with Pro or Team, open Settings → Integrations and click **Connect Stripe**. This asks for real business details, so use a business that will really take payments. It should end at “Ready to take payments”, and the note about a test account should be gone.
+- [x] **Hosts can connect.** Seen working on 2026-12-31. In an account with Pro or Team, open Settings → Integrations and click **Connect Stripe**. This asks for real business details, so use a business that will really take payments. It should end at “Ready to take payments”, and the note about a test account should be gone.
 - [ ] **Watch the first real sale.** The free code doesn’t test a real card charge, a receipt or a refund. When the first sale comes in, check that the payment is in Stripe and the buyer has their plan.
 
 If something’s wrong, put the test key and both test secrets back in Vercel and redeploy. Don’t do that once somebody has really paid: their plan would stop showing until the live key is back.

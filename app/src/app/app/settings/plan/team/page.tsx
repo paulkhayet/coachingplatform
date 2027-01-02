@@ -5,7 +5,7 @@ import { ArrowLeft, Check } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { TextField } from '@/components/ui/field'
-import { PRO, TEAM } from '@/lib/billing/plans'
+import { MIN_UPGRADE_SIZE, PRO, TEAM, chosenSeats } from '@/lib/billing/plans'
 import { workspacePlan } from '@/lib/billing/server'
 import { bookingPath } from '@/lib/booking/links'
 import { formatCents } from '@/lib/booking/policy'
@@ -24,8 +24,8 @@ const errors: Record<string, string> = {
 }
 
 /** Turns a personal account into a team's, for the people being added to it (D-133). */
-export default async function TeamUpgradePage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const [{ business, membership }, { error }] = await Promise.all([requireWorkspace(), searchParams])
+export default async function TeamUpgradePage({ searchParams }: { searchParams: Promise<{ error?: string; team?: string | string[] }> }) {
+  const [{ business, membership }, { error, team }] = await Promise.all([requireWorkspace(), searchParams])
   if (!canManageTeam(membership.role)) notFound()
   if (business.kind !== 'personal' || !isStripeConfigured) redirect(PLAN_PATH)
   const pro = (await workspacePlan(business.id)).plan === 'pro'
@@ -42,7 +42,7 @@ export default async function TeamUpgradePage({ searchParams }: { searchParams: 
             : `${formatCents(TEAM.first.cents)} once for you, and ${extra} once for each person you add. It isn’t a subscription.`}</CardDescription>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-6">
-          <SeatsForm upgrade have={pro ? 1 : 0} people={1} buy={upgradeToTeam.bind(null, business.id)}>
+          <SeatsForm upgrade size={chosenSeats(team, MIN_UPGRADE_SIZE)} have={pro ? 1 : 0} people={1} buy={upgradeToTeam.bind(null, business.id)}>
             <TextField id="team-name" name="name" label="Team name" required minLength={2} maxLength={80} autoComplete="organization" placeholder="Northside Studio" fieldClassName="sm:max-w-md"
               hint="Guests see this in place of your name and photo. You can add a logo afterwards." />
           </SeatsForm>

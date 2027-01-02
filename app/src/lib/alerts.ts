@@ -89,7 +89,7 @@ export function alertEmail(f: Failure, { times = 1, hours, last = false, now }: 
   return { subject: `Something failed: ${short(f.what, 90)}`, text: letterText(letter), html: letterHtml(letter) }
 }
 
-const OUR_PAGES = new Set(['', 'contact', 'support', 'privacy', 'terms', 'help', 'sign-in', 'sign-up', 'forgot-password', 'onboarding'])
+const OUR_PAGES = new Set(['', 'contact', 'support', 'privacy', 'terms', 'help', 'sign-in', 'sign-up', 'forgot-password', 'onboarding', 'checkout'])
 
 /** The kind of page an address is, for crashes a browser tells us about. */
 export function kindOfPage(path: string) {

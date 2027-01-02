@@ -107,8 +107,8 @@ export type Order = {
   teamName?: string
 } | null
 
-/** Opens Stripe's payment page for an order. Returns its address, or null when there was nothing to buy. */
-export async function startPurchase(business: { id: string; name: string }, buyer: { email: string; name: string }, order: () => Promise<Order>): Promise<string | null> {
+/** Opens Stripe's payment page for an order. Returns its address, or null when there was nothing to buy. A `newcomer` is shown their link afterwards. */
+export async function startPurchase(business: { id: string; name: string }, buyer: { email: string; name: string }, order: () => Promise<Order>, newcomer = false): Promise<string | null> {
   // So nobody pays twice: pick up a payment that hasn't reached us yet, and close checkouts left open in
   // other tabs. If one of those is being paid right now, closing it fails and this stops here.
   const open = await refreshLicenses(business.id)
@@ -127,7 +127,7 @@ export async function startPurchase(business: { id: string; name: string }, buye
     payment_intent_data: { metadata, receipt_email: buyer.email },
     allow_promotion_codes: true,
     customer_update: { name: 'auto', address: 'auto' },
-    success_url: `${siteUrl}${PLAN_PATH}/done${wanted.teamName ? '?team=1' : ''}`,
+    success_url: `${siteUrl}${PLAN_PATH}/done${wanted.teamName ? '?team=1' : newcomer && wanted.product === 'pro' ? '?new=1' : ''}`,
     cancel_url: `${siteUrl}${wanted.teamName ? TEAM_UPGRADE_PATH : PLAN_PATH}`,
   })
   if (!session.url) throw new Error('Stripe didn’t give the checkout an address')

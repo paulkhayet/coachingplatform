@@ -8,7 +8,7 @@ import { homeUrl } from '@/lib/env'
  */
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: { userAgent: '*', disallow: ['/app$', '/app/', '/onboarding$', '/onboarding/', '/api/', '/auth/'] },
+    rules: { userAgent: '*', disallow: ['/app$', '/app/', '/onboarding$', '/onboarding/', '/checkout$', '/checkout?', '/api/', '/auth/'] },
     sitemap: `${homeUrl}/sitemap.xml`,
   }
 }

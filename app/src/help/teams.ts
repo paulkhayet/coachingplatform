@@ -42,6 +42,10 @@ Best if you want to keep your own page as well.
 
 You can move between your accounts from that same menu. Your weekly hours and calendars are shared between them, so you’re never booked twice at once.
 
+## New to schedulefa.st
+
+Choose Team under our [pricing](/#pricing), and how many people it’s for. Create your account, name your business, and pay by card on Stripe’s page.
+
 ## What it costs
 
 ${price.first} once for the first person, and ${price.extra} once for each one after. So a team of five is ${formatCents(TEAM.first.cents + 4 * TEAM.extra.cents)}. It isn’t a subscription. If you already have Pro, it counts as the first person when you turn that account into a team.

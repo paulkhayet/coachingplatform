@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { CountSiteVisit } from '@/components/booking/count-visit'
 import { findInvitation } from '@/lib/team/invitations'
+import { planCosts, planIn } from '@/lib/billing/wanted-plan'
 import { safeNext } from '@/lib/validation'
 import { linkIn, onboardingFor } from '@/lib/wanted-link'
 import { SignUpForm } from '../forms'
@@ -15,5 +16,6 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
   const token = next?.match(/^\/join\/([A-Za-z0-9_-]+)$/)?.[1]
   const invite = token ? await findInvitation(token) : null
   if (invite?.state === 'open') return <SignUpForm next={next} invite={{ businessName: invite.businessName, email: invite.email }} />
-  return <><CountSiteVisit signUp /><SignUpForm next={next} link={linkIn(next)} /></>
+  const buying = planIn(next)
+  return <><CountSiteVisit signUp /><SignUpForm next={next} link={linkIn(next)} buying={buying && planCosts(buying)} /></>
 }

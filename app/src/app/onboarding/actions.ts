@@ -1,14 +1,17 @@
 'use server'
 
-import { cookies, headers } from 'next/headers'
-import { redirect } from 'next/navigation'
+import type { User } from '@supabase/supabase-js'
+import { headers } from 'next/headers'
+import { RedirectType, redirect } from 'next/navigation'
+import { paymentPage, proOrder, teamOrder } from '@/lib/billing/checkout'
+import { wantedPlan } from '@/lib/billing/wanted-plan'
 import { linkProblem } from '@/lib/booking/link-check'
 import { switchReadyMadeToMeet } from '@/lib/booking/server'
 import { meetForHost } from '@/lib/google/server'
 import { noteSignUp } from '@/lib/company/visits'
 import { allow, visitorAddress } from '@/lib/rate-limit'
 import { report } from '@/lib/report'
-import { BUSINESS_COOKIE, getUser } from '@/lib/workspace'
+import { getUser, openWorkspace } from '@/lib/workspace'
 import { createClient } from '@/lib/supabase/server'
 import { businessSchema, fieldErrors, personalAccountSchema, type FieldErrors } from '@/lib/validation'
 
@@ -18,9 +21,15 @@ export interface OnboardingState {
   values?: Record<string, string>
 }
 
-/** Opens a workspace the person just made (matters when they already belong to another one). */
-async function openWorkspace(id: string) {
-  (await cookies()).set(BUSINESS_COOKIE, id, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 60 * 60 * 24 * 365 })
+/**
+ * Someone who came to buy a plan (D-190) goes straight on to pay for it. Stripe's page takes this one's place in the
+ * browser's history: going Back to a form that has already made the account would only confuse.
+ */
+async function payFor(formData: FormData, kind: 'pro' | 'team', account: { id: string; name: string }, user: User) {
+  const wanted = wantedPlan({ plan: formData.get('plan'), team: formData.get('team') })
+  if (wanted?.plan !== kind) return
+  const order = wanted.plan === 'pro' ? proOrder(account.id) : teamOrder(account.id, wanted.size)
+  redirect(await paymentPage(account, { email: user.email ?? '', name: (user.user_metadata?.full_name as string | undefined) || account.name }, order, true), RedirectType.replace)
 }
 
 const read = (formData: FormData) => ({ name: String(formData.get('name') ?? ''), slug: String(formData.get('slug') ?? ''), timezone: String(formData.get('timezone') ?? '') })
@@ -69,6 +78,7 @@ export async function createPersonalAccount(_prev: OnboardingState, formData: Fo
   }
   await noteSignUp(user.id)
   await openWorkspace(id)
+  await payFor(formData, 'pro', { id, name: parsed.data.name }, user)
   redirect('/onboarding/ready')
 }
 
@@ -87,6 +97,9 @@ export async function createBusiness(_prev: OnboardingState, formData: FormData)
   }
   const user = await getUser()
   if (user) await noteSignUp(user.id)
-  if (typeof businessId === 'string') await openWorkspace(businessId)
+  if (typeof businessId === 'string') {
+    await openWorkspace(businessId)
+    if (user) await payFor(formData, 'team', { id: businessId, name: parsed.data.name }, user)
+  }
   redirect('/app')
 }

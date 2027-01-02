@@ -91,11 +91,11 @@ export function SignInForm({ next, notice, done }: { next?: string; notice?: str
   )
 }
 
-/** `invite` is set when someone arrives from an invitation link: they join that business instead of creating one. `link` is the one they typed on the home page. */
-export function SignUpForm({ next, invite, link }: { next?: string; invite?: { businessName: string; email: string }; link?: string }) {
+/** `invite` is set when someone arrives from an invitation link: they join that business instead of creating one. `link` is the one they typed on the home page. `buying` is what the plan they chose there costs (D-190). */
+export function SignUpForm({ next, invite, link, buying }: { next?: string; invite?: { businessName: string; email: string }; link?: string; buying?: string | null }) {
   const [state, action, pending] = useActionState<FormState, FormData>(signUp, {})
   return (
-    <SiteCard title="Create your account" description={invite ? `Then you’ll join ${invite.businessName}. Free for you.` : link ? <>Then set up <span className="text-foreground font-medium">schedulefa.st/{link}</span> and share it. Free to start.</> : 'Then pick your booking link and share it. Free to start.'}>
+    <SiteCard title="Create your account" description={invite ? `Then you’ll join ${invite.businessName}. Free for you.` : buying ? `${buying} Create your account first, then pay by card on Stripe’s page.` : link ? <>Then set up <span className="text-foreground font-medium">schedulefa.st/{link}</span> and share it. Free to start.</> : 'Then pick your booking link and share it. Free to start.'}>
       <GoogleSignIn next={next ?? '/onboarding'} />
       <form action={action} className="grid grid-cols-1 gap-4" noValidate>
         {state.message && <Alert variant="destructive"><AlertDescription>{state.message}</AlertDescription></Alert>}

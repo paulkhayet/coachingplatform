@@ -5,6 +5,7 @@ import { DocsMenu } from '@/components/help/docs-menu'
 import { SiteHeader, homeWidth } from '@/components/site-frame'
 import { Button } from '@/components/ui/button'
 import { CLIENT_LINKS, FREE_FEE_PERCENT, PRO, TEAM } from '@/lib/billing/plans'
+import { CHECKOUT_PATH, checkoutPath } from '@/lib/billing/wanted-plan'
 import { formatCents } from '@/lib/booking/policy'
 import { PAYMENTS_WHERE } from '@/lib/payments'
 import { HELP_PATH } from '@/lib/settings-paths'
@@ -20,7 +21,7 @@ import { BookingsPreview, ConfirmationPreview, EventTypesPreview } from './produ
 
 // The home page (D-084, D-086): a scheduling link that’s free, or a single payment for Pro (one person) or Team
 // (a payment per person). It only promises what works today. It’s made from the same parts as the app and follows
-// its light and dark mode (D-117). Only trying the booking page, checking a link and choosing a team's size need a script; without one they're examples, and the link still goes to sign-up (D-183). Its type, buttons and spacing are bigger than
+// its light and dark mode (D-117). Only trying the booking page, checking a link and choosing a team's size need a script; without one they're examples, and the link still goes to sign-up (D-183). Pro and Team are bought from here (D-190). Its type, buttons and spacing are bigger than
 // the app's, the sizes the first home page had (D-121).
 
 const steps = [
@@ -37,8 +38,6 @@ const freeIncludes = ['1 active event type', 'Google Calendar and Google Meet', 
 const proIncludes = ['Unlimited event types', `No ${FREE_FEE_PERCENT}% fee on what your guests pay you`, ...(ZOOM_OPEN ? ['Connect Zoom, and each booking gets its own meeting link'] : []), 'Reminders and other emails to guests, when you choose and in your own words', 'Let guests choose how long to book, with a price for each length', 'Packages, payment links, invoices and discount codes', `One-off meetings, ${CLIENT_LINKS ? 'client links, ' : ''}and polls to find a time`, 'Contacts, with your private notes', 'Analytics, and webhooks for your own software', 'Weekly and monthly limits, and your own cancellation policy', 'Your own color, and no “Powered by schedulefa.st”']
 const teamIncludes = ['A seat for each person you pay for', 'Event types that go to whoever’s free, let guests choose a person, or bring several people into one meeting', 'Groups, each with its own booking page and administrator', 'Templates: set an event type up once and give it to everyone', 'Forms that ask a few questions and send each guest to the right person', 'See when everyone on your team is free', 'Add more seats whenever you need them']
 
-/** Creates a business, not a personal page, once they’ve signed up. */
-const TEAM_SIGN_UP = `/sign-up?next=${encodeURIComponent('/onboarding?another=1')}`
 const EXAMPLE_TEAM = 5
 /** As in the terms, under Refunds. */
 const REFUND_DAYS = 14
@@ -94,10 +93,11 @@ function Points({ items }: { items: { icon: Icon; title: string; text: React.Rea
 /** Where they decide, not only in the questions further down (D-183). It's in the terms. */
 const Refund = () => <p className="flex items-center gap-2 text-sm font-medium"><Undo2 aria-hidden="true" className="text-primary size-4 shrink-0" /> Full refund within {REFUND_DAYS} days</p>
 
-function Plan({ icon: Icon, name, about, children, button, href, includes, items, featured = false }: { icon: Icon; name: string; about: string; /** The price, and a line about it. */ children: React.ReactNode; button: string; href: string; includes: string; items: string[]; featured?: boolean }) {
+function Plan({ icon: Icon, name, about, children, button, href, includes, items, featured = false }: { icon: Icon; name: string; about: string; /** The price, and a line about it. */ children: React.ReactNode; button: string; /** Leave it out when what's chosen in the card goes along: the card is then a form, which works without a script. */ href?: string; includes: string; items: string[]; featured?: boolean }) {
+  const Top = href ? 'div' : 'form'
   return (
     <article className={cn('bg-card grid grid-cols-1 content-start gap-6 rounded-2xl border p-7 shadow-xs sm:max-lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:max-lg:gap-8 sm:px-7.5 sm:py-8 lg:row-span-2 lg:grid-rows-subgrid', featured && 'border-primary ring-primary/15 ring-4')}>
-      <div className="grid grid-cols-1 content-start gap-5 lg:grid-rows-[auto_1fr_auto]">
+      <Top action={href ? undefined : CHECKOUT_PATH} className="grid grid-cols-1 content-start gap-5 lg:grid-rows-[auto_1fr_auto]">
         <div className="grid gap-2">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <Icon className="text-primary size-5.5" aria-hidden="true" />
@@ -107,8 +107,8 @@ function Plan({ icon: Icon, name, about, children, button, href, includes, items
           <p className="text-muted-foreground text-sm leading-[1.7] text-pretty">{about}</p>
         </div>
         <div className="grid grid-cols-1 content-start gap-3">{children}</div>
-        <Button asChild size="lg" variant={featured ? 'default' : 'outline'} className="h-12"><Link href={href}>{button}</Link></Button>
-      </div>
+        <Button asChild={Boolean(href)} size="lg" variant={featured ? 'default' : 'outline'} className="h-12">{href ? <Link href={href}>{button}</Link> : button}</Button>
+      </Top>
       <div className="grid grid-cols-1 content-start gap-5 text-sm max-sm:border-t max-sm:pt-6 lg:border-t lg:pt-6">
         <p className="font-medium">{includes}</p>
         <ul className="grid gap-3">{items.map((item) => <li key={item} className="flex gap-2.5 leading-[1.7]"><Check aria-hidden="true" className="text-primary mt-1 size-4 shrink-0" /><span className="text-muted-foreground min-w-0">{item}</span></li>)}</ul>
@@ -214,12 +214,12 @@ export function LandingPage() {
                 <PlanPrice price="$0" />
                 <p className={planNote}>No card needed</p>
               </Plan>
-              <Plan featured icon={Sparkles} name={PRO.name} about="For one person with more than one kind of meeting." button="Start free, upgrade inside" href="/sign-up" includes="Everything in Free, plus" items={proIncludes}>
+              <Plan featured icon={Sparkles} name={PRO.name} about="For one person with more than one kind of meeting." button={`Get ${PRO.name}`} href={checkoutPath({ plan: 'pro' })} includes="Everything in Free, plus" items={proIncludes}>
                 <PlanPrice price={price} unit="once" />
                 <p className={planNote}>One payment. It isn’t a subscription.</p>
                 <Refund />
               </Plan>
-              <Plan icon={Users} name={TEAM.name} about="For a business where several people take bookings." button="Set up your team" href={TEAM_SIGN_UP} includes="Everything in Pro, plus" items={teamIncludes}>
+              <Plan icon={Users} name={TEAM.name} about="For a business where several people take bookings." button={`Get ${TEAM.name}`} includes="Everything in Pro, plus" items={teamIncludes}>
                 <TeamPrice start={EXAMPLE_TEAM} />
                 <Refund />
               </Plan>
